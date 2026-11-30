@@ -793,8 +793,8 @@
                         <div id="tb-view-sys" class="tb-pane is-hidden">
                             <div class="chmod-matrix">
                                 <div class="chmod-group"><strong>User</strong><label><input type="checkbox" id="ch-ur" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-uw" checked onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-ux" checked onchange="updateChmodCalc()"> x</label></div>
-                                <div class="chmod-group"><strong>Group</strong><label><input type="checkbox" id="ch-gr" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-gw" onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-gx" checked onchange="updateChmodCalc()"> x</label></div>
-                                <div class="chmod-group"><strong>Others</strong><label><input type="checkbox" id="ch-or" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-ow" onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-ox" checked onchange="updateChmodCalc()"> x</label></div>
+                                <div class="chmod-group"><strong>Group</strong><label><input type="checkbox" id="ch-gr" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-gw" checked onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-gx" checked onchange="updateChmodCalc()"> x</label></div>
+                                <div class="chmod-group"><strong>Others</strong><label><input type="checkbox" id="ch-or" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-ow" checked onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-ox" checked onchange="updateChmodCalc()"> x</label></div>
                                 <div class="chmod-result-box">
                                     <div id="chmod-octal" class="stat-val">755</div>
                                     <div id="chmod-symbolic" class="mono-muted">rwxr-xr-x</div>
@@ -1042,8 +1042,8 @@
                 </select>
                 <input type="time" id="sch-add-start" value="08:30" aria-label="Hora de inicio">
                 <input type="time" id="sch-add-end" value="09:25" aria-label="Hora de fin">
-                <input type="text" id="sch-add-subject" placeholder="Asignatura">
-                <input type="text" id="sch-add-room" placeholder="Aula" class="w-90">
+                <input type="text" id="sch-add-subject" placeholder="Asignatura" onkeydown="if(event.key==='Enter') addScheduleClass()">
+                <input type="text" id="sch-add-room" placeholder="Aula" class="w-90" onkeydown="if(event.key==='Enter') addScheduleClass()">
                 <button type="button" class="btn-green" onclick="addScheduleClass()" aria-label="Añadir clase">✚</button>
             </div>
             <div id="schedule-list-editor" class="scroll-list-md"></div>
