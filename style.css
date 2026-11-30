@@ -717,10 +717,8 @@ button:hover {
     background: transparent;
     border: none;
     color: var(--text-muted);
-    padding: 4px 7px;
+    padding: 3px 6px;
     font-size: 0.85rem;
-    position: relative;
-    z-index: 1;
 }
 .btn-icon:hover {
     color: var(--accent-cyan);
@@ -816,7 +814,6 @@ button:hover {
 .scroll-list-lg {
     max-height: 310px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -826,7 +823,6 @@ button:hover {
 .scroll-list-md {
     max-height: 220px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -836,7 +832,6 @@ button:hover {
 .scroll-list-sm {
     max-height: 150px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -1043,31 +1038,6 @@ button:hover {
     color: var(--accent-cyan);
 }
 
-.schedule-editor-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    background: var(--surface-input);
-    border: 1px solid var(--card-border);
-    padding: 6px 9px;
-    border-radius: 4px;
-    font-size: 0.74rem;
-    font-family: var(--font-mono);
-}
-
-.schedule-editor-info {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.schedule-editor-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-}
-
 /* ----------------------------------------------------------
    ENTREGAS & EXÁMENES
    ---------------------------------------------------------- */
@@ -1079,10 +1049,6 @@ button:hover {
     display: flex;
     flex-direction: column;
     gap: 6px;
-}
-
-.deadline-card-item.deadline-overdue {
-    border-color: rgba(239, 68, 68, 0.55);
 }
 
 .deadline-card-top {
@@ -1314,7 +1280,6 @@ button:hover {
     min-height: 130px;
     max-height: 300px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding: 10px;
     background: var(--surface-input);
     border: 1px solid var(--accent-cyan);
@@ -1357,14 +1322,9 @@ button:hover {
     margin: 6px 0;
 }
 
-.markdown-preview-box ul,
-.markdown-preview-box ol {
+.markdown-preview-box ul {
     padding-left: 18px;
     margin: 6px 0;
-}
-
-.markdown-preview-box a {
-    color: var(--accent-cyan);
 }
 
 .notes-metrics {
@@ -1555,7 +1515,6 @@ button:hover {
 .console-output {
     padding: 8px 10px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     font-family: var(--font-mono);
     font-size: 0.72rem;
     display: flex;
@@ -1620,7 +1579,6 @@ button:hover {
     gap: 6px;
     max-height: 220px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     flex: 1;
 }
 
@@ -1721,9 +1679,8 @@ button:hover {
     justify-content: space-between;
     align-items: center;
     background: var(--surface-input);
-    padding: 4px 8px;
+    padding: 3px 7px;
     border-radius: 4px;
-    gap: 8px;
 }
 
 .grade-progress-bar-bg {
@@ -1796,7 +1753,6 @@ button:hover {
     word-break: break-all;
     max-height: 140px;
     overflow-y: auto;
-    overscroll-behavior: contain;
 }
 
 .tb-status-msg {
@@ -1898,10 +1854,6 @@ button:hover {
     z-index: 9000;
 }
 
-#edit-item-modal {
-    z-index: 9200;
-}
-
 .modal-content {
     background: var(--card-bg);
     border: 1px solid var(--accent-cyan);
@@ -1913,7 +1865,6 @@ button:hover {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    position: relative;
 }
 
 .schedule-modal-content { max-width: 660px; }
@@ -1951,7 +1902,6 @@ button:hover {
     list-style: none;
     max-height: 280px;
     overflow-y: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 6px;

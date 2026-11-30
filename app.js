@@ -3,842 +3,467 @@ import {
     createDebouncer,
     getMadridDateKey,
     getMadridClock,
-    calculateSubnet,
+    calculateSubnet as computeSubnetInfo,
     getNextRepeatDate,
     normalizeExternalUrl,
     parseBaseValue
 } from './core.js';
 
-/* ============================================================================
-   DEVWORKSPACE v7.1 - STUDIO EDITION
-   Arquitectura modular:
-   1. Estado, Persistencia, Snapshots, Undo & Cloud Sync (Firebase)
-   2. Reloj Europe/Madrid, Clima, Horario, Entregas, Tareas & Pomodoro
-   3. Scratchpad Markdown, Live Code Studio (HTML/CSS/JS + Consola + Proyectos)
-   4. Academia (Kanban, Notas Ponderadas, Study Hub, Planificador, Proyectos)
-   5. Dev & SysAdmin Toolbox (15 herramientas + Servidores + Snippets + Links)
-   6. Fonts Studio (Google Fonts dinámicos) & Temas (6 presets + Custom + Escala)
-   ============================================================================ */
+/* ==========================================================================
+   DEVWORKSPACE v7.1 - STUDIO EDITION ENGINE
+   Arquitectura modular, limpia y compatible con LocalStorage + Firebase
+   ========================================================================== */
 
-const STORAGE_KEY = 'devworkspace_v7_1_studio_state';
-const LEGACY_KEYS = [
-    'devworkspace_v7_0_studio_state',
-    'devworkspace_v6_0_state',
-    'devworkspace_v5_1_state',
-    'devworkspace_v5_0_state',
-    'devworkspace_v4_0_state'
-];
+const STORAGE_KEY = 'devworkspace_v7_state';
+const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
+const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet'];
+const STUDIO_IFRAME_ORIGIN = 'null';
+const SYNC_DEBOUNCE_MS = 1200;
+const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2';
 
-const DEFAULT_FONT_UI = 'Inter';
-const DEFAULT_FONT_MONO = 'JetBrains Mono';
-const DEFAULT_CUSTOM_THEME = {
-    bg: '#060813',
-    card: '#0d131f',
-    text: '#f1f5f9',
-    cyan: '#38bdf8',
-    violet: '#a855f7',
-    green: '#22c55e'
+/* --------------------------------------------------------------------------
+   ESTADO GLOBAL INICIAL
+   -------------------------------------------------------------------------- */
+const defaultState = {
+    meta: {
+        updatedAt: 0
+    },
+    activeWorkspace: 'cockpit',
+    density: 'airy',
+    theme: 'cyberpunk',
+    customTheme: {
+        name: 'Mi Tema',
+        bg: '#060813',
+        card: '#0d131f',
+        border: '#1e293b',
+        text: '#f1f5f9',
+        cyan: '#38bdf8',
+        violet: '#a855f7'
+    },
+    appearance: {
+        fontSans: 'Inter',
+        fontMono: 'JetBrains Mono',
+        studioFont: '',
+        uiScale: '1',
+        favoriteFonts: ['Inter', 'JetBrains Mono', 'Fira Code', 'Space Grotesk', 'Orbitron']
+    },
+    weather: {
+        enabled: false,
+        lat: 38.68,
+        lon: -6.41,
+        label: 'Almendralejo'
+    },
+    schedule: [],
+    deliveries: [],
+    tasks: [],
+    kanban: [
+        { id: 'kb-1', title: 'Configurar entornos y SDK', subject: 'DAM', status: 'done', priority: 'low', pomos: 1 },
+        { id: 'kb-2', title: 'Repasar Consultas SQL y Joins', subject: 'Bases de Datos', status: 'doing', priority: 'high', pomos: 3 },
+        { id: 'kb-3', title: 'Arquitectura REST & JSON', subject: 'Acceso a Datos', status: 'todo', priority: 'medium', pomos: 2 }
+    ],
+    grades: [
+        {
+            id: 'gr-1',
+            name: 'Acceso a Datos',
+            target: 5.0,
+            credits: 6,
+            items: [
+                { id: 'gi-1', title: 'Práctica Ficheros XML/JSON', score: 8.5, weight: 30 },
+                { id: 'gi-2', title: 'Examen Parcial 1', score: 7.0, weight: 40 }
+            ]
+        }
+    ],
+    flashcards: [
+        { id: 'fc-1', subject: 'Redes', question: '¿Qué puerto usa SSH por defecto y qué protocolo de transporte emplea?', answer: 'Puerto 22 sobre TCP.', mastered: false },
+        { id: 'fc-2', subject: 'Bases de Datos', question: '¿Qué significan las siglas ACID en transacciones?', answer: 'Atomicidad, Consistencia, Aislamiento y Durabilidad.', mastered: false }
+    ],
+    bugLogs: [],
+    doubts: [],
+    teamProjects: [],
+    notes: {
+        general: '# Bienvenido a DevWorkspace v7.1 Studio\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
+        comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
+        clases: '# Apuntes de clase\n\n> Usa el botón **Preview MD** para visualizar tus notas formateadas.'
+    },
+    noteRevisions: {
+        general: [],
+        comandos: [],
+        clases: []
+    },
+    stickyNote: '',
+    servers: [],
+    infraChangelog: [],
+    customSnippets: [],
+    bookmarks: [
+        { id: 'bm-1', name: 'MDN Web Docs', url: 'https://developer.mozilla.org/es/' },
+        { id: 'bm-2', name: 'Google Fonts', url: 'https://fonts.google.com/' },
+        { id: 'bm-3', name: 'DevDocs', url: 'https://devdocs.io/' }
+    ],
+    studioCurrent: {
+        title: 'Mi Proyecto Web',
+        html: '<div class="hero-card">\n  <span class="tag">LIVE STUDIO v7.1</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
+        css: '* { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  background: #060813;\n  color: #f1f5f9;\n  font-family: system-ui, sans-serif;\n  padding: 20px;\n}\n.hero-card {\n  background: #0d131f;\n  border: 1px solid #38bdf8;\n  border-radius: 14px;\n  padding: 28px;\n  max-width: 440px;\n  text-align: center;\n  box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);\n}\n.tag {\n  display: inline-block;\n  font-size: 11px;\n  letter-spacing: 1px;\n  color: #38bdf8;\n  border: 1px solid rgba(56, 189, 248, 0.4);\n  padding: 3px 8px;\n  border-radius: 6px;\n  margin-bottom: 12px;\n}\nh1 { margin-bottom: 10px; font-size: 1.6rem; }\np { color: #94a3b8; line-height: 1.5; margin-bottom: 18px; }\nbutton {\n  background: #38bdf8;\n  color: #040711;\n  border: none;\n  padding: 10px 18px;\n  border-radius: 8px;\n  font-weight: 700;\n  cursor: pointer;\n}\nbutton:hover { opacity: 0.9; }',
+        js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} veces`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
+    },
+    studioProjects: [],
+    studyStats: {
+        totalMinutes: 0,
+        dailyLog: {}
+    }
 };
 
-function createDefaultState() {
-    return {
-        updatedAt: Date.now(),
-        user: {
-            name: 'Invitado',
-            uid: null,
-            email: null,
-            provider: null
-        },
-        ui: {
-            workspace: 'cockpit',
-            viewProfile: 'default',
-            theme: 'cyberpunk',
-            zenMode: false,
-            presentationMode: false,
-            compactMode: false,
-            uiScale: 100,
-            scheduleViewMode: 'current',
-            customTheme: { ...DEFAULT_CUSTOM_THEME },
-            fonts: {
-                ui: DEFAULT_FONT_UI,
-                mono: DEFAULT_FONT_MONO,
-                loaded: [DEFAULT_FONT_UI, DEFAULT_FONT_MONO, 'Space Grotesk', 'Fira Code'],
-                previewSize: 16,
-                previewSample: 'DevWorkspace Studio — Desarrollo, apuntes y código limpio 0123'
-            }
-        },
-        weather: {
-            useGeo: true,
-            lastFetch: 0,
-            data: null
-        },
-        schedule: [
-            { id: 'sch-1', day: 1, start: '08:15', end: '09:10', subject: 'Programación de Servicios y Procesos', room: 'Aula 204' },
-            { id: 'sch-2', day: 1, start: '09:10', end: '10:05', subject: 'Acceso a Datos', room: 'Aula 204' },
-            { id: 'sch-3', day: 1, start: '10:05', end: '11:00', subject: 'Desarrollo de Interfaces', room: 'Lab 102' },
-            { id: 'sch-4', day: 1, start: '11:30', end: '12:25', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 204' },
-            { id: 'sch-5', day: 2, start: '08:15', end: '10:05', subject: 'Acceso a Datos', room: 'Lab 102' },
-            { id: 'sch-6', day: 2, start: '10:05', end: '11:00', subject: 'Programación Multimedia y Dispositivos Móviles', room: 'Aula 204' },
-            { id: 'sch-7', day: 3, start: '08:15', end: '10:05', subject: 'Desarrollo de Interfaces', room: 'Lab 102' },
-            { id: 'sch-8', day: 4, start: '09:10', end: '11:00', subject: 'Programación de Servicios y Procesos', room: 'Aula 204' },
-            { id: 'sch-9', day: 5, start: '08:15', end: '10:05', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 204' }
-        ],
-        deliveries: [
-            {
-                id: 'deliv-1',
-                title: 'Práctica Sockets y Concurrencia',
-                subject: 'PSP',
-                type: 'practice',
-                datetime: new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 16),
-                alertMins: 60,
-                completed: false
-            },
-            {
-                id: 'deliv-2',
-                title: 'Examen ORM / JPA y Transacciones',
-                subject: 'Acceso a Datos',
-                type: 'exam',
-                datetime: new Date(Date.now() + 96 * 3600 * 1000).toISOString().slice(0, 16),
-                alertMins: 120,
-                completed: false
-            }
-        ],
-        tasks: [
-            { id: 't-1', text: 'Repasar hilos y sincronización en Java', done: false, priority: 'high', block: 'morning', repeat: 'none', date: '', subtasks: [], pomodoroCount: 0 },
-            { id: 't-2', text: 'Documentar endpoints de la API en Markdown', done: false, priority: 'normal', block: 'afternoon', repeat: 'none', date: '', subtasks: [], pomodoroCount: 0 }
-        ],
-        taskFilter: 'all',
-        taskBlockFilter: 'all',
-        taskSort: 'manual',
-        deliveriesFilter: 'all',
-        pomodoro: {
-            mode: 'focus',
-            focusMins: 25,
-            breakMins: 5,
-            remainingSeconds: 25 * 60,
-            running: false,
-            linkedTaskId: ''
-        },
-        stats: {
-            completedPomos: 0,
-            focusMinutesToday: 0,
-            streakDays: 1,
-            lastActiveDate: getMadridDateKey(),
-            dailyHistory: {}
-        },
-        notes: {
-            activeTab: 'general',
-            tabs: {
-                general: '# Notas rápidas\n\n- Recordatorio: revisar entregas y backups.\n- Usa **Preview MD** para ver el formato.',
-                commands: '```bash\ndocker compose ps\ndocker compose logs -f --tail=100\nss -tulpn\n```',
-                classes: '## Apuntes de clase\n\n> Anota aquí ideas clave, esquemas o comandos vistos en sesión.'
-            },
-            sticky: 'Revisar commit y push antes de cerrar sesión.',
-            history: []
-        },
-        studio: {
-            activeTab: 'html',
-            autoRun: true,
-            editorFont: 'JetBrains Mono',
-            cdnUrl: '',
-            html: '<div class="demo-card">\n  <span class="tag">LIVE STUDIO</span>\n  <h2>DevWorkspace Sandbox</h2>\n  <p>Edita HTML, CSS y JS con vista previa instantánea y consola integrada.</p>\n  <button id="btn-ping" type="button">Probar consola</button>\n</div>',
-            css: 'body {\n  font-family: system-ui, sans-serif;\n  background: #0b1020;\n  color: #f8fafc;\n  display: grid;\n  place-items: center;\n  min-height: 100vh;\n  margin: 0;\n}\n.demo-card {\n  background: #131c31;\n  border: 1px solid #38bdf8;\n  border-radius: 12px;\n  padding: 24px;\n  max-width: 380px;\n  box-shadow: 0 12px 30px rgba(0,0,0,0.45);\n}\n.tag {\n  font-size: 11px;\n  color: #38bdf8;\n  font-weight: 700;\n  letter-spacing: 1px;\n}\nbutton {\n  margin-top: 12px;\n  background: #38bdf8;\n  color: #06101c;\n  border: none;\n  padding: 8px 14px;\n  border-radius: 6px;\n  font-weight: 700;\n  cursor: pointer;\n}',
-            js: 'let clicks = 0;\ndocument.getElementById("btn-ping")?.addEventListener("click", () => {\n  clicks += 1;\n  console.log("Evento disparado #" + clicks, { timestamp: new Date().toLocaleTimeString() });\n});',
-            savedProjects: []
-        },
-        kanban: [
-            { id: 'kb-1', title: 'Configurar pool de conexiones JDBC', subject: 'Acceso a Datos', priority: 'high', status: 'todo' },
-            { id: 'kb-2', title: 'Diseñar componentes reutilizables UI', subject: 'Interfaces', priority: 'normal', status: 'doing' },
-            { id: 'kb-3', title: 'Montar entorno Docker local', subject: 'PSP', priority: 'low', status: 'done' }
-        ],
-        examReviewMode: false,
-        gradesSubjects: [
-            {
-                id: 'subj-1',
-                name: 'Programación y Servicios',
-                target: 7,
-                items: [
-                    { id: 'g-1', name: 'Práctica Hilos', grade: 8.5, weight: 40 },
-                    { id: 'g-2', name: 'Examen Parcial', grade: 7.0, weight: 60 }
-                ]
-            }
-        ],
-        studyHub: {
-            activeTab: 'flashcards',
-            flashcards: [
-                { id: 'fc-1', subject: 'PSP', question: '¿Qué diferencia hay entre proceso e hilo?', answer: 'Un proceso tiene espacio de memoria propio; los hilos comparten memoria dentro del mismo proceso.', status: 'review' }
-            ],
-            currentCardIndex: 0,
-            bugs: [
-                { id: 'bug-1', title: 'CORS bloqueado en petición fetch', tech: 'JS / HTTP', solution: 'Verificar cabeceras Access-Control-Allow-Origin o servir ambos orígenes bajo el mismo dominio/proxy.' }
-            ],
-            doubts: [
-                { id: 'dbt-1', subject: 'Acceso a Datos', text: '¿Cuándo conviene usar fetch JOIN frente a lazy loading?', resolved: false }
-            ]
-        },
-        projects: [
-            { id: 'prj-1', name: 'DevWorkspace Studio', stack: 'HTML · CSS · JS', repo: '' }
-        ],
-        servers: [
-            { id: 'srv-1', name: 'Homelab Local', host: '192.168.1.50', role: 'Docker / Proxy', user: 'admin' }
-        ],
-        changelog: [
-            { id: 'chg-1', text: 'Inicializado entorno DevWorkspace v7.1 Studio', date: getMadridDateKey() }
-        ],
-        cliVars: { user: 'admin', ip: '192.168.1.50', port: '8080' },
-        snippets: [
-            { id: 'snp-1', title: 'SSH rápido', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
-            { id: 'snp-2', title: 'Ver puertos en escucha', cmd: 'ss -tulpn | grep {{PORT}}' }
-        ],
-        bookmarks: [
-            { id: 'bm-1', title: 'MDN Web Docs', url: 'https://developer.mozilla.org' },
-            { id: 'bm-2', title: 'GitHub', url: 'https://github.com' }
-        ],
-        snapshots: []
-    };
-}
+let appState = cloneState(defaultState);
 
-let state = createDefaultState();
-let editingContext = null;
-let undoStack = [];
-let notifiedDeadlines = new Set();
-let currentUser = null;
-let db = null;
-let auth = null;
-let unsubscribeFirestore = null;
+/* Variables de runtime (no persistentes) */
+let currentTaskFilter = 'all';
+let currentTaskBlockFilter = 'all';
+let currentTaskSort = 'created';
+let currentDeliveriesFilter = 'all';
+let currentNotesTab = 'general';
+let isNotesPreviewMode = false;
+let scheduleShowTable = false;
+let examCramOnly = false;
+let currentFlashcardIndex = 0;
+let currentFlashcardFlipped = false;
+let linkedPomodoroTaskId = '';
+
+/* Reloj real y Pomodoro */
+let clockOffsetMs = 0;
+let pomoInterval = null;
+let pomoRemainingSec = 25 * 60;
+let pomoMode = 'focus';
+let pomoInitialMins = 25;
+
+/* Web Audio */
+let audioCtx = null;
+let audioMasterGain = null;
+let audioActiveNodes = [];
+let isAudioPlaying = false;
+
+/* Live Code Studio */
+let studioConsoleLogs = [];
+let currentStudioEditorTab = 'html';
+let lastPreviewedGoogleFont = 'JetBrains Mono';
+let draggedKanbanId = null;
+
+/* Firebase & PWA */
+let firebaseModulesPromise = null;
+let firebaseApp = null;
+let firebaseAuth = null;
+let firebaseDb = null;
+let currentCloudUser = null;
+let isRegisterMode = false;
+let deferredInstallPrompt = null;
+let waitingServiceWorker = null;
+let pendingCloudUpload = false;
+let lastCloudSyncTimestamp = 0;
 let isApplyingRemoteState = false;
-let suppressNextCloudSnapshot = false;
-let authModeRegister = false;
 
-function touchState() {
-    state.updatedAt = Date.now();
+/* Undo y Edición */
+let lastUndoAction = null;
+let activeEditContext = null;
+
+/* --------------------------------------------------------------------------
+   UTILIDADES BASE, CODIFICACIÓN Y ALMACENAMIENTO
+   -------------------------------------------------------------------------- */
+function cloneState(obj) {
+    if (typeof structuredClone === 'function') {
+        return structuredClone(obj);
+    }
+    return JSON.parse(JSON.stringify(obj));
 }
 
-const persistLocalDebounced = createDebouncer(() => {
-    try {
-        const serialized = JSON.stringify(state);
-        localStorage.setItem(STORAGE_KEY, serialized);
-        updateStorageIndicator(serialized);
-    } catch (e) {
-        console.warn('Error guardando en localStorage:', e);
-        showToast('No se pudo guardar en localStorage (posible límite de espacio)', 'error');
-    }
-}, 250);
-
-const syncCloudDebounced = createDebouncer(() => {
-    if (currentUser && db && !isApplyingRemoteState) {
-        pushStateToCloud(false);
-    }
-}, 1200);
-
-function saveState(skipCloud = false) {
-    touchState();
-    persistLocalDebounced();
-    if (!skipCloud && currentUser && db && !isApplyingRemoteState) {
-        setSyncBadge('sync-saving', 'Guardando...');
-        syncCloudDebounced();
-    }
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
-function loadState() {
-    let raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-        for (const legacyKey of LEGACY_KEYS) {
-            const legacyRaw = localStorage.getItem(legacyKey);
-            if (legacyRaw) {
-                raw = legacyRaw;
-                break;
-            }
-        }
-    }
-
-    const base = createDefaultState();
-    if (raw) {
-        try {
-            const parsed = JSON.parse(raw);
-            state = mergeState(base, parsed);
-        } catch (e) {
-            console.warn('Error parseando estado guardado, usando por defecto:', e);
-            state = base;
-        }
-    } else {
-        state = base;
-    }
-
-    if (!Array.isArray(state.schedule)) state.schedule = [];
-    state.schedule = state.schedule.map((item, idx) => ({
-        id: String(item?.id || `sch-migrated-${idx + 1}`),
-        day: Math.min(7, Math.max(1, parseInt(item?.day, 10) || 1)),
-        start: String(item?.start || '08:00'),
-        end: String(item?.end || '09:00'),
-        subject: String(item?.subject || 'Clase'),
-        room: String(item?.room || '')
-    }));
-
-    if (!state.ui.fonts) state.ui.fonts = { ...base.ui.fonts };
-    if (!Array.isArray(state.ui.fonts.loaded) || !state.ui.fonts.loaded.length) {
-        state.ui.fonts.loaded = [...base.ui.fonts.loaded];
-    }
-    if (!state.ui.customTheme) state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME };
-    if (!state.notes || !state.notes.tabs) state.notes = base.notes;
-    if (!state.studio) state.studio = base.studio;
-    if (!state.studyHub) state.studyHub = base.studyHub;
-
-    checkDailyStreak();
-    updateStorageIndicator();
+function generateId(prefix = 'id') {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function updateStorageIndicator(serializedOverride = null) {
-    const el = document.getElementById('storage-usage');
+function utf8ToBase64(text) {
+    const bytes = new TextEncoder().encode(String(text));
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+}
+
+function base64ToUtf8(b64) {
+    const binary = atob(String(b64).trim());
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+}
+
+function copyTextToClipboard(text, okMsg = 'Copiado al portapapeles') {
+    if (!navigator.clipboard) {
+        showToast('Portapapeles no disponible en este contexto', 'error');
+        return;
+    }
+    navigator.clipboard.writeText(String(text))
+        .then(() => showToast(okMsg, 'success'))
+        .catch(() => showToast('No se pudo copiar al portapapeles', 'error'));
+}
+
+function copyElementValue(elId) {
+    const el = document.getElementById(elId);
     if (!el) return;
-    const raw = serializedOverride || localStorage.getItem(STORAGE_KEY) || '';
-    const kb = (new Blob([raw]).size / 1024).toFixed(1);
-    el.textContent = `Almacenamiento: ${kb} KB`;
+    const val = 'value' in el ? el.value : el.textContent;
+    copyTextToClipboard(val);
 }
 
-function registerUndo(label, undoFn) {
-    undoStack.push({ label, undoFn });
-    if (undoStack.length > 15) undoStack.shift();
-}
-
-function performUndo() {
-    const entry = undoStack.pop();
-    if (!entry) return;
-    entry.undoFn();
-    renderAll();
-    saveState();
-    showToast(`Deshecho: ${entry.label}`, 'info');
-}
-
-function showToast(message, type = 'info', allowUndo = false) {
+function showToast(message, type = 'info', actionLabel = '', onAction = null) {
     const container = document.getElementById('toast-container');
     if (!container) return;
+
     const toast = document.createElement('div');
-    toast.className = `toast ${type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : ''}`;
+    toast.className = `toast ${type === 'success' ? 'toast-success' : type === 'error' ? 'toast-error' : ''}`;
 
-    const span = document.createElement('span');
-    span.textContent = message;
-    toast.appendChild(span);
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    toast.appendChild(textSpan);
 
-    if (allowUndo && undoStack.length > 0) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn-sm btn-cyan';
-        btn.textContent = 'Deshacer';
-        btn.onclick = () => {
+    if (actionLabel && typeof onAction === 'function') {
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = 'btn-cyan btn-sm';
+        actionBtn.textContent = actionLabel;
+        actionBtn.onclick = () => {
+            onAction();
             toast.remove();
-            performUndo();
         };
-        toast.appendChild(btn);
+        toast.appendChild(actionBtn);
     }
 
     container.appendChild(toast);
+
     setTimeout(() => {
-        if (toast.parentElement) toast.remove();
-    }, allowUndo ? 6000 : 3400);
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 250);
+    }, actionLabel ? 5500 : 3200);
 }
 
-/* ============================================================================
-   SNAPSHOTS MANUALES Y BACKUP JSON
-   ============================================================================ */
-function openSnapshotsModal() {
-    renderSnapshotsList();
-    document.getElementById('snapshots-modal').style.display = 'flex';
-}
-
-function closeSnapshotsModal() {
-    document.getElementById('snapshots-modal').style.display = 'none';
-}
-
-function createManualSnapshot() {
-    const input = document.getElementById('snapshot-label-input');
-    const label = (input.value || '').trim() || `Snapshot ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
-    const clone = mergeState(createDefaultState(), state);
-    clone.snapshots = [];
-
-    if (!Array.isArray(state.snapshots)) state.snapshots = [];
-    state.snapshots.unshift({
-        id: 'snap-' + Date.now(),
-        label,
-        createdAt: new Date().toLocaleString('es-ES'),
-        data: clone
-    });
-    if (state.snapshots.length > 12) state.snapshots.pop();
-
-    input.value = '';
-    saveState();
-    renderSnapshotsList();
-    showToast('Snapshot guardado', 'success');
-}
-
-function restoreSnapshot(id) {
-    const snap = (state.snapshots || []).find(s => s.id === id);
-    if (!snap || !snap.data) return;
-    const previousState = mergeState(createDefaultState(), state);
-    const savedSnaps = [...state.snapshots];
-
-    isApplyingRemoteState = true;
-    state = mergeState(createDefaultState(), snap.data);
-    state.snapshots = savedSnaps;
-    isApplyingRemoteState = false;
-
-    registerUndo('restaurar snapshot', () => {
-        const currentSnaps = [...state.snapshots];
-        state = previousState;
-        state.snapshots = currentSnaps;
-    });
-
-    renderAll();
-    saveState();
-    closeSnapshotsModal();
-    showToast(`Snapshot "${snap.label}" restaurado`, 'success', true);
-}
-
-function deleteSnapshot(id) {
-    state.snapshots = (state.snapshots || []).filter(s => s.id !== id);
-    saveState();
-    renderSnapshotsList();
-}
-
-function renderSnapshotsList() {
-    const list = document.getElementById('snapshots-list');
-    if (!list) return;
-    const snaps = state.snapshots || [];
-    if (!snaps.length) {
-        list.innerHTML = '<div class="mono-muted">No hay snapshots creados todavía.</div>';
-        return;
-    }
-    list.innerHTML = snaps.map(s => `
-        <div class="grade-item-row">
-            <div>
-                <strong>${escapeHtml(s.label)}</strong>
-                <div class="mono-muted">${escapeHtml(s.createdAt)}</div>
-            </div>
-            <div class="form-inline-row">
-                <button type="button" class="btn-sm btn-cyan" onclick="restoreSnapshot('${escapeHtml(s.id)}')">Restaurar</button>
-                <button type="button" class="btn-sm btn-danger" onclick="deleteSnapshot('${escapeHtml(s.id)}')">✕</button>
-            </div>
-        </div>
-    `).join('');
-}
-
-function exportData() {
-    const payload = { ...state, exportedAt: new Date().toISOString(), appVersion: '7.1-studio' };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `devworkspace-v7_1-backup-${getMadridDateKey()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Backup JSON exportado', 'success');
-}
-
-function importData(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-        try {
-            const parsed = JSON.parse(e.target.result);
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                showToast('Archivo JSON inválido', 'error');
-                return;
-            }
-            const previous = mergeState(createDefaultState(), state);
-            state = mergeState(createDefaultState(), parsed);
-            registerUndo('importar backup JSON', () => {
-                state = previous;
-            });
-            saveState();
-            renderAll();
-            showToast('Backup importado correctamente', 'success', true);
-        } catch (err) {
-            showToast('Error al leer el archivo JSON', 'error');
-        }
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-}
-
-function resetAllData() {
-    if (!confirm('¿Reiniciar todos los datos de DevWorkspace v7.1 a los valores por defecto?')) return;
-    const previous = mergeState(createDefaultState(), state);
-    state = createDefaultState();
-    localStorage.removeItem(STORAGE_KEY);
-    registerUndo('reset general', () => {
-        state = previous;
-    });
-    saveState();
-    renderAll();
-    showToast('Datos restablecidos', 'info', true);
-}
-
-/* ============================================================================
-   FIREBASE AUTH + FIRESTORE REALTIME SYNC
-   ============================================================================ */
-async function initFirebaseIfConfigured() {
-    const cfg = window.DEVWORKSPACE_FIREBASE_CONFIG;
-    if (!cfg || !cfg.apiKey || !cfg.projectId) {
-        setSyncBadge('', 'Local');
-        return;
-    }
-
-    try {
-        setSyncBadge('', 'Conectando...');
-        const [{ initializeApp }, authMod, fsMod] = await Promise.all([
-            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
-            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
-            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js')
-        ]);
-
-        const app = initializeApp(cfg);
-        auth = authMod.getAuth(app);
-        db = fsMod.getFirestore(app);
-
-        window._fbAuth = authMod;
-        window._fbFs = fsMod;
-
-        authMod.onAuthStateChanged(auth, async user => {
-            currentUser = user || null;
-            if (unsubscribeFirestore) {
-                unsubscribeFirestore();
-                unsubscribeFirestore = null;
-            }
-
-            if (user) {
-                state.user.uid = user.uid;
-                state.user.email = user.email || '';
-                if (user.displayName && state.user.name === 'Invitado') {
-                    state.user.name = user.displayName;
-                }
-                document.getElementById('btn-auth-action').textContent = 'Salir';
-                document.getElementById('btn-sync-now').classList.remove('is-hidden');
-                setSyncBadge('', 'Cloud OK');
-                renderUserWidget();
-                await startFirestoreSync(user.uid);
-            } else {
-                state.user.uid = null;
-                document.getElementById('btn-auth-action').textContent = 'Cloud';
-                document.getElementById('btn-sync-now').classList.add('is-hidden');
-                setSyncBadge('', 'Local');
-                renderUserWidget();
-            }
-        });
-    } catch (err) {
-        console.warn('Firebase no inicializado:', err);
-        setSyncBadge('sync-error', 'Local');
-    }
-}
-
-function setSyncBadge(cls, text) {
-    const badge = document.getElementById('sync-status-badge');
-    if (!badge) return;
-    badge.className = `sync-badge ${cls || ''}`.trim();
-    badge.textContent = text;
-}
-
-async function startFirestoreSync(uid) {
-    if (!db || !window._fbFs) return;
-    const { doc, getDoc, setDoc, onSnapshot } = window._fbFs;
-    const docRef = doc(db, 'users', uid, 'workspace', 'state');
-
-    try {
-        const snap = await getDoc(docRef);
-        if (snap.exists()) {
-            const remoteData = snap.data()?.state;
-            if (remoteData && typeof remoteData === 'object') {
-                const remoteTs = remoteData.updatedAt || 0;
-                const localTs = state.updatedAt || 0;
-                if (remoteTs > localTs) {
-                    isApplyingRemoteState = true;
-                    state = mergeState(createDefaultState(), remoteData);
-                    isApplyingRemoteState = false;
-                    persistLocalDebounced.flush();
-                    renderAll();
-                    showToast('Datos sincronizados desde la nube', 'success');
-                } else if (localTs > remoteTs) {
-                    await pushStateToCloud(true);
-                }
-            }
-        } else {
-            await pushStateToCloud(true);
-        }
-
-        unsubscribeFirestore = onSnapshot(docRef, snapshot => {
-            if (!snapshot.exists() || snapshot.metadata.hasPendingWrites) return;
-            if (suppressNextCloudSnapshot) {
-                suppressNextCloudSnapshot = false;
-                return;
-            }
-            const incoming = snapshot.data()?.state;
-            if (!incoming || typeof incoming !== 'object') return;
-            const incomingTs = incoming.updatedAt || 0;
-            if (incomingTs > (state.updatedAt || 0)) {
-                isApplyingRemoteState = true;
-                state = mergeState(createDefaultState(), incoming);
-                isApplyingRemoteState = false;
-                persistLocalDebounced.flush();
-                renderAll();
-                setSyncBadge('', 'Cloud OK');
-            }
-        }, err => {
-            console.warn('Error en listener Firestore:', err);
-            setSyncBadge('sync-error', 'Sync err');
-        });
-    } catch (err) {
-        console.warn('Error iniciando sincronización Firestore:', err);
-        setSyncBadge('sync-error', 'Sync err');
-    }
-}
-
-async function pushStateToCloud(showFeedback = false) {
-    if (!currentUser || !db || !window._fbFs) return;
-    const { doc, setDoc } = window._fbFs;
-    const docRef = doc(db, 'users', currentUser.uid, 'workspace', 'state');
-    try {
-        setSyncBadge('sync-saving', 'Subiendo...');
-        suppressNextCloudSnapshot = true;
-        const cleanCopy = mergeState(createDefaultState(), state);
-        cleanCopy.snapshots = [];
-        await setDoc(docRef, { state: cleanCopy, updatedAt: state.updatedAt || Date.now() }, { merge: true });
-        setSyncBadge('', 'Cloud OK');
-        if (showFeedback) showToast('Sincronizado con la nube', 'success');
-    } catch (err) {
-        suppressNextCloudSnapshot = false;
-        console.warn('Error subiendo estado:', err);
-        setSyncBadge('sync-error', 'Sync err');
-        if (showFeedback) showToast('Error al sincronizar con la nube', 'error');
-    }
-}
-
-function forceCloudSync() {
-    if (!currentUser) {
-        openAuthModal();
-        return;
-    }
-    pushStateToCloud(true);
-}
-
-function handleAuthButton() {
-    if (!window.DEVWORKSPACE_FIREBASE_CONFIG?.apiKey) {
-        showToast('Configura DEVWORKSPACE_FIREBASE_CONFIG en index.html para usar Cloud Sync', 'info');
-        return;
-    }
-    if (currentUser && auth && window._fbAuth) {
-        window._fbAuth.signOut(auth).then(() => {
-            showToast('Sesión cerrada', 'info');
-        });
-    } else {
-        openAuthModal();
-    }
-}
-
-function openAuthModal() {
-    document.getElementById('auth-error-msg').textContent = '';
-    document.getElementById('auth-modal').style.display = 'flex';
-}
-
-function closeAuthModal() {
-    document.getElementById('auth-modal').style.display = 'none';
-}
-
-function toggleAuthMode() {
-    authModeRegister = !authModeRegister;
-    document.getElementById('btn-auth-submit').textContent = authModeRegister ? 'Crear cuenta' : 'Iniciar sesión';
-    document.getElementById('btn-auth-toggle-mode').textContent = authModeRegister
-        ? '¿Ya tienes cuenta? Inicia sesión'
-        : '¿No tienes cuenta? Regístrate';
-}
-
-async function submitAuthForm() {
-    if (!auth || !window._fbAuth) return;
-    const email = document.getElementById('auth-email').value.trim();
-    const pass = document.getElementById('auth-password').value;
-    const errEl = document.getElementById('auth-error-msg');
-    errEl.textContent = '';
-
-    if (!email || pass.length < 6) {
-        errEl.textContent = 'Introduce un correo válido y contraseña de al menos 6 caracteres.';
-        return;
-    }
-
-    try {
-        const { signInWithEmailAndPassword, createUserWithEmailAndPassword } = window._fbAuth;
-        if (authModeRegister) {
-            await createUserWithEmailAndPassword(auth, email, pass);
-        } else {
-            await signInWithEmailAndPassword(auth, email, pass);
-        }
-        closeAuthModal();
-        showToast('Sesión iniciada', 'success');
-    } catch (e) {
-        errEl.textContent = e.message || 'Error de autenticación';
-    }
-}
-
-async function loginWithGoogle() {
-    if (!auth || !window._fbAuth) return;
-    const errEl = document.getElementById('auth-error-msg');
-    errEl.textContent = '';
-    try {
-        const { GoogleAuthProvider, signInWithPopup } = window._fbAuth;
-        await signInWithPopup(auth, new GoogleAuthProvider());
-        closeAuthModal();
-        showToast('Conectado con Google', 'success');
-    } catch (e) {
-        errEl.textContent = e.message || 'Error con Google Sign-In';
-    }
-}
-
-function editUserName() {
-    const next = prompt('Nombre para tu perfil en DevWorkspace:', state.user.name || 'Invitado');
-    if (next && next.trim()) {
-        state.user.name = next.trim().slice(0, 32);
-        renderUserWidget();
+function registerUndo(label, restoreFn) {
+    lastUndoAction = { label, restoreFn };
+    showToast(label, 'info', '↩️ Deshacer', () => {
+        if (!lastUndoAction) return;
+        const fn = lastUndoAction.restoreFn;
+        lastUndoAction = null;
+        fn();
         saveState();
+        renderAll();
+        showToast('Acción deshecha', 'success');
+    });
+}
+
+function toggleForm(formId) {
+    const el = document.getElementById(formId);
+    if (!el) return;
+    const isVisible = el.style.display === 'block';
+    el.style.display = isVisible ? 'none' : 'block';
+    if (!isVisible) {
+        const firstInput = el.querySelector('input, select, textarea');
+        if (firstInput) firstInput.focus();
     }
 }
 
-function renderUserWidget() {
-    const nameEl = document.getElementById('user-name');
-    if (nameEl) {
-        nameEl.textContent = state.user.name || 'Invitado';
+function saveState(options = {}) {
+    const { skipTimestamp = false, skipCloud = false } = options;
+    try {
+        if (!skipTimestamp && !isApplyingRemoteState) {
+            appState.meta = appState.meta || {};
+            appState.meta.updatedAt = Date.now();
+        }
+        const serialized = JSON.stringify(appState);
+        localStorage.setItem(STORAGE_KEY, serialized);
+        updateStorageQuotaBadge(serialized.length);
+        if (currentCloudUser && !skipCloud && !isApplyingRemoteState) {
+            pendingCloudUpload = true;
+            updateSyncStatus('saving');
+            scheduleCloudSync();
+        }
+    } catch (_) {
+        showToast('Error al guardar estado local (cuota llena)', 'error');
     }
 }
 
-/* ============================================================================
-   WORKSPACES, PERFILES DE VISTA, TEMAS Y MODOS RÁPIDOS
-   ============================================================================ */
+function loadLocalState() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        appState = mergeState(cloneState(defaultState), parsed);
+        updateStorageQuotaBadge(raw.length);
+    } catch (_) {
+        appState = cloneState(defaultState);
+    }
+}
+
+function updateStorageQuotaBadge(bytesLen) {
+    const badge = document.getElementById('storage-quota-badge');
+    if (!badge) return;
+    const kb = (bytesLen / 1024).toFixed(1);
+    badge.textContent = `Storage: ${kb} KB`;
+}
+
+/* --------------------------------------------------------------------------
+   NAVEGACIÓN DE WORKSPACES Y PERFILES
+   -------------------------------------------------------------------------- */
 function switchWorkspace(wsName) {
-    state.ui.workspace = wsName;
+    appState.activeWorkspace = wsName;
+    document.querySelectorAll('.workspace-view').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.ws-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.ws === wsName);
     });
-    document.querySelectorAll('.workspace-view').forEach(sec => {
-        sec.classList.toggle('active', sec.id === `ws-${wsName}`);
-    });
+    const target = document.getElementById(`ws-${wsName}`);
+    if (target) target.classList.add('active');
+
     if (wsName === 'studio') {
         runStudioPreview();
-    } else if (wsName === 'fonts') {
-        renderFontsStudio();
-    } else if (wsName === 'academia') {
-        renderAcademiaAll();
-    } else if (wsName === 'devlab') {
-        renderDevLabAll();
+        updateStudioEditorMetrics();
     }
-    saveState(true);
+    saveState({ skipTimestamp: true, skipCloud: true });
 }
 
-function applyViewProfile(profileName) {
-    state.ui.viewProfile = profileName;
-    const sel = document.getElementById('view-profile-select');
-    if (sel) sel.value = profileName;
+function applyWorkspacePreset(preset) {
+    const allCardIds = [
+        'card-schedule', 'card-deliveries', 'card-tasks', 'card-pomodoro',
+        'card-notes', 'card-kanban', 'card-grades', 'card-study-hub',
+        'card-projects', 'card-dev-toolbox', 'card-servers', 'card-snippets', 'card-bookmarks'
+    ];
 
-    const map = {
-        default: [],
-        today: ['card-notes'],
-        exam: ['card-notes'],
-        dev: ['card-schedule', 'card-deliveries'],
-        sysadmin: ['card-deliveries', 'card-grades']
-    };
-    const hiddenCards = map[profileName] || [];
-
-    document.querySelectorAll('.card').forEach(card => {
-        card.classList.toggle('hidden-card', hiddenCards.includes(card.id));
+    allCardIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('hidden-card');
     });
 
-    if (profileName === 'exam') {
-        switchWorkspace('academia');
-        if (!state.examReviewMode) toggleExamReviewMode();
-    } else if (profileName === 'dev') {
+    if (preset === 'today') {
+        switchWorkspace('cockpit');
+        ['card-notes'].forEach(id => document.getElementById(id)?.classList.add('hidden-card'));
+    } else if (preset === 'exam') {
+        switchWorkspace('academy');
+        ['card-projects'].forEach(id => document.getElementById(id)?.classList.add('hidden-card'));
+        examCramOnly = true;
+        renderKanban();
+    } else if (preset === 'dev') {
         switchWorkspace('studio');
-    } else if (profileName === 'sysadmin') {
+    } else if (preset === 'sysadmin') {
         switchWorkspace('devlab');
+    } else {
+        examCramOnly = false;
+        renderKanban();
     }
-    saveState(true);
+    showToast(`Perfil aplicado: ${preset.toUpperCase()}`, 'info');
 }
 
+function toggleZenMode() {
+    document.body.classList.toggle('zen-mode-active');
+    const active = document.body.classList.contains('zen-mode-active');
+    document.getElementById('btn-zen-mode')?.classList.toggle('active', active);
+    if (active) switchWorkspace('cockpit');
+}
+
+function togglePresentationMode() {
+    document.body.classList.toggle('presentation-mode-active');
+    const active = document.body.classList.contains('presentation-mode-active');
+    document.getElementById('btn-present-mode')?.classList.toggle('active', active);
+    showToast(active ? 'Modo Clase activado: datos sensibles difuminados' : 'Modo Clase desactivado');
+}
+
+function toggleDensityMode() {
+    appState.density = appState.density === 'compact' ? 'airy' : 'compact';
+    applyDensityMode();
+    saveState();
+}
+
+function applyDensityMode() {
+    const isCompact = appState.density === 'compact';
+    document.body.classList.toggle('density-compact', isCompact);
+    const btn = document.getElementById('btn-density-mode');
+    if (btn) btn.textContent = isCompact ? '📐 Compacto' : '📐 Aireado';
+}
+
+/* --------------------------------------------------------------------------
+   TEMAS Y GOOGLE FONTS DINÁMICOS
+   -------------------------------------------------------------------------- */
 function applyTheme(themeName) {
-    state.ui.theme = themeName;
-    const sel = document.getElementById('theme-select');
-    if (sel) sel.value = themeName;
+    appState.theme = themeName;
+    document.documentElement.setAttribute('data-theme', themeName);
+    const select = document.getElementById('theme-select');
+    if (select) select.value = themeName;
 
     if (themeName === 'custom') {
-        document.documentElement.removeAttribute('data-theme');
-        applyCustomThemeValues(state.ui.customTheme);
+        applyCustomThemeVariables(appState.customTheme);
     } else {
-        clearCustomThemeValues();
-        document.documentElement.setAttribute('data-theme', themeName);
+        CUSTOM_THEME_VARS.forEach(v => document.documentElement.style.removeProperty(v));
     }
-    saveState(true);
+    saveState();
 }
 
-function clearCustomThemeValues() {
-    const root = document.documentElement.style;
-    ['--bg-color', '--card-bg', '--text-main', '--accent-cyan', '--accent-cyan-rgb', '--accent-violet', '--accent-violet-rgb', '--accent-green']
-        .forEach(prop => root.removeProperty(prop));
-}
-
-function hexToRgbTuple(hex) {
-    const clean = String(hex || '').replace('#', '');
-    if (clean.length !== 6) return '56, 189, 248';
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    if ([r, g, b].some(Number.isNaN)) return '56, 189, 248';
-    return `${r}, ${g}, ${b}`;
-}
-
-function applyCustomThemeValues(ct) {
-    const cfg = { ...DEFAULT_CUSTOM_THEME, ...(ct || {}) };
-    const root = document.documentElement.style;
-    root.setProperty('--bg-color', cfg.bg);
-    root.setProperty('--card-bg', cfg.card);
-    root.setProperty('--text-main', cfg.text);
-    root.setProperty('--accent-cyan', cfg.cyan);
-    root.setProperty('--accent-cyan-rgb', hexToRgbTuple(cfg.cyan));
-    root.setProperty('--accent-violet', cfg.violet);
-    root.setProperty('--accent-violet-rgb', hexToRgbTuple(cfg.violet));
-    root.setProperty('--accent-green', cfg.green);
-
-    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-    setVal('custom-bg-color', cfg.bg);
-    setVal('custom-card-color', cfg.card);
-    setVal('custom-text-color', cfg.text);
-    setVal('custom-cyan-color', cfg.cyan);
-    setVal('custom-violet-color', cfg.violet);
-    setVal('custom-green-color', cfg.green);
-}
-
-function updateCustomThemeFromPickers() {
-    state.ui.customTheme = {
-        bg: document.getElementById('custom-bg-color').value,
-        card: document.getElementById('custom-card-color').value,
-        text: document.getElementById('custom-text-color').value,
-        cyan: document.getElementById('custom-cyan-color').value,
-        violet: document.getElementById('custom-violet-color').value,
-        green: document.getElementById('custom-green-color').value
+function syncCustomThemeInputs() {
+    const c = appState.customTheme || defaultState.customTheme;
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
     };
-    state.ui.theme = 'custom';
-    document.getElementById('theme-select').value = 'custom';
-    applyCustomThemeValues(state.ui.customTheme);
-    saveState();
+    setVal('custom-theme-name', c.name || 'Mi Tema');
+    setVal('cp-bg', c.bg || '#060813');
+    setVal('cp-card', c.card || '#0d131f');
+    setVal('cp-border', c.border || '#1e293b');
+    setVal('cp-text', c.text || '#f1f5f9');
+    setVal('cp-cyan', c.cyan || '#38bdf8');
+    setVal('cp-violet', c.violet || '#a855f7');
 }
 
-function resetCustomTheme() {
-    state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME };
-    applyCustomThemeValues(state.ui.customTheme);
-    saveState();
-    showToast('Colores personalizados restaurados', 'info');
+function applyCustomThemeVariables(c) {
+    if (!c) return;
+    const root = document.documentElement.style;
+    root.setProperty('--bg-color', c.bg);
+    root.setProperty('--card-bg', c.card);
+    root.setProperty('--card-border', c.border);
+    root.setProperty('--text-main', c.text);
+    root.setProperty('--accent-cyan', c.cyan);
+    root.setProperty('--accent-violet', c.violet);
+}
+
+function previewCustomThemeColors() {
+    appState.customTheme = {
+        name: document.getElementById('custom-theme-name')?.value || 'Mi Tema',
+        bg: document.getElementById('cp-bg')?.value || '#060813',
+        card: document.getElementById('cp-card')?.value || '#0d131f',
+        border: document.getElementById('cp-border')?.value || '#1e293b',
+        text: document.getElementById('cp-text')?.value || '#f1f5f9',
+        cyan: document.getElementById('cp-cyan')?.value || '#38bdf8',
+        violet: document.getElementById('cp-violet')?.value || '#a855f7'
+    };
+    if (appState.theme === 'custom') {
+        applyCustomThemeVariables(appState.customTheme);
+    }
+}
+
+function activateCustomTheme() {
+    previewCustomThemeColors();
+    applyTheme('custom');
+    showToast(`Tema personalizado "${appState.customTheme.name}" activado`, 'success');
 }
 
 function exportCustomThemeJson() {
-    const blob = new Blob([JSON.stringify(state.ui.customTheme, null, 2)], { type: 'application/json' });
+    previewCustomThemeColors();
+    const blob = new Blob([JSON.stringify(appState.customTheme, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'devworkspace-custom-theme.json';
+    a.download = `${(appState.customTheme.name || 'tema-devworkspace').toLowerCase().replace(/\s+/g, '-')}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -849,355 +474,321 @@ function importCustomThemeJson(event) {
     const reader = new FileReader();
     reader.onload = e => {
         try {
-            const parsed = JSON.parse(e.target.result);
-            state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME, ...parsed };
+            const parsed = JSON.parse(String(e.target?.result || '{}'));
+            appState.customTheme = mergeState(cloneState(defaultState.customTheme), parsed);
+            syncCustomThemeInputs();
             applyTheme('custom');
-            saveState();
-            showToast('Tema personalizado importado', 'success');
+            showToast(`Tema "${appState.customTheme.name}" importado`, 'success');
         } catch (_) {
-            showToast('JSON de tema inválido', 'error');
+            showToast('Archivo de tema JSON inválido', 'error');
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsText(file);
-    event.target.value = '';
 }
 
-function setUiScale(val) {
-    const num = Math.min(120, Math.max(85, parseInt(val, 10) || 100));
-    state.ui.uiScale = num;
-    document.documentElement.style.setProperty('--ui-scale', (num / 100).toFixed(2));
-    const lbl = document.getElementById('ui-scale-val');
-    if (lbl) lbl.textContent = `${num}%`;
-    const rng = document.getElementById('ui-scale-range');
-    if (rng) rng.value = num;
-    saveState(true);
+function buildGoogleFontUrl(fontFamily) {
+    const encoded = encodeURIComponent(fontFamily.trim()).replace(/%20/g, '+');
+    return `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;500;600;700&display=swap`;
 }
 
-function toggleZenMode() {
-    state.ui.zenMode = !state.ui.zenMode;
-    document.body.classList.toggle('zen-mode-active', state.ui.zenMode);
-    document.getElementById('btn-zen-mode')?.classList.toggle('active', state.ui.zenMode);
-    saveState(true);
+function injectGoogleFontStylesheet(fontFamily) {
+    if (!fontFamily) return;
+    const id = `gf-link-${fontFamily.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+    if (document.getElementById(id)) return;
+    const link = document.createElement('link');
+    link.id = id;
+    link.rel = 'stylesheet';
+    link.href = buildGoogleFontUrl(fontFamily);
+    document.head.appendChild(link);
 }
 
-function togglePresentationMode() {
-    state.ui.presentationMode = !state.ui.presentationMode;
-    document.body.classList.toggle('presentation-mode-active', state.ui.presentationMode);
-    document.getElementById('btn-presentation-mode')?.classList.toggle('active', state.ui.presentationMode);
-    saveState(true);
+function loadGoogleFontByName() {
+    const input = document.getElementById('gf-input-name');
+    const name = input?.value.trim();
+    if (!name) return showToast('Escribe el nombre de una fuente de Google Fonts', 'error');
+    quickLoadGoogleFont(name);
 }
 
-function toggleDensityMode() {
-    state.ui.compactMode = !state.ui.compactMode;
-    document.body.classList.toggle('density-compact', state.ui.compactMode);
-    document.getElementById('btn-density-mode')?.classList.toggle('active', state.ui.compactMode);
-    saveState(true);
+function quickLoadGoogleFont(fontName) {
+    injectGoogleFontStylesheet(fontName);
+    lastPreviewedGoogleFont = fontName;
+    const input = document.getElementById('gf-input-name');
+    if (input) input.value = fontName;
+
+    const label = document.getElementById('gf-active-preview-label');
+    if (label) label.textContent = `Vista previa: ${fontName}`;
+
+    const sample = document.getElementById('gf-preview-sample');
+    if (sample) sample.style.fontFamily = `'${fontName}', monospace`;
+
+    updateFontPlaygroundStyle();
+    showToast(`Fuente "${fontName}" cargada`, 'success');
 }
 
-/* ============================================================================
-   GOOGLE FONTS STUDIO DINÁMICO
-   ============================================================================ */
-function rebuildGoogleFontsStylesheet() {
-    const linkEl = document.getElementById('google-fonts-dynamic');
-    if (!linkEl) return;
-    const loaded = (state.ui.fonts?.loaded || [])
-        .map(f => String(f || '').trim())
-        .filter(f => f && f !== DEFAULT_FONT_UI && f !== DEFAULT_FONT_MONO && /^[a-zA-Z0-9\s]+$/.test(f));
-
-    if (!loaded.length) {
-        linkEl.href = '';
-        return;
-    }
-    const families = loaded.map(name => `family=${encodeURIComponent(name)}:wght@400;500;600;700`).join('&');
-    linkEl.href = `https://fonts.googleapis.com/css2?${families}&display=swap`;
+function updateFontPlaygroundStyle() {
+    const sample = document.getElementById('gf-preview-sample');
+    const size = document.getElementById('gf-preview-size')?.value || '18';
+    if (sample) sample.style.fontSize = `${size}px`;
 }
 
-function applyFontsToDocument() {
-    rebuildGoogleFontsStylesheet();
-    const uiFont = state.ui.fonts?.ui || DEFAULT_FONT_UI;
-    const monoFont = state.ui.fonts?.mono || DEFAULT_FONT_MONO;
-    document.documentElement.style.setProperty('--font-sans', `'${uiFont}', system-ui, sans-serif`);
-    document.documentElement.style.setProperty('--font-mono', `'${monoFont}', monospace`);
-
-    const ind = document.getElementById('active-fonts-indicator');
-    if (ind) ind.textContent = `UI: ${uiFont} · Code: ${monoFont}`;
-}
-
-function loadGoogleFontByName(fontName) {
-    const clean = String(fontName || '').trim().replace(/\s+/g, ' ');
-    if (!clean || !/^[a-zA-Z0-9\s]+$/.test(clean)) return false;
-    if (!state.ui.fonts.loaded.includes(clean)) {
-        state.ui.fonts.loaded.push(clean);
-    }
-    applyFontsToDocument();
-    saveState();
-    return true;
-}
-
-function addCustomGoogleFont() {
-    const input = document.getElementById('gfont-name-input');
-    const name = (input.value || '').trim();
+function saveGoogleFontFavorite() {
+    const name = (document.getElementById('gf-input-name')?.value || lastPreviewedGoogleFont).trim();
     if (!name) return;
-    if (!loadGoogleFontByName(name)) {
-        showToast('Nombre de fuente no válido', 'error');
-        return;
-    }
-    input.value = '';
-    renderFontsStudio();
-    showToast(`Fuente "${name}" cargada`, 'success');
-}
-
-function quickLoadFont(name) {
-    loadGoogleFontByName(name);
-    renderFontsStudio();
-    showToast(`Fuente "${name}" lista`, 'success');
-}
-
-function applyFontAssignment(target, fontName) {
-    if (!fontName) return;
-    loadGoogleFontByName(fontName);
-    if (target === 'ui') {
-        state.ui.fonts.ui = fontName;
+    if (!appState.appearance.favoriteFonts.includes(name)) {
+        appState.appearance.favoriteFonts.push(name);
+        saveState();
+        renderFavoriteFonts();
+        showToast(`"${name}" guardada en favoritas`, 'success');
     } else {
-        state.ui.fonts.mono = fontName;
+        showToast('Esa fuente ya está en favoritas');
     }
-    applyFontsToDocument();
-    renderFontsStudio();
+}
+
+function removeGoogleFontFavorite(fontName) {
+    appState.appearance.favoriteFonts = appState.appearance.favoriteFonts.filter(f => f !== fontName);
+    saveState();
+    renderFavoriteFonts();
+}
+
+function renderFavoriteFonts() {
+    const container = document.getElementById('gf-favorites-list');
+    if (!container) return;
+    container.innerHTML = appState.appearance.favoriteFonts.map(font => `
+        <span class="pill-btn">
+            <span onclick="quickLoadGoogleFont('${escapeHtml(font)}')">${escapeHtml(font)}</span>
+            <button type="button" class="btn-icon" onclick="removeGoogleFontFavorite('${escapeHtml(font)}')" title="Quitar">×</button>
+        </span>
+    `).join('');
+
+    const studioSelect = document.getElementById('studio-font-select');
+    if (studioSelect) {
+        const current = appState.appearance.studioFont || '';
+        studioSelect.innerHTML = `<option value="">🔤 Fuente Preview (Por defecto)</option>` +
+            appState.appearance.favoriteFonts.map(f => `<option value="${escapeHtml(f)}" ${f === current ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+    }
+}
+
+function applyLoadedFontToUi(targetType) {
+    const font = lastPreviewedGoogleFont;
+    if (!font) return;
+    injectGoogleFontStylesheet(font);
+    if (targetType === 'sans') {
+        appState.appearance.fontSans = font;
+        document.documentElement.style.setProperty('--font-sans', `'${font}', system-ui, sans-serif`);
+        showToast(`Fuente UI cambiada a "${font}"`, 'success');
+    } else {
+        appState.appearance.fontMono = font;
+        document.documentElement.style.setProperty('--font-mono', `'${font}', monospace`);
+        showToast(`Fuente Código/Terminal cambiada a "${font}"`, 'success');
+    }
     saveState();
 }
 
-function removeLoadedFont(fontName) {
-    if (fontName === DEFAULT_FONT_UI || fontName === DEFAULT_FONT_MONO) return;
-    state.ui.fonts.loaded = state.ui.fonts.loaded.filter(f => f !== fontName);
-    if (state.ui.fonts.ui === fontName) state.ui.fonts.ui = DEFAULT_FONT_UI;
-    if (state.ui.fonts.mono === fontName) state.ui.fonts.mono = DEFAULT_FONT_MONO;
-    applyFontsToDocument();
-    renderFontsStudio();
+function applyLoadedFontToStudio() {
+    const font = lastPreviewedGoogleFont;
+    if (!font) return;
+    appState.appearance.studioFont = font;
+    renderFavoriteFonts();
+    saveState();
+    runStudioPreview();
+    showToast(`Fuente "${font}" aplicada en Live Code Studio`, 'success');
+}
+
+function applyFontToStudioPreview(fontName) {
+    appState.appearance.studioFont = fontName;
+    saveState();
+    runStudioPreview();
+}
+
+function updateAppearanceSettings() {
+    const scale = document.getElementById('ui-scale-select')?.value || '1';
+    appState.appearance.uiScale = scale;
+    document.documentElement.style.setProperty('--ui-scale', scale);
     saveState();
 }
 
-function updateFontPreview() {
-    const size = parseInt(document.getElementById('font-preview-size')?.value, 10) || 16;
-    const sample = document.getElementById('font-preview-sample')?.value ?? 'DevWorkspace Studio';
-    state.ui.fonts.previewSize = size;
-    state.ui.fonts.previewSample = sample;
-
-    const sizeLbl = document.getElementById('font-preview-size-val');
-    if (sizeLbl) sizeLbl.textContent = `${size}px`;
-
-    const uiBox = document.getElementById('font-preview-ui-box');
-    const codeBox = document.getElementById('font-preview-code-box');
-    if (uiBox) {
-        uiBox.style.fontFamily = `var(--font-sans)`;
-        uiBox.style.fontSize = `${size}px`;
-        uiBox.textContent = sample;
-    }
-    if (codeBox) {
-        codeBox.style.fontFamily = `var(--font-mono)`;
-        codeBox.style.fontSize = `${Math.max(12, size - 1)}px`;
-    }
+function applyAllAppearance() {
+    const { fontSans, fontMono, uiScale } = appState.appearance;
+    [fontSans, fontMono].forEach(font => {
+        if (font && font !== 'Inter' && font !== 'JetBrains Mono') {
+            injectGoogleFontStylesheet(font);
+        }
+    });
+    document.documentElement.style.setProperty('--font-sans', `'${fontSans}', system-ui, sans-serif`);
+    document.documentElement.style.setProperty('--font-mono', `'${fontMono}', monospace`);
+    document.documentElement.style.setProperty('--ui-scale', uiScale || '1');
+    const scaleSelect = document.getElementById('ui-scale-select');
+    if (scaleSelect) scaleSelect.value = uiScale || '1';
+    syncCustomThemeInputs();
+    renderFavoriteFonts();
 }
 
-function renderFontsStudio() {
-    const loaded = state.ui.fonts?.loaded || [DEFAULT_FONT_UI, DEFAULT_FONT_MONO];
-    const countEl = document.getElementById('fonts-loaded-count');
-    if (countEl) countEl.textContent = `${loaded.length} cargadas`;
-
-    const selUi = document.getElementById('select-font-ui');
-    const selMono = document.getElementById('select-font-mono');
-    const optionsHtml = loaded.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
-
-    if (selUi) {
-        selUi.innerHTML = optionsHtml;
-        selUi.value = state.ui.fonts.ui || DEFAULT_FONT_UI;
-    }
-    if (selMono) {
-        selMono.innerHTML = optionsHtml;
-        selMono.value = state.ui.fonts.mono || DEFAULT_FONT_MONO;
-    }
-
-    const sizeInput = document.getElementById('font-preview-size');
-    const sampleInput = document.getElementById('font-preview-sample');
-    if (sizeInput) sizeInput.value = state.ui.fonts.previewSize || 16;
-    if (sampleInput) sampleInput.value = state.ui.fonts.previewSample || 'DevWorkspace Studio';
-    updateFontPreview();
-
-    const listEl = document.getElementById('fonts-catalog-list');
-    if (listEl) {
-        listEl.innerHTML = loaded.map(f => {
-            const isBase = f === DEFAULT_FONT_UI || f === DEFAULT_FONT_MONO;
-            return `
-                <div class="grade-item-row">
-                    <span style="font-family: '${escapeHtml(f)}', sans-serif; font-size: 0.85rem;">${escapeHtml(f)}</span>
-                    <div class="form-inline-row">
-                        <button type="button" class="btn-sm btn-ghost" onclick="applyFontAssignment('ui', '${escapeHtml(f)}')">Usar UI</button>
-                        <button type="button" class="btn-sm btn-ghost" onclick="applyFontAssignment('mono', '${escapeHtml(f)}')">Usar Code</button>
-                        ${!isBase ? `<button type="button" class="btn-sm btn-danger" onclick="removeLoadedFont('${escapeHtml(f)}')">✕</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
+function resetAppearanceDefaults() {
+    appState.appearance.fontSans = 'Inter';
+    appState.appearance.fontMono = 'JetBrains Mono';
+    appState.appearance.studioFont = '';
+    appState.appearance.uiScale = '1';
+    applyAllAppearance();
+    saveState();
+    showToast('Tipografía y escala base restauradas', 'info');
 }
 
-/* ============================================================================
-   RELOJ EUROPE/MADRID, SINCRONIZACIÓN DE RED & CLIMA
-   ============================================================================ */
-let clockOffsetMs = 0;
+/* --------------------------------------------------------------------------
+   RELOJ EN TIEMPO REAL (MADRID) Y CLIMA OPCIONAL
+   -------------------------------------------------------------------------- */
+async function syncRealTimeNetwork() {
+    const statusEl = document.getElementById('net-status');
+    if (statusEl) {
+        statusEl.textContent = '🔄 Sincronizando...';
+        statusEl.style.color = '';
+    }
 
-function getEffectiveNow() {
-    return new Date(Date.now() + clockOffsetMs);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    try {
+        const res = await fetch('https://gateway.timeapi.world/timezone/Europe/Madrid', {
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const serverMs = typeof data.unixtime === 'number'
+            ? data.unixtime * 1000
+            : new Date(data.datetime).getTime();
+
+        if (!Number.isFinite(serverMs)) throw new Error('Fecha inválida');
+
+        clockOffsetMs = serverMs - Date.now();
+        if (statusEl) {
+            statusEl.textContent = '🟢 Hora Madrid Sync';
+            statusEl.style.color = 'var(--accent-green)';
+        }
+    } catch (_) {
+        clockOffsetMs = 0;
+        if (statusEl) {
+            statusEl.textContent = '🟡 Hora Sistema (Madrid)';
+            statusEl.style.color = 'var(--accent-yellow)';
+        }
+    } finally {
+        clearTimeout(timeoutId);
+    }
+    updateClockDisplay();
 }
 
-function updateClock() {
-    const now = getEffectiveNow();
+function updateClockDisplay() {
+    const now = new Date(Date.now() + clockOffsetMs);
     const timeEl = document.getElementById('time');
     const dateEl = document.getElementById('date');
+
     if (timeEl) {
-        timeEl.textContent = now.toLocaleTimeString('es-ES', {
+        timeEl.textContent = new Intl.DateTimeFormat('es-ES', {
             timeZone: 'Europe/Madrid',
-            hour12: false
-        });
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+        }).format(now);
     }
     if (dateEl) {
-        const formatted = now.toLocaleDateString('es-ES', {
+        dateEl.textContent = new Intl.DateTimeFormat('es-ES', {
             timeZone: 'Europe/Madrid',
             weekday: 'short',
             day: '2-digit',
-            month: '2-digit',
+            month: 'short',
             year: 'numeric'
-        });
-        const netDot = document.getElementById('net-status');
-        const dotClass = netDot ? netDot.className : 'net-status';
-        dateEl.innerHTML = `${escapeHtml(formatted)} <span id="net-status" class="${escapeHtml(dotClass)}">●</span>`;
-    }
-    renderScheduleWidget();
-    renderDeliveries();
-}
-
-async function syncRealTimeNetwork() {
-    const dot = document.getElementById('net-status');
-    try {
-        const res = await fetch('https://worldtimeapi.org/api/timezone/Europe/Madrid', { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (data?.datetime) {
-            const serverMs = new Date(data.datetime).getTime();
-            if (Number.isFinite(serverMs)) {
-                clockOffsetMs = serverMs - Date.now();
-                if (dot) dot.className = 'net-status connection-online';
-                updateClock();
-                showToast('Hora sincronizada con Europe/Madrid', 'success');
-            }
-        }
-    } catch (_) {
-        if (dot) dot.className = 'net-status connection-offline';
+        }).format(now);
     }
 }
 
-function updateConnectionStatus() {
-    const el = document.getElementById('connection-status');
-    if (!el) return;
-    if (navigator.onLine) {
-        el.textContent = '● Online';
-        el.className = 'connection-online';
-    } else {
-        el.textContent = '● Offline';
-        el.className = 'connection-offline';
-    }
-}
-
-async function fetchWeatherIfNeeded(force = false) {
-    if (!state.weather?.useGeo) return;
-    const now = Date.now();
-    if (!force && state.weather.data && (now - (state.weather.lastFetch || 0)) < 30 * 60 * 1000) {
-        return;
-    }
-
-    const loadCoords = async (lat, lon) => {
-        try {
-            const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
-            const res = await fetch(url);
-            if (!res.ok) return;
-            const json = await res.json();
-            if (json?.current_weather) {
-                state.weather.data = {
-                    temp: Math.round(json.current_weather.temperature),
-                    wind: Math.round(json.current_weather.windspeed)
-                };
-                state.weather.lastFetch = Date.now();
-                saveState(true);
-            }
-        } catch (_) { /* silencioso */ }
-    };
-
-    if (navigator.geolocation) {
+function toggleWeatherWidget() {
+    appState.weather.enabled = !appState.weather.enabled;
+    if (appState.weather.enabled && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-            pos => loadCoords(pos.coords.latitude.toFixed(2), pos.coords.longitude.toFixed(2)),
-            () => loadCoords(38.68, -6.41),
+            pos => {
+                appState.weather.lat = Number(pos.coords.latitude.toFixed(3));
+                appState.weather.lon = Number(pos.coords.longitude.toFixed(3));
+                appState.weather.label = 'Ubicación actual';
+                saveState();
+                fetchLocalWeather();
+            },
+            () => {
+                saveState();
+                fetchLocalWeather();
+            },
             { timeout: 4000 }
         );
     } else {
-        loadCoords(38.68, -6.41);
+        saveState();
+        fetchLocalWeather();
     }
 }
 
-/* ============================================================================
-   HORARIO SEMANAL & CLASE ACTUAL
-   ============================================================================ */
-const DAY_NAMES = {
-    1: 'Lunes',
-    2: 'Martes',
-    3: 'Miércoles',
-    4: 'Jueves',
-    5: 'Viernes',
-    6: 'Sábado',
-    7: 'Domingo'
-};
+async function fetchLocalWeather() {
+    const textEl = document.getElementById('weather-text');
+    const btnEl = document.getElementById('weather-badge');
+    if (!textEl || !btnEl) return;
 
-function timeToMinutes(hhmm) {
-    const parts = String(hhmm || '').split(':');
-    if (parts.length !== 2) return NaN;
-    const h = Number(parts[0]);
-    const m = Number(parts[1]);
-    if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
-        return NaN;
+    if (!appState.weather.enabled) {
+        textEl.textContent = 'Clima: OFF';
+        btnEl.classList.remove('active');
+        return;
     }
-    return h * 60 + m;
+
+    btnEl.classList.add('active');
+    textEl.textContent = 'Cargando...';
+    try {
+        const { lat, lon, label } = appState.weather;
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+        const res = await fetch(url);
+        const data = await res.json();
+        const temp = Math.round(data.current_weather.temperature);
+        const wind = Math.round(data.current_weather.windspeed);
+        textEl.textContent = `${label}: ${temp}°C · ${wind} km/h`;
+    } catch (_) {
+        textEl.textContent = 'Clima: Sin red';
+    }
+}
+
+/* --------------------------------------------------------------------------
+   HORARIO & CLASE ACTUAL
+   -------------------------------------------------------------------------- */
+const DAYS_MAP = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+
+function parseMinutes(hhmm) {
+    const [h, m] = String(hhmm).split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
 }
 
 function toggleScheduleViewMode() {
-    state.ui.scheduleViewMode = state.ui.scheduleViewMode === 'table' ? 'current' : 'table';
+    scheduleShowTable = !scheduleShowTable;
     renderScheduleWidget();
-    saveState(true);
 }
 
 function renderScheduleWidget() {
-    const box = document.getElementById('schedule-widget');
-    if (!box) return;
+    const container = document.getElementById('schedule-widget');
+    if (!container) return;
 
-    const clock = getMadridClock(getEffectiveNow());
-    const todayIdx = clock.day === 0 ? 7 : clock.day;
-    const nowMins = clock.minutes;
-    const items = Array.isArray(state.schedule) ? [...state.schedule] : [];
+    const now = new Date(Date.now() + clockOffsetMs);
+    const madridClock = getMadridClock(now);
+    const currentDay = madridClock.day;
+    const currentMins = madridClock.minutes;
 
-    if (state.ui.scheduleViewMode === 'table') {
-        const sorted = items.sort((a, b) => (a.day - b.day) || (timeToMinutes(a.start) - timeToMinutes(b.start)));
-        if (!sorted.length) {
-            box.innerHTML = '<div class="mono-muted">No hay clases configuradas en el horario.</div>';
+    if (scheduleShowTable) {
+        if (!appState.schedule.length) {
+            container.innerHTML = `<div class="mono-muted">No hay clases configuradas. Pulsa "Configurar" para añadir tu horario.</div>`;
             return;
         }
-        box.innerHTML = `
+        const sorted = [...appState.schedule].sort((a, b) => a.day - b.day || parseMinutes(a.start) - parseMinutes(b.start));
+        container.innerHTML = `
             <table class="sch-table">
-                <thead>
-                    <tr><th>Día</th><th>Hora</th><th>Asignatura</th><th>Aula</th></tr>
-                </thead>
+                <thead><tr><th>Día</th><th>Hora</th><th>Asignatura</th><th>Aula</th></tr></thead>
                 <tbody>
                     ${sorted.map(c => `
                         <tr>
-                            <td>${escapeHtml(DAY_NAMES[c.day] || c.day)}</td>
+                            <td>${DAYS_MAP[c.day] || ''}</td>
                             <td>${escapeHtml(c.start)} - ${escapeHtml(c.end)}</td>
-                            <td>${escapeHtml(c.subject)}</td>
+                            <td><strong>${escapeHtml(c.subject)}</strong></td>
                             <td>${escapeHtml(c.room || '-')}</td>
                         </tr>
                     `).join('')}
@@ -1207,209 +798,97 @@ function renderScheduleWidget() {
         return;
     }
 
-    const todayClasses = items
-        .filter(c => Number(c.day) === todayIdx)
-        .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+    const todayClasses = appState.schedule
+        .filter(c => Number(c.day) === currentDay)
+        .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
 
-    const current = todayClasses.find(c => {
-        const s = timeToMinutes(c.start);
-        const e = timeToMinutes(c.end);
-        return Number.isFinite(s) && Number.isFinite(e) && nowMins >= s && nowMins < e;
-    });
-
-    if (current) {
-        const s = timeToMinutes(current.start);
-        const e = timeToMinutes(current.end);
-        const pct = Math.min(100, Math.max(0, Math.round(((nowMins - s) / Math.max(1, e - s)) * 100)));
-        const minsLeft = Math.max(0, e - nowMins);
-        box.innerHTML = `
-            <div class="sch-status">
-                <span class="countdown-badge cd-ok">EN CURSO</span>
-                <strong>${escapeHtml(current.subject)}</strong>
-                ${current.room ? `<span class="mono-muted">(${escapeHtml(current.room)})</span>` : ''}
-            </div>
-            <div class="sch-detail">${escapeHtml(current.start)} – ${escapeHtml(current.end)} · Restan ${minsLeft} min (${pct}%)</div>
-            <div class="sch-progress-track"><div class="sch-progress-fill" style="width:${pct}%"></div></div>
+    if (!todayClasses.length) {
+        container.innerHTML = `
+            <div class="sch-status">🎉 Hoy (${DAYS_MAP[currentDay]}) no tienes clases programadas</div>
+            <div class="sch-detail">Puedes cambiar a vista "Tabla / Actual" o añadir asignaturas en Configurar.</div>
         `;
         return;
     }
 
-    const next = todayClasses.find(c => timeToMinutes(c.start) > nowMins);
-    if (next) {
-        const diff = Math.max(0, timeToMinutes(next.start) - nowMins);
-        box.innerHTML = `
-            <div class="sch-status">
-                <span class="countdown-badge cd-warn">PRÓXIMA</span>
-                <strong>${escapeHtml(next.subject)}</strong>
-            </div>
-            <div class="sch-detail">Empieza a las ${escapeHtml(next.start)} (en ${diff} min)${next.room ? ` · ${escapeHtml(next.room)}` : ''}</div>
+    const activeClass = todayClasses.find(c => currentMins >= parseMinutes(c.start) && currentMins < parseMinutes(c.end));
+    const nextClass = todayClasses.find(c => parseMinutes(c.start) > currentMins);
+
+    if (activeClass) {
+        const s = parseMinutes(activeClass.start);
+        const e = parseMinutes(activeClass.end);
+        const pct = Math.min(100, Math.max(0, Math.round(((currentMins - s) / Math.max(1, e - s)) * 100)));
+        const left = e - currentMins;
+        container.innerHTML = `
+            <div class="sch-status">🟢 En clase: <strong>${escapeHtml(activeClass.subject)}</strong> <span class="badge-version">${escapeHtml(activeClass.room || 'Aula')}</span></div>
+            <div class="sch-detail">${escapeHtml(activeClass.start)} - ${escapeHtml(activeClass.end)} · Quedan ${left} min (${pct}%) ${nextClass ? `· Siguiente: ${escapeHtml(nextClass.subject)} (${escapeHtml(nextClass.start)})` : ''}</div>
+            <div class="sch-progress-track"><div class="sch-progress-fill" style="width:${pct}%"></div></div>
+        `;
+    } else if (nextClass) {
+        const wait = parseMinutes(nextClass.start) - currentMins;
+        container.innerHTML = `
+            <div class="sch-status">⏳ Próxima clase: <strong>${escapeHtml(nextClass.subject)}</strong> a las ${escapeHtml(nextClass.start)}</div>
+            <div class="sch-detail">Empieza en ${wait} min · Aula: ${escapeHtml(nextClass.room || '-')}</div>
         `;
     } else {
-        box.innerHTML = `
-            <div class="sch-status">
-                <span class="mono-muted">Sin más clases programadas hoy (${escapeHtml(DAY_NAMES[todayIdx] || '')}).</span>
-            </div>
-            <div class="sch-detail">Total semanal: ${items.length} bloques</div>
+        container.innerHTML = `
+            <div class="sch-status">✅ Jornada lectiva de hoy completada</div>
+            <div class="sch-detail">Todas las clases del ${DAYS_MAP[currentDay]} han finalizado.</div>
         `;
     }
 }
 
 function openScheduleModal() {
-    renderScheduleEditorList();
     document.getElementById('schedule-modal').style.display = 'flex';
+    renderScheduleEditorList();
 }
 
 function closeScheduleModal() {
     document.getElementById('schedule-modal').style.display = 'none';
 }
 
-function renderScheduleEditorList() {
-    const list = document.getElementById('schedule-list-editor');
-    if (!list) return;
-    const sorted = [...(state.schedule || [])].sort((a, b) => (a.day - b.day) || (timeToMinutes(a.start) - timeToMinutes(b.start)));
-    if (!sorted.length) {
-        list.innerHTML = '<div class="mono-muted">No hay clases en el horario.</div>';
-        return;
-    }
-    list.innerHTML = sorted.map(c => {
-        const safeId = escapeHtml(String(c.id));
-        return `
-            <div class="schedule-editor-row">
-                <span class="schedule-editor-info">
-                    <strong>${escapeHtml(DAY_NAMES[c.day] || c.day)}</strong> ${escapeHtml(c.start)}-${escapeHtml(c.end)} · ${escapeHtml(c.subject)} ${c.room ? `[${escapeHtml(c.room)}]` : ''}
-                </span>
-                <span class="schedule-editor-actions">
-                    <button type="button" class="btn-icon" onclick="editScheduleClass('${safeId}')" title="Editar">✎</button>
-                    <button type="button" class="btn-icon" onclick="deleteScheduleClass('${safeId}')" title="Borrar">✕</button>
-                </span>
-            </div>
-        `;
-    }).join('');
-}
-
 function addScheduleClass() {
-    const day = Math.min(7, Math.max(1, parseInt(document.getElementById('sch-day').value, 10) || 1));
-    const start = document.getElementById('sch-start').value.trim();
-    const end = document.getElementById('sch-end').value.trim();
-    const subject = document.getElementById('sch-subject').value.trim();
-    const room = document.getElementById('sch-room').value.trim();
+    const day = Number(document.getElementById('sch-add-day')?.value || 1);
+    const start = document.getElementById('sch-add-start')?.value || '';
+    const end = document.getElementById('sch-add-end')?.value || '';
+    const subject = document.getElementById('sch-add-subject')?.value.trim() || '';
+    const room = document.getElementById('sch-add-room')?.value.trim() || '';
 
-    if (!subject) {
-        showToast('Escribe el nombre de la asignatura', 'error');
-        return;
-    }
-    if (!Number.isFinite(timeToMinutes(start)) || !Number.isFinite(timeToMinutes(end)) || timeToMinutes(end) <= timeToMinutes(start)) {
-        showToast('Revisa las horas de inicio y fin', 'error');
-        return;
+    if (!subject || !start || !end) return showToast('Completa asignatura y horas', 'error');
+    if (parseMinutes(end) <= parseMinutes(start)) {
+        return showToast('La hora de fin debe ser posterior a la de inicio', 'error');
     }
 
-    state.schedule.push({
-        id: 'sch-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        day,
-        start,
-        end,
-        subject,
-        room
-    });
-    document.getElementById('sch-subject').value = '';
-    document.getElementById('sch-room').value = '';
+    appState.schedule.push({ id: generateId('sch'), day, start, end, subject, room });
+    document.getElementById('sch-add-subject').value = '';
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
-    showToast('Clase añadida al horario', 'success');
-}
-
-function editScheduleClass(id) {
-    const cleanId = String(id ?? '');
-    const item = (state.schedule || []).find(c => String(c.id) === cleanId);
-    if (!item) {
-        showToast('No se encontró la clase seleccionada', 'error');
-        return;
-    }
-    openEditModal('Editar clase del horario', [
-        {
-            key: 'day',
-            label: 'Día',
-            type: 'select',
-            value: String(item.day),
-            options: [
-                { value: '1', label: 'Lunes' },
-                { value: '2', label: 'Martes' },
-                { value: '3', label: 'Miércoles' },
-                { value: '4', label: 'Jueves' },
-                { value: '5', label: 'Viernes' },
-                { value: '6', label: 'Sábado' },
-                { value: '7', label: 'Domingo' }
-            ]
-        },
-        { key: 'start', label: 'Inicio (HH:MM)', type: 'time', value: item.start },
-        { key: 'end', label: 'Fin (HH:MM)', type: 'time', value: item.end },
-        { key: 'subject', label: 'Asignatura', type: 'text', value: item.subject },
-        { key: 'room', label: 'Aula', type: 'text', value: item.room || '' }
-    ], values => {
-        const nextDay = Math.min(7, Math.max(1, parseInt(values.day, 10) || item.day));
-        const nextStart = String(values.start || '').trim();
-        const nextEnd = String(values.end || '').trim();
-        const nextSubject = String(values.subject || '').trim();
-        const nextRoom = String(values.room || '').trim();
-
-        if (!nextSubject) {
-            showToast('La asignatura no puede quedar vacía', 'error');
-            return false;
-        }
-        if (!Number.isFinite(timeToMinutes(nextStart)) || !Number.isFinite(timeToMinutes(nextEnd)) || timeToMinutes(nextEnd) <= timeToMinutes(nextStart)) {
-            showToast('Hora de inicio o fin no válida', 'error');
-            return false;
-        }
-
-        item.day = nextDay;
-        item.start = nextStart;
-        item.end = nextEnd;
-        item.subject = nextSubject;
-        item.room = nextRoom;
-        saveState();
-        renderScheduleEditorList();
-        renderScheduleWidget();
-        showToast('Clase actualizada', 'success');
-        return true;
-    });
 }
 
 function deleteScheduleClass(id) {
-    const cleanId = String(id ?? '');
-    const beforeLen = (state.schedule || []).length;
-    const prevList = [...(state.schedule || [])];
-    state.schedule = prevList.filter(c => String(c.id) !== cleanId);
-    if (state.schedule.length === beforeLen) {
-        showToast('No se pudo borrar la clase', 'error');
-        return;
-    }
-    registerUndo('borrar clase del horario', () => {
-        state.schedule = prevList;
-    });
+    appState.schedule = appState.schedule.filter(c => c.id !== id);
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
-    showToast('Clase eliminada', 'info', true);
 }
 
 function clearSchedule() {
-    if (!confirm('¿Vaciar todo el horario semanal?')) return;
-    const prev = [...state.schedule];
-    state.schedule = [];
-    registerUndo('vaciar horario', () => { state.schedule = prev; });
+    const backup = [...appState.schedule];
+    appState.schedule = [];
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
-    showToast('Horario vaciado', 'info', true);
+    registerUndo('Horario vaciado', () => {
+        appState.schedule = backup;
+    });
 }
 
 function exportScheduleJson() {
-    const blob = new Blob([JSON.stringify(state.schedule, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(appState.schedule, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'horario-semanal.json';
+    a.download = 'devworkspace-horario.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -1420,206 +899,221 @@ function importScheduleJson(event) {
     const reader = new FileReader();
     reader.onload = e => {
         try {
-            const arr = JSON.parse(e.target.result);
-            if (!Array.isArray(arr)) throw new Error('Formato inválido');
-            state.schedule = arr.map((c, i) => ({
-                id: String(c.id || `sch-imp-${Date.now()}-${i}`),
-                day: Math.min(7, Math.max(1, parseInt(c.day, 10) || 1)),
-                start: String(c.start || '08:00'),
-                end: String(c.end || '09:00'),
-                subject: String(c.subject || 'Clase'),
+            const parsed = JSON.parse(String(e.target?.result || '[]'));
+            if (!Array.isArray(parsed)) throw new Error('Formato inválido');
+            appState.schedule = parsed.map(c => ({
+                id: c.id || generateId('sch'),
+                day: Number(c.day) || 1,
+                start: String(c.start || '08:30'),
+                end: String(c.end || '09:25'),
+                subject: String(c.subject || 'Asignatura'),
                 room: String(c.room || '')
             }));
             saveState();
             renderScheduleEditorList();
             renderScheduleWidget();
-            showToast('Horario importado', 'success');
+            showToast('Horario importado correctamente', 'success');
         } catch (_) {
-            showToast('JSON de horario inválido', 'error');
+            showToast('Archivo de horario inválido', 'error');
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsText(file);
-    event.target.value = '';
 }
-/* ============================================================================
-   ENTREGAS & EXÁMENES
-   ============================================================================ */
+
+function renderScheduleEditorList() {
+    const container = document.getElementById('schedule-list-editor');
+    if (!container) return;
+    if (!appState.schedule.length) {
+        container.innerHTML = `<div class="mono-muted">Aún no has añadido clases.</div>`;
+        return;
+    }
+    const sorted = [...appState.schedule].sort((a, b) => a.day - b.day || parseMinutes(a.start) - parseMinutes(b.start));
+    container.innerHTML = sorted.map(c => `
+        <div class="deadline-card-item">
+            <div class="deadline-card-top">
+                <span><strong>${DAYS_MAP[c.day]}</strong> · ${escapeHtml(c.start)}-${escapeHtml(c.end)} · <strong>${escapeHtml(c.subject)}</strong> (${escapeHtml(c.room || '-')})</span>
+                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${c.id}')" title="Eliminar">🗑️</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+/* --------------------------------------------------------------------------
+   ENTREGAS & EXÁMENES + NOTIFICACIONES FIABLES
+   -------------------------------------------------------------------------- */
 function setDeliveriesFilter(filter) {
-    state.deliveriesFilter = filter;
-    document.querySelectorAll('[data-dfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.dfilter === filter);
+    currentDeliveriesFilter = filter;
+    ['all', 'pending', 'soon', 'exam', 'practice'].forEach(f => {
+        document.getElementById(`deliv-filter-${f}`)?.classList.toggle('active', f === filter);
     });
     renderDeliveries();
-    saveState(true);
 }
 
 function addDelivery() {
-    const title = document.getElementById('deliv-title').value.trim();
-    const subject = document.getElementById('deliv-subject').value.trim();
-    const type = document.getElementById('deliv-type').value;
-    const datetime = document.getElementById('deliv-datetime').value;
-    const alertMins = Math.max(5, Math.min(1440, parseInt(document.getElementById('deliv-alert-mins').value, 10) || 60));
+    const title = document.getElementById('deliv-title')?.value.trim();
+    const subject = document.getElementById('deliv-subject')?.value.trim() || 'General';
+    const type = document.getElementById('deliv-type')?.value || 'Práctica';
+    const datetime = document.getElementById('deliv-datetime')?.value;
+    const alertMins = Number(document.getElementById('deliv-alert-mins')?.value || 0);
 
-    if (!title) {
-        showToast('Escribe un título para la entrega o examen', 'error');
-        return;
-    }
-    if (!datetime || !Number.isFinite(new Date(datetime).getTime())) {
-        showToast('Selecciona una fecha y hora válidas', 'error');
-        return;
-    }
+    if (!title || !datetime) return showToast('Introduce título y fecha límite', 'error');
 
-    state.deliveries.push({
-        id: 'deliv-' + Date.now(),
+    const item = {
+        id: generateId('deliv'),
         title,
-        subject: subject || 'General',
+        subject,
         type,
         datetime,
         alertMins,
-        completed: false
-    });
+        notified: false,
+        done: false
+    };
+    appState.deliveries.push(item);
 
     document.getElementById('deliv-title').value = '';
-    document.getElementById('deliv-subject').value = '';
-    document.getElementById('deliv-datetime').value = '';
-    toggleForm('form-delivery', false);
     saveState();
     renderDeliveries();
+    checkDueDeliveryNotifications();
     showToast('Entrega añadida', 'success');
 }
 
 function toggleDeliveryDone(id) {
-    const d = (state.deliveries || []).find(item => item.id === id);
-    if (!d) return;
-    d.completed = !d.completed;
+    const item = appState.deliveries.find(d => d.id === id);
+    if (!item) return;
+    item.done = !item.done;
     saveState();
     renderDeliveries();
 }
 
 function deleteDelivery(id) {
-    const prev = [...state.deliveries];
-    state.deliveries = state.deliveries.filter(item => item.id !== id);
-    registerUndo('borrar entrega', () => { state.deliveries = prev; });
+    const index = appState.deliveries.findIndex(d => d.id === id);
+    if (index === -1) return;
+    const [removed] = appState.deliveries.splice(index, 1);
     saveState();
     renderDeliveries();
-    showToast('Entrega eliminada', 'info', true);
+    registerUndo(`Entrega "${removed.title}" eliminada`, () => {
+        appState.deliveries.splice(index, 0, removed);
+    });
 }
 
-function editDelivery(id) {
-    const d = (state.deliveries || []).find(item => item.id === id);
+function editDeliveryPrompt(id) {
+    const d = appState.deliveries.find(item => item.id === id);
     if (!d) return;
-    openEditModal('Editar entrega / examen', [
+    openEditItemModal('Editar Entrega / Examen', [
         { key: 'title', label: 'Título', type: 'text', value: d.title },
-        { key: 'subject', label: 'Asignatura', type: 'text', value: d.subject },
+        { key: 'subject', label: 'Módulo', type: 'text', value: d.subject },
         {
             key: 'type',
             label: 'Tipo',
             type: 'select',
             value: d.type,
             options: [
-                { value: 'practice', label: 'Práctica / Entrega' },
-                { value: 'exam', label: 'Examen' },
-                { value: 'project', label: 'Proyecto' }
+                { value: 'Práctica', label: 'Práctica' },
+                { value: 'Examen', label: 'Examen' },
+                { value: 'Proyecto', label: 'Proyecto' }
             ]
         },
-        { key: 'datetime', label: 'Fecha y hora', type: 'datetime-local', value: d.datetime },
-        { key: 'alertMins', label: 'Aviso previo (min)', type: 'number', value: d.alertMins }
-    ], vals => {
-        const nextTitle = (vals.title || '').trim();
-        const nextDt = (vals.datetime || '').trim();
-        if (!nextTitle) {
-            showToast('El título no puede estar vacío', 'error');
+        { key: 'datetime', label: 'Fecha y hora', type: 'datetime-local', value: d.datetime }
+    ], updated => {
+        if (!updated.title.trim() || !updated.datetime) {
+            showToast('Título y fecha son obligatorios', 'error');
             return false;
         }
-        if (!nextDt || !Number.isFinite(new Date(nextDt).getTime())) {
-            showToast('Fecha y hora no válidas', 'error');
-            return false;
+        d.title = updated.title.trim();
+        d.subject = updated.subject.trim() || 'General';
+        d.type = updated.type;
+        if (d.datetime !== updated.datetime) {
+            d.datetime = updated.datetime;
+            d.notified = false;
         }
-        d.title = nextTitle;
-        d.subject = (vals.subject || '').trim() || 'General';
-        d.type = vals.type || 'practice';
-        d.datetime = nextDt;
-        d.alertMins = Math.max(5, Math.min(1440, parseInt(vals.alertMins, 10) || 60));
-        saveState();
-        renderDeliveries();
-        showToast('Entrega actualizada', 'success');
         return true;
     });
+}
+
+function enableDeadlineNotifications() {
+    if (!('Notification' in window)) return showToast('Tu navegador no soporta notificaciones', 'error');
+    Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+            showToast('Notificaciones de entregas activadas', 'success');
+            checkDueDeliveryNotifications();
+        } else {
+            showToast('Permiso de notificaciones denegado', 'error');
+        }
+    });
+}
+
+function checkDueDeliveryNotifications() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const now = Date.now() + clockOffsetMs;
+    let changed = false;
+
+    appState.deliveries.forEach(d => {
+        if (d.done || d.notified || !d.alertMins) return;
+        const target = new Date(d.datetime).getTime();
+        const triggerTime = target - d.alertMins * 60000;
+        if (now >= triggerTime && now <= target + 3600000) {
+            d.notified = true;
+            changed = true;
+            new Notification(`⏳ ${d.type}: ${d.title}`, {
+                body: `Módulo: ${d.subject} · Fecha límite próxima`
+            });
+        }
+    });
+
+    if (changed) saveState();
 }
 
 function renderDeliveries() {
     const container = document.getElementById('deliveries-list');
     if (!container) return;
 
-    const nowMs = getEffectiveNow().getTime();
-    const filter = state.deliveriesFilter || 'all';
+    const now = Date.now() + clockOffsetMs;
+    let list = [...appState.deliveries].sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
 
-    const filtered = (state.deliveries || [])
-        .filter(d => {
-            const targetMs = new Date(d.datetime).getTime();
-            const diffHours = Number.isFinite(targetMs) ? (targetMs - nowMs) / 3600000 : Infinity;
-            if (filter === 'pending') return !d.completed;
-            if (filter === 'soon') return !d.completed && diffHours >= 0 && diffHours <= 48;
-            if (filter === 'exam') return d.type === 'exam';
-            if (filter === 'practice') return d.type === 'practice' || d.type === 'project';
-            return true;
-        })
-        .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime());
+    if (currentDeliveriesFilter === 'pending') list = list.filter(d => !d.done);
+    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (new Date(d.datetime) - now) <= 48 * 3600000);
+    if (currentDeliveriesFilter === 'exam') list = list.filter(d => d.type === 'Examen');
+    if (currentDeliveriesFilter === 'practice') list = list.filter(d => d.type === 'Práctica');
 
-    if (!filtered.length) {
-        container.innerHTML = '<div class="mono-muted">No hay entregas o exámenes en este filtro.</div>';
+    if (!list.length) {
+        container.innerHTML = `<div class="mono-muted">No hay entregas en esta vista.</div>`;
         return;
     }
 
-    container.innerHTML = filtered.map(d => {
-        const targetMs = new Date(d.datetime).getTime();
-        const diffMs = Number.isFinite(targetMs) ? targetMs - nowMs : 0;
-        const isOverdue = !d.completed && Number.isFinite(targetMs) && diffMs < 0;
-
+    container.innerHTML = list.map(d => {
+        const diffMs = new Date(d.datetime).getTime() - now;
+        const hours = Math.round(diffMs / 3600000);
         let badgeClass = 'cd-ok';
-        let badgeText = 'Pendiente';
+        let badgeText = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`;
 
-        if (d.completed) {
+        if (d.done) {
             badgeClass = 'cd-done';
-            badgeText = 'Completado';
-        } else if (!Number.isFinite(targetMs)) {
-            badgeClass = 'cd-warn';
-            badgeText = 'Fecha inválida';
-        } else if (diffMs <= 0) {
+            badgeText = 'Entregada';
+        } else if (diffMs < 0) {
             badgeClass = 'cd-urgent';
-            badgeText = 'Vencido';
-        } else {
-            const totalMins = Math.floor(diffMs / 60000);
-            const days = Math.floor(totalMins / 1440);
-            const hours = Math.floor((totalMins % 1440) / 60);
-            const mins = totalMins % 60;
-            badgeText = days > 0 ? `En ${days}d ${hours}h` : `En ${hours}h ${mins}m`;
-            if (totalMins <= 180) badgeClass = 'cd-urgent';
-            else if (totalMins <= 2880) badgeClass = 'cd-warn';
+            badgeText = 'Vencida';
+        } else if (hours <= 48) {
+            badgeClass = 'cd-warn';
         }
 
-        const typeLabel = d.type === 'exam' ? 'EXAMEN' : d.type === 'project' ? 'PROYECTO' : 'PRÁCTICA';
-
         return `
-            <div class="deadline-card-item ${isOverdue ? 'deadline-overdue' : ''}">
+            <div class="deadline-card-item">
                 <div class="deadline-card-top">
-                    <label class="task-label">
-                        <input type="checkbox" ${d.completed ? 'checked' : ''} onchange="toggleDeliveryDone('${escapeHtml(d.id)}')">
+                    <div>
                         <span class="deadline-title">${escapeHtml(d.title)}</span>
-                    </label>
-                    <span class="countdown-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
-                </div>
-                <div class="form-inline-between">
-                    <div class="deadline-meta">
-                        <span>${escapeHtml(typeLabel)}</span>
-                        <span>·</span>
-                        <span>${escapeHtml(d.subject)}</span>
-                        <span>·</span>
-                        <span>${escapeHtml(String(d.datetime).replace('T', ' '))}</span>
+                        <div class="deadline-meta">
+                            <span>[${escapeHtml(d.type)}]</span>
+                            <span>${escapeHtml(d.subject)}</span>
+                            <span>· ${escapeHtml(d.datetime.replace('T', ' '))}</span>
+                        </div>
                     </div>
-                    <div class="task-actions">
-                        <button type="button" class="btn-icon" onclick="editDelivery('${escapeHtml(d.id)}')" title="Editar">✎</button>
-                        <button type="button" class="btn-icon" onclick="deleteDelivery('${escapeHtml(d.id)}')" title="Borrar">✕</button>
+                    <div class="filter-pills-row">
+                        <span class="countdown-badge ${badgeClass}">${badgeText}</span>
+                        <button type="button" class="btn-icon" onclick="editDeliveryPrompt('${d.id}')" title="Editar">✏️</button>
+                        <button type="button" class="btn-icon" onclick="toggleDeliveryDone('${d.id}')" title="Completar">${d.done ? '↩️' : '✅'}</button>
+                        <button type="button" class="btn-icon" onclick="deleteDelivery('${d.id}')" title="Eliminar">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -1627,319 +1121,260 @@ function renderDeliveries() {
     }).join('');
 }
 
-function requestNotificationPermission() {
-    if (!('Notification' in window)) {
-        showToast('Este navegador no soporta notificaciones nativas', 'error');
-        return;
-    }
-    Notification.requestPermission().then(perm => {
-        updateNotifButtonState();
-        showToast(perm === 'granted' ? 'Alertas de entrega activadas' : 'Permiso de notificación no concedido', perm === 'granted' ? 'success' : 'info');
-    });
-}
-
-function updateNotifButtonState() {
-    const btn = document.getElementById('btn-notif-status');
-    if (!btn || !('Notification' in window)) return;
-    btn.classList.toggle('active', Notification.permission === 'granted');
-}
-
-function checkDeadlineAlerts() {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const nowMs = getEffectiveNow().getTime();
-    (state.deliveries || []).forEach(d => {
-        if (d.completed || notifiedDeadlines.has(d.id)) return;
-        const targetMs = new Date(d.datetime).getTime();
-        if (!Number.isFinite(targetMs)) return;
-        const diffMins = (targetMs - nowMs) / 60000;
-        const alertWindow = Number(d.alertMins) || 60;
-        if (diffMins > 0 && diffMins <= alertWindow) {
-            notifiedDeadlines.add(d.id);
-            try {
-                new Notification(`DevWorkspace: ${d.title}`, {
-                    body: `${d.subject} · vence en ${Math.ceil(diffMins)} min`
-                });
-            } catch (_) { /* ignorar si falla en contexto restringido */ }
-        }
-    });
-}
-
-/* ============================================================================
-   TAREAS & SUBTAREAS
-   ============================================================================ */
+/* --------------------------------------------------------------------------
+   TAREAS, SUBTAREAS Y BLOQUES DE JORNADA
+   -------------------------------------------------------------------------- */
 function setTaskFilter(filter) {
-    state.taskFilter = filter;
-    document.querySelectorAll('[data-tfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tfilter === filter);
+    currentTaskFilter = filter;
+    ['all', 'pending', 'done', 'today', 'overdue'].forEach(f => {
+        document.getElementById(`filter-${f}`)?.classList.toggle('active', f === filter);
     });
     renderTasks();
-    saveState(true);
 }
 
 function setTaskBlockFilter(block) {
-    state.taskBlockFilter = block;
-    document.querySelectorAll('[data-bfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.bfilter === block);
-    });
+    currentTaskBlockFilter = block || 'all';
     renderTasks();
-    saveState(true);
 }
 
-function setTaskSort(sortMode) {
-    state.taskSort = sortMode;
+function setTaskSort(sort) {
+    currentTaskSort = sort;
     renderTasks();
-    saveState(true);
 }
 
 function addTask() {
-    const input = document.getElementById('new-task-input');
-    const priority = document.getElementById('new-task-priority').value;
-    const block = document.getElementById('new-task-block').value;
-    const repeat = document.getElementById('new-task-repeat').value;
-    const date = document.getElementById('new-task-date').value;
-    const text = (input.value || '').trim();
+    const textEl = document.getElementById('task-text');
+    const text = textEl?.value.trim();
     if (!text) return;
 
-    state.tasks.push({
-        id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+    const block = document.getElementById('task-block')?.value || 'afternoon';
+    const priority = document.getElementById('task-priority')?.value || 'medium';
+    const date = document.getElementById('task-date')?.value || '';
+    const repeat = document.getElementById('task-repeat')?.value || '';
+
+    appState.tasks.unshift({
+        id: generateId('task'),
         text,
-        done: false,
-        priority,
         block,
-        repeat,
+        priority,
         date,
+        repeat,
+        done: false,
+        pomosSpent: 0,
         subtasks: [],
-        pomodoroCount: 0
+        createdAt: Date.now()
     });
 
-    input.value = '';
+    textEl.value = '';
     saveState();
     renderTasks();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
+    renderPomodoroTaskSelect();
+    updateStudyStats();
 }
 
 function toggleTaskDone(id) {
-    const t = state.tasks.find(item => item.id === id);
+    const t = appState.tasks.find(item => item.id === id);
     if (!t) return;
     t.done = !t.done;
 
-    if (t.done && t.repeat && t.repeat !== 'none') {
+    if (t.done && t.repeat) {
+        const baseDate = t.date || getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+        let nextDate = '';
         try {
-            const baseDate = t.date || getMadridDateKey(getEffectiveNow());
-            const nextDate = getNextRepeatDate(baseDate, t.repeat);
-            state.tasks.push({
+            nextDate = getNextRepeatDate(baseDate, t.repeat);
+        } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+        }
+        if (nextDate) {
+            appState.tasks.unshift({
                 ...t,
-                id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                id: generateId('task'),
                 done: false,
+                pomosSpent: 0,
                 date: nextDate,
-                subtasks: (t.subtasks || []).map(s => ({ ...s, id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), done: false }))
+                subtasks: (t.subtasks || []).map(st => ({ ...st, done: false })),
+                createdAt: Date.now()
             });
             showToast(`Siguiente repetición programada para ${nextDate}`, 'info');
-        } catch (_) { /* ignorar si fecha inválida */ }
+        }
     }
-
     saveState();
     renderTasks();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
+    renderPomodoroTaskSelect();
+    updateStudyStats();
 }
 
 function deleteTask(id) {
-    const prev = [...state.tasks];
-    state.tasks = state.tasks.filter(item => item.id !== id);
-    registerUndo('borrar tarea', () => { state.tasks = prev; });
+    const index = appState.tasks.findIndex(t => t.id === id);
+    if (index === -1) return;
+    const [removed] = appState.tasks.splice(index, 1);
+    if (linkedPomodoroTaskId === id) linkedPomodoroTaskId = '';
     saveState();
     renderTasks();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
-    showToast('Tarea eliminada', 'info', true);
+    renderPomodoroTaskSelect();
+    updateStudyStats();
+    registerUndo(`Tarea "${removed.text}" eliminada`, () => {
+        appState.tasks.splice(index, 0, removed);
+    });
 }
 
-function editTask(id) {
-    const t = state.tasks.find(item => item.id === id);
+function editTaskPrompt(id) {
+    const t = appState.tasks.find(item => item.id === id);
     if (!t) return;
-    openEditModal('Editar tarea', [
+    openEditItemModal('Editar Tarea', [
         { key: 'text', label: 'Descripción', type: 'text', value: t.text },
+        {
+            key: 'block',
+            label: 'Bloque horario',
+            type: 'select',
+            value: t.block || 'afternoon',
+            options: [
+                { value: 'morning', label: '🌅 Mañana' },
+                { value: 'afternoon', label: '☀️ Tarde' },
+                { value: 'night', label: '🌙 Noche' }
+            ]
+        },
         {
             key: 'priority',
             label: 'Prioridad',
             type: 'select',
-            value: t.priority || 'normal',
+            value: t.priority || 'medium',
             options: [
-                { value: 'high', label: 'Alta' },
-                { value: 'normal', label: 'Normal' },
-                { value: 'low', label: 'Baja' }
+                { value: 'high', label: '🔴 Alta' },
+                { value: 'medium', label: '🟠 Media' },
+                { value: 'low', label: '🔵 Baja' }
             ]
         },
+        { key: 'date', label: 'Fecha límite', type: 'date', value: t.date || '' },
         {
-            key: 'block',
-            label: 'Bloque',
+            key: 'repeat',
+            label: 'Repetición',
             type: 'select',
-            value: t.block || 'morning',
+            value: t.repeat || '',
             options: [
-                { value: 'morning', label: 'Mañana' },
-                { value: 'afternoon', label: 'Tarde' },
-                { value: 'night', label: 'Noche' }
+                { value: '', label: 'Sin repetición' },
+                { value: 'daily', label: 'Cada día' },
+                { value: 'weekly', label: 'Cada semana' },
+                { value: 'monthly', label: 'Cada mes' }
             ]
-        },
-        { key: 'date', label: 'Fecha límite', type: 'date', value: t.date || '' }
-    ], vals => {
-        const nextText = (vals.text || '').trim();
-        if (!nextText) {
-            showToast('La tarea no puede estar vacía', 'error');
+        }
+    ], updated => {
+        if (!updated.text.trim()) {
+            showToast('La descripción no puede estar vacía', 'error');
             return false;
         }
-        t.text = nextText;
-        t.priority = vals.priority || 'normal';
-        t.block = vals.block || 'morning';
-        t.date = vals.date || '';
-        saveState();
-        renderTasks();
-        populatePomodoroTaskSelect();
-        showToast('Tarea actualizada', 'success');
+        t.text = updated.text.trim();
+        t.block = updated.block;
+        t.priority = updated.priority;
+        t.date = updated.date;
+        t.repeat = updated.repeat;
         return true;
     });
 }
 
-function addSubtask(taskId) {
+function addTaskSubtask(taskId) {
+    const task = appState.tasks.find(item => item.id === taskId);
     const input = document.getElementById(`subtask-input-${taskId}`);
-    if (!input) return;
-    const text = (input.value || '').trim();
-    if (!text) return;
-    const t = state.tasks.find(item => item.id === taskId);
-    if (!t) return;
-    if (!Array.isArray(t.subtasks)) t.subtasks = [];
-    t.subtasks.push({ id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), text, done: false });
-    input.value = '';
+    const text = input?.value.trim();
+    if (!task || !text) return;
+
+    task.subtasks = task.subtasks || [];
+    task.subtasks.push({ id: generateId('sub'), text, done: false });
     saveState();
     renderTasks();
 }
 
-function toggleSubtask(taskId, subId) {
-    const t = state.tasks.find(item => item.id === taskId);
-    if (!t || !Array.isArray(t.subtasks)) return;
-    const sub = t.subtasks.find(s => s.id === subId);
-    if (!sub) return;
-    sub.done = !sub.done;
+function toggleTaskSubtask(taskId, subtaskId) {
+    const task = appState.tasks.find(item => item.id === taskId);
+    const subtask = task?.subtasks?.find(item => item.id === subtaskId);
+    if (!subtask) return;
+
+    subtask.done = !subtask.done;
     saveState();
     renderTasks();
 }
 
-function deleteSubtask(taskId, subId) {
-    const t = state.tasks.find(item => item.id === taskId);
-    if (!t || !Array.isArray(t.subtasks)) return;
-    t.subtasks = t.subtasks.filter(s => s.id !== subId);
+function deleteTaskSubtask(taskId, subtaskId) {
+    const task = appState.tasks.find(item => item.id === taskId);
+    if (!task?.subtasks) return;
+
+    task.subtasks = task.subtasks.filter(item => item.id !== subtaskId);
     saveState();
     renderTasks();
-}
-
-function clearCompletedTasks() {
-    const prev = [...state.tasks];
-    state.tasks = state.tasks.filter(t => !t.done);
-    registerUndo('limpiar tareas completadas', () => { state.tasks = prev; });
-    saveState();
-    renderTasks();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
-    showToast('Tareas completadas eliminadas', 'info', true);
-}
-
-function exportTasksMarkdown() {
-    const lines = ['# Tareas DevWorkspace', ''];
-    (state.tasks || []).forEach(t => {
-        lines.push(`- [${t.done ? 'x' : ' '}] ${t.text}${t.date ? ` (${t.date})` : ''}`);
-        (t.subtasks || []).forEach(s => {
-            lines.push(`  - [${s.done ? 'x' : ' '}] ${s.text}`);
-        });
-    });
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `tareas-${getMadridDateKey()}.md`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderTasks() {
-    const list = document.getElementById('tasks-list');
-    const counter = document.getElementById('tasks-counter');
-    if (!list) return;
+    const listEl = document.getElementById('tasks-list');
+    if (!listEl) return;
 
-    const allTasks = state.tasks || [];
-    const doneCount = allTasks.filter(t => t.done).length;
-    if (counter) counter.textContent = `${doneCount}/${allTasks.length}`;
+    const todayStr = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    let tasks = [...appState.tasks];
 
-    const todayKey = getMadridDateKey(getEffectiveNow());
-    const tFilter = state.taskFilter || 'all';
-    const bFilter = state.taskBlockFilter || 'all';
+    if (currentTaskFilter === 'pending') tasks = tasks.filter(t => !t.done);
+    if (currentTaskFilter === 'done') tasks = tasks.filter(t => t.done);
+    if (currentTaskFilter === 'today') tasks = tasks.filter(t => t.date === todayStr);
+    if (currentTaskFilter === 'overdue') tasks = tasks.filter(t => !t.done && t.date && t.date < todayStr);
 
-    let filtered = allTasks.filter(t => {
-        if (bFilter !== 'all' && (t.block || 'morning') !== bFilter) return false;
-        if (tFilter === 'pending') return !t.done;
-        if (tFilter === 'done') return Boolean(t.done);
-        if (tFilter === 'today') return t.date === todayKey;
-        if (tFilter === 'overdue') return !t.done && Boolean(t.date) && t.date < todayKey;
-        return true;
-    });
-
-    if (state.taskSort === 'priority') {
-        const rank = { high: 0, normal: 1, low: 2 };
-        filtered = [...filtered].sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
-    } else if (state.taskSort === 'date') {
-        filtered = [...filtered].sort((a, b) => {
-            if (!a.date && !b.date) return 0;
-            if (!a.date) return 1;
-            if (!b.date) return -1;
-            return a.date.localeCompare(b.date);
-        });
+    if (currentTaskBlockFilter !== 'all') {
+        tasks = tasks.filter(t => (t.block || 'afternoon') === currentTaskBlockFilter);
     }
 
-    if (!filtered.length) {
-        list.innerHTML = '<li class="mono-muted">No hay tareas que coincidan con el filtro.</li>';
+    const prioWeight = { high: 1, medium: 2, low: 3 };
+    const blockWeight = { morning: 1, afternoon: 2, night: 3 };
+
+    tasks.sort((a, b) => {
+        if (currentTaskSort === 'priority') return (prioWeight[a.priority] || 9) - (prioWeight[b.priority] || 9);
+        if (currentTaskSort === 'block') return (blockWeight[a.block] || 9) - (blockWeight[b.block] || 9);
+        if (currentTaskSort === 'date') return (a.date || '9999').localeCompare(b.date || '9999');
+        return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    if (!tasks.length) {
+        listEl.innerHTML = `<li class="mono-muted">No hay tareas en este filtro.</li>`;
         return;
     }
 
-    list.innerHTML = filtered.map(t => {
-        const subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-        const subsDone = subs.filter(s => s.done).length;
-        const prioBadge = t.priority === 'high'
-            ? '<span class="countdown-badge cd-urgent">ALTA</span>'
-            : t.priority === 'low'
-                ? '<span class="mono-muted">[Baja]</span>'
-                : '';
+    const blockIcon = { morning: '🌅', afternoon: '☀️', night: '🌙' };
+    const prioIcon = { high: '🔴', medium: '🟠', low: '🔵' };
+    const repeatLabels = { daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual' };
+
+    listEl.innerHTML = tasks.map(t => {
+        const subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
+        const doneSubCount = subtasks.filter(st => st.done).length;
+        const subtaskProgressHtml = subtasks.length
+            ? `<span class="subtask-progress-pill">${doneSubCount}/${subtasks.length}</span>`
+            : '';
+        const subtasksHtml = subtasks.map(st => `
+            <div class="task-subtask-row ${st.done ? 'subtask-done' : ''}">
+                <label>
+                    <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleTaskSubtask('${t.id}', '${st.id}')">
+                    <span>${escapeHtml(st.text)}</span>
+                </label>
+                <button type="button" class="btn-icon" onclick="deleteTaskSubtask('${t.id}', '${st.id}')" title="Eliminar subtarea">✕</button>
+            </div>
+        `).join('');
 
         return `
             <li class="${t.done ? 'task-done' : ''}">
                 <div class="task-main-row">
                     <label class="task-label">
-                        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTaskDone('${escapeHtml(t.id)}')">
-                        <span>${escapeHtml(t.text)}</span>
-                        ${prioBadge}
-                        ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
-                        ${t.repeat && t.repeat !== 'none' ? `<span class="task-repeat-badge">↻ ${escapeHtml(t.repeat)}</span>` : ''}
-                        ${t.pomodoroCount ? `<span class="task-pomo-badge">🍅 ${t.pomodoroCount}</span>` : ''}
-                        ${subs.length ? `<span class="subtask-progress-pill">${subsDone}/${subs.length}</span>` : ''}
+                        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTaskDone('${t.id}')">
+                        <span>${blockIcon[t.block] || '☀️'} ${prioIcon[t.priority] || '🟠'} ${escapeHtml(t.text)}</span>
                     </label>
                     <div class="task-actions">
-                        <button type="button" class="btn-icon" onclick="editTask('${escapeHtml(t.id)}')" title="Editar">✎</button>
-                        <button type="button" class="btn-icon" onclick="deleteTask('${escapeHtml(t.id)}')" title="Borrar">✕</button>
+                        ${subtaskProgressHtml}
+                        ${t.pomosSpent ? `<span class="mono-muted task-pomo-badge">🍅 ${t.pomosSpent}</span>` : ''}
+                        ${t.repeat ? `<span class="mono-muted task-repeat-badge">🔁 ${repeatLabels[t.repeat] || escapeHtml(t.repeat)}</span>` : ''}
+                        ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
+                        <button type="button" class="btn-icon" onclick="editTaskPrompt('${t.id}')" title="Editar tarea">✏️</button>
+                        <button type="button" class="btn-icon" onclick="deleteTask('${t.id}')" title="Eliminar">🗑️</button>
                     </div>
                 </div>
                 <div class="task-subtasks">
-                    ${subs.map(s => `
-                        <div class="task-subtask-row ${s.done ? 'subtask-done' : ''}">
-                            <label>
-                                <input type="checkbox" ${s.done ? 'checked' : ''} onchange="toggleSubtask('${escapeHtml(t.id)}', '${escapeHtml(s.id)}')">
-                                <span>${escapeHtml(s.text)}</span>
-                            </label>
-                            <button type="button" class="btn-icon" onclick="deleteSubtask('${escapeHtml(t.id)}', '${escapeHtml(s.id)}')" title="Quitar subtarea">✕</button>
-                        </div>
-                    `).join('')}
+                    ${subtasksHtml}
                     <div class="task-subtask-add">
-                        <input type="text" id="subtask-input-${escapeHtml(t.id)}" placeholder="Añadir subtarea..." onkeydown="if(event.key==='Enter') addSubtask('${escapeHtml(t.id)}')">
-                        <button type="button" class="btn-sm btn-ghost" onclick="addSubtask('${escapeHtml(t.id)}')">+ Sub</button>
+                        <input type="text" id="subtask-input-${t.id}" placeholder="Añadir subtarea..." onkeydown="if(event.key==='Enter') addTaskSubtask('${t.id}')">
+                        <button type="button" class="btn-ghost btn-sm" onclick="addTaskSubtask('${t.id}')" title="Añadir subtarea">+</button>
                     </div>
                 </div>
             </li>
@@ -1947,836 +1382,831 @@ function renderTasks() {
     }).join('');
 }
 
-/* ============================================================================
-   POMODORO, AUDIO AMBIENTE & ESTADÍSTICAS
-   ============================================================================ */
-let pomoInterval = null;
-let audioCtx = null;
-let ambientNodes = [];
-
-function getModeDurationSeconds(mode) {
-    if (mode === 'break') return (parseInt(state.pomodoro.breakMins, 10) || 5) * 60;
-    if (mode === 'exam_sim') return 50 * 60;
-    return (parseInt(state.pomodoro.focusMins, 10) || 25) * 60;
+function exportTasksMarkdown() {
+    const md = appState.tasks.map(t => `- [${t.done ? 'x' : ' '}] (${t.block}) ${t.text} ${t.date ? `[${t.date}]` : ''}`).join('\n');
+    copyTextToClipboard(md || 'Sin tareas', 'Lista de tareas copiada en Markdown');
 }
 
-function setPomodoroMode(mode) {
-    pausePomodoro();
-    state.pomodoro.mode = mode;
-    state.pomodoro.remainingSeconds = getModeDurationSeconds(mode);
-    renderPomodoroDisplay();
-    saveState(true);
+/* --------------------------------------------------------------------------
+   POMODORO, AUDIO AMBIENTE Y MÉTRICAS
+   -------------------------------------------------------------------------- */
+function renderPomodoroTaskSelect() {
+    const select = document.getElementById('pomo-linked-task');
+    if (!select) return;
+    const pendingTasks = appState.tasks.filter(t => !t.done);
+    select.innerHTML = `<option value="">🎯 Sesión libre</option>` +
+        pendingTasks.map(t => `<option value="${t.id}" ${t.id === linkedPomodoroTaskId ? 'selected' : ''}>🎯 ${escapeHtml(t.text.slice(0, 32))}</option>`).join('');
 }
 
-function updatePomodoroDurations() {
-    const focusInput = document.getElementById('pomo-focus-time');
-    const breakInput = document.getElementById('pomo-break-time');
-    state.pomodoro.focusMins = Math.max(1, Math.min(180, parseInt(focusInput?.value, 10) || 25));
-    state.pomodoro.breakMins = Math.max(1, Math.min(60, parseInt(breakInput?.value, 10) || 5));
-
-    if (!state.pomodoro.running) {
-        const expectedFull = getModeDurationSeconds(state.pomodoro.mode);
-        const currentRem = Number(state.pomodoro.remainingSeconds) || expectedFull;
-        if (currentRem >= expectedFull || state.pomodoro.mode === 'focus' || state.pomodoro.mode === 'break') {
-            state.pomodoro.remainingSeconds = getModeDurationSeconds(state.pomodoro.mode);
-        }
-    }
-    renderPomodoroDisplay();
-    saveState();
+function setPomodoroLinkedTask(taskId) {
+    linkedPomodoroTaskId = taskId;
 }
 
-function renderPomodoroDisplay() {
-    const disp = document.getElementById('pomodoro-display');
-    if (!disp) return;
-    const sec = Math.max(0, parseInt(state.pomodoro.remainingSeconds, 10) || 0);
-    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-    const ss = String(sec % 60).padStart(2, '0');
-    disp.textContent = `${mm}:${ss}`;
+function startCustomPomodoro(mode) {
+    clearInterval(pomoInterval);
+    pomoMode = mode;
+    const focusMins = Math.max(1, Number(document.getElementById('pomo-focus-time')?.value || 25));
+    const breakMins = Math.max(1, Number(document.getElementById('pomo-break-time')?.value || 5));
 
-    const modeSel = document.getElementById('pomo-mode-select');
-    if (modeSel) modeSel.value = state.pomodoro.mode || 'focus';
-    const fInput = document.getElementById('pomo-focus-time');
-    if (fInput) fInput.value = state.pomodoro.focusMins || 25;
-    const bInput = document.getElementById('pomo-break-time');
-    if (bInput) bInput.value = state.pomodoro.breakMins || 5;
-}
-
-function startCustomPomodoro() {
-    const sel = document.getElementById('pomo-linked-task');
-    if (sel) state.pomodoro.linkedTaskId = sel.value;
-
-    if (pomoInterval) clearInterval(pomoInterval);
-    state.pomodoro.running = true;
+    pomoInitialMins = mode === 'break' ? breakMins : mode === 'exam' ? 60 : focusMins;
+    pomoRemainingSec = pomoInitialMins * 60;
+    updatePomodoroDisplay();
 
     pomoInterval = setInterval(() => {
-        if ((state.pomodoro.remainingSeconds || 0) > 1) {
-            state.pomodoro.remainingSeconds -= 1;
-            renderPomodoroDisplay();
-        } else {
+        pomoRemainingSec--;
+        updatePomodoroDisplay();
+        if (pomoRemainingSec <= 0) {
             clearInterval(pomoInterval);
             pomoInterval = null;
-            state.pomodoro.running = false;
-            if (state.pomodoro.mode === 'focus' || state.pomodoro.mode === 'exam_sim') {
-                logCompletedPomodoro(false);
-            } else {
-                state.pomodoro.mode = 'focus';
-                state.pomodoro.remainingSeconds = getModeDurationSeconds('focus');
-                renderPomodoroDisplay();
-                showToast('Descanso terminado. ¡Listo para el siguiente bloque!', 'info');
+            if (pomoMode !== 'break') {
+                recordStudyMinutes(pomoInitialMins);
+                if (linkedPomodoroTaskId) {
+                    const linked = appState.tasks.find(t => t.id === linkedPomodoroTaskId);
+                    if (linked) {
+                        linked.pomosSpent = (linked.pomosSpent || 0) + 1;
+                        saveState();
+                        renderTasks();
+                    }
+                }
             }
+            playBellChime();
+            showToast(`¡Sesión ${pomoMode.toUpperCase()} completada!`, 'success');
         }
     }, 1000);
 }
 
-function pausePomodoro() {
-    if (pomoInterval) {
-        clearInterval(pomoInterval);
-        pomoInterval = null;
-    }
-    state.pomodoro.running = false;
-    renderPomodoroDisplay();
-    saveState(true);
+function stopPomodoro() {
+    clearInterval(pomoInterval);
+    pomoInterval = null;
+    const focusMins = Math.max(1, Number(document.getElementById('pomo-focus-time')?.value || 25));
+    pomoRemainingSec = focusMins * 60;
+    updatePomodoroDisplay();
 }
 
-function resetPomodoro() {
-    pausePomodoro();
-    state.pomodoro.remainingSeconds = getModeDurationSeconds(state.pomodoro.mode);
-    renderPomodoroDisplay();
-    saveState(true);
+function updatePomodoroDisplay() {
+    const disp = document.getElementById('pomodoro-display');
+    if (!disp) return;
+    const m = String(Math.floor(pomoRemainingSec / 60)).padStart(2, '0');
+    const s = String(pomoRemainingSec % 60).padStart(2, '0');
+    disp.textContent = `${m}:${s}`;
 }
 
-function logCompletedPomodoro(manual = false) {
-    const mins = state.pomodoro.mode === 'exam_sim'
-        ? 50
-        : (parseInt(state.pomodoro.focusMins, 10) || 25);
-
-    checkDailyStreak();
-    const todayKey = getMadridDateKey(getEffectiveNow());
-    state.stats.completedPomos = (Number(state.stats.completedPomos) || 0) + 1;
-    state.stats.focusMinutesToday = (Number(state.stats.focusMinutesToday) || 0) + mins;
-    if (!state.stats.dailyHistory || typeof state.stats.dailyHistory !== 'object') {
-        state.stats.dailyHistory = {};
-    }
-    state.stats.dailyHistory[todayKey] = (Number(state.stats.dailyHistory[todayKey]) || 0) + mins;
-
-    const linkedId = state.pomodoro.linkedTaskId || document.getElementById('pomo-linked-task')?.value;
-    if (linkedId) {
-        const task = state.tasks.find(t => t.id === linkedId);
-        if (task) task.pomodoroCount = (Number(task.pomodoroCount) || 0) + 1;
-    }
-
-    if (!manual) {
-        state.pomodoro.mode = 'break';
-        state.pomodoro.remainingSeconds = getModeDurationSeconds('break');
-        renderPomodoroDisplay();
-    }
-
+function recordStudyMinutes(mins) {
+    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    appState.studyStats.totalMinutes += mins;
+    appState.studyStats.dailyLog[todayKey] = (appState.studyStats.dailyLog[todayKey] || 0) + mins;
     saveState();
-    renderTasks();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
-    showToast(`Ciclo completado (+${mins} min de foco)`, 'success');
+    updateStudyStats();
 }
 
-function populatePomodoroTaskSelect() {
-    const sel = document.getElementById('pomo-linked-task');
-    if (!sel) return;
-    const pending = (state.tasks || []).filter(t => !t.done);
-    sel.innerHTML = `<option value="">Sin tarea vinculada</option>` +
-        pending.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.text)}</option>`).join('');
-    sel.value = pending.some(t => t.id === state.pomodoro.linkedTaskId) ? state.pomodoro.linkedTaskId : '';
-}
+function updateStudyStats() {
+    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const todayMins = appState.studyStats.dailyLog[todayKey] || 0;
+    const totalHours = (appState.studyStats.totalMinutes / 60).toFixed(1);
 
-function checkDailyStreak() {
-    const todayKey = getMadridDateKey(getEffectiveNow());
-    const lastKey = state.stats?.lastActiveDate;
-    if (!lastKey) {
-        state.stats.lastActiveDate = todayKey;
-        state.stats.streakDays = 1;
-        return;
-    }
-    if (lastKey === todayKey) return;
-
-    const todayDate = new Date(`${todayKey}T12:00:00Z`);
-    const lastDate = new Date(`${lastKey}T12:00:00Z`);
-    const diffDays = Math.round((todayDate - lastDate) / 86400000);
-
-    if (diffDays === 1) {
-        state.stats.streakDays = (Number(state.stats.streakDays) || 0) + 1;
-        state.stats.lastActiveDate = todayKey;
-    } else if (diffDays > 1) {
-        state.stats.streakDays = 1;
-        state.stats.focusMinutesToday = 0;
-        state.stats.completedPomos = 0;
-        state.stats.lastActiveDate = todayKey;
-    }
-}
-
-function renderStatsAndChart() {
-    const pomosEl = document.getElementById('stat-pomos-today');
-    const minsEl = document.getElementById('stat-focus-mins');
-    const streakEl = document.getElementById('stat-streak-days');
-    const rateEl = document.getElementById('stat-tasks-rate');
-    const barsBox = document.getElementById('focus-chart-bars');
-    const totalWeekEl = document.getElementById('chart-total-week');
-
-    if (pomosEl) pomosEl.textContent = String(state.stats.completedPomos || 0);
-    if (minsEl) minsEl.textContent = `${state.stats.focusMinutesToday || 0}m`;
-    if (streakEl) streakEl.textContent = `${state.stats.streakDays || 0}d`;
-
-    const totalTasks = (state.tasks || []).length;
-    const doneTasks = (state.tasks || []).filter(t => t.done).length;
-    const pct = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
-    if (rateEl) rateEl.textContent = `${pct}%`;
-
-    if (!barsBox) return;
-    const history = state.stats.dailyHistory || {};
-    const now = getEffectiveNow();
-    const days = [];
-    for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getTime() - i * 86400000);
+    let streak = 0;
+    for (let i = 0; i < 365; i++) {
+        const d = new Date(Date.now() + clockOffsetMs - i * 86400000);
         const key = getMadridDateKey(d);
-        const label = d.toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'short' }).slice(0, 2);
-        days.push({ key, label, mins: Number(history[key]) || 0 });
+        if ((appState.studyStats.dailyLog[key] || 0) > 0) streak++;
+        else if (i > 0) break;
     }
 
-    const weekTotal = days.reduce((acc, item) => acc + item.mins, 0);
-    if (totalWeekEl) totalWeekEl.textContent = `${weekTotal}m total`;
+    const totalTasks = appState.tasks.length;
+    const doneTasks = appState.tasks.filter(t => t.done).length;
+    const ratio = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
-    const maxVal = Math.max(25, ...days.map(d => d.mins));
-    barsBox.innerHTML = days.map(d => {
-        const hPct = Math.max(4, Math.round((d.mins / maxVal) * 100));
+    document.getElementById('stat-focus-today').textContent = `${todayMins}m`;
+    document.getElementById('stat-focus-total').textContent = `${totalHours}h`;
+    document.getElementById('stat-streak').textContent = `🔥 ${streak}d`;
+    document.getElementById('stat-ratio').textContent = `${ratio}%`;
+
+    const barsContainer = document.getElementById('study-bars-container');
+    if (!barsContainer) return;
+    const last7 = [];
+    let weekSum = 0;
+    for (let i = 6; i >= 0; i--) {
+        const d = new Date(Date.now() + clockOffsetMs - i * 86400000);
+        const key = getMadridDateKey(d);
+        const mins = appState.studyStats.dailyLog[key] || 0;
+        weekSum += mins;
+        last7.push({ day: DAYS_MAP[getMadridClock(d).day].slice(0, 2), mins });
+    }
+    const maxMins = Math.max(30, ...last7.map(x => x.mins));
+    document.getElementById('chart-week-sum').textContent = `${weekSum} min`;
+
+    barsContainer.innerHTML = last7.map(item => {
+        const hPct = Math.max(8, Math.round((item.mins / maxMins) * 100));
         return `
-            <div class="chart-bar-col" title="${d.key}: ${d.mins} min">
+            <div class="chart-bar-col" title="${item.mins} min">
                 <div class="chart-bar-fill" style="height:${hPct}%"></div>
-                <span class="chart-bar-day">${escapeHtml(d.label)}</span>
+                <span class="chart-bar-day">${item.day}</span>
             </div>
         `;
     }).join('');
 }
 
-/* Audio ambiental con Web Audio API */
-function stopAmbientAudio() {
-    ambientNodes.forEach(node => {
-        try { node.stop?.(); } catch (_) { /* ignorar */ }
-        try { node.disconnect?.(); } catch (_) { /* ignorar */ }
-    });
-    ambientNodes = [];
-    document.getElementById('audio-wave')?.classList.remove('audio-playing');
+/* Generador Web Audio (Ruido Rosa, Marrón, Lluvia y Binaural) */
+function toggleNoiseGenerator() {
+    if (isAudioPlaying) {
+        stopNoiseGenerator();
+    } else {
+        startNoiseGenerator();
+    }
 }
 
-function setAmbientVolume(val) {
-    const vol = Math.max(0, Math.min(1, parseFloat(val) || 0));
-    ambientNodes.forEach(node => {
-        if (node && 'gain' in node && node.gain) {
-            node.gain.value = vol;
-        }
-    });
+function handleAudioTypeChange() {
+    if (isAudioPlaying) {
+        stopNoiseGenerator();
+        startNoiseGenerator();
+    }
 }
 
-function changeAmbientSound(mode) {
-    stopAmbientAudio();
-    if (!mode || mode === 'none') return;
-
+function startNoiseGenerator() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
+    if (!AudioContextClass) return showToast('Web Audio API no soportada', 'error');
 
-    if (!audioCtx) audioCtx = new AudioContextClass();
+    audioCtx = audioCtx || new AudioContextClass();
     if (audioCtx.state === 'suspended') audioCtx.resume();
 
-    const vol = parseFloat(document.getElementById('ambient-volume')?.value || '0.25');
-    const masterGain = audioCtx.createGain();
-    masterGain.gain.value = vol;
-    masterGain.connect(audioCtx.destination);
-    ambientNodes.push(masterGain);
+    const type = document.getElementById('audio-sound-type')?.value || 'brown';
+    const vol = Number(document.getElementById('audio-volume')?.value || 40) / 100;
 
-    if (mode === 'brown' || mode === 'pink' || mode === 'rain') {
-        const bufferSize = audioCtx.sampleRate * 2;
-        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-        const data = buffer.getChannelData(0);
-        let lastOut = 0.0;
-        for (let i = 0; i < bufferSize; i++) {
-            const white = Math.random() * 2 - 1;
-            if (mode === 'brown') {
-                data[i] = (lastOut + (0.02 * white)) / 1.02;
-                lastOut = data[i];
-                data[i] *= 2.5;
-            } else {
-                data[i] = (lastOut + (0.08 * white)) / 1.08;
-                lastOut = data[i];
-                data[i] *= 1.8;
-            }
-        }
-        const noise = audioCtx.createBufferSource();
-        noise.buffer = buffer;
-        noise.loop = true;
+    audioMasterGain = audioCtx.createGain();
+    audioMasterGain.gain.value = vol * 0.35;
+    audioMasterGain.connect(audioCtx.destination);
 
-        if (mode === 'rain') {
-            const filter = audioCtx.createBiquadFilter();
-            filter.type = 'bandpass';
-            filter.frequency.value = 1100;
-            filter.Q.value = 0.7;
-            noise.connect(filter);
-            filter.connect(masterGain);
-            ambientNodes.push(filter);
-        } else {
-            noise.connect(masterGain);
-        }
-        noise.start();
-        ambientNodes.push(noise);
-    } else if (mode === 'binaural_alpha' || mode === 'binaural_theta') {
-        const beat = mode === 'binaural_alpha' ? 10 : 6;
+    audioActiveNodes = [];
+
+    if (type.startsWith('binaural')) {
+        const beat = type === 'binaural-alpha' ? 10 : 6;
         const oscL = audioCtx.createOscillator();
         const oscR = audioCtx.createOscillator();
-        oscL.type = 'sine';
-        oscR.type = 'sine';
-        oscL.frequency.value = 220;
-        oscR.frequency.value = 220 + beat;
-
-        const gainSub = audioCtx.createGain();
-        gainSub.gain.value = 0.25;
-        oscL.connect(gainSub);
-        oscR.connect(gainSub);
-        gainSub.connect(masterGain);
-
+        const merger = audioCtx.createChannelMerger(2);
+        oscL.frequency.value = 200;
+        oscR.frequency.value = 200 + beat;
+        oscL.connect(merger, 0, 0);
+        oscR.connect(merger, 0, 1);
+        merger.connect(audioMasterGain);
         oscL.start();
         oscR.start();
-        ambientNodes.push(oscL, oscR, gainSub);
+        audioActiveNodes.push(oscL, oscR);
+    } else {
+        const bufferSize = audioCtx.sampleRate * 3;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const output = buffer.getChannelData(0);
+        let lastOut = 0;
+
+        for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            if (type === 'brown') {
+                output[i] = (lastOut + 0.02 * white) / 1.02;
+                lastOut = output[i];
+                output[i] *= 3.2;
+            } else if (type === 'rain') {
+                const drop = Math.random() < 0.0025 ? (Math.random() * 0.9 - 0.45) : 0;
+                output[i] = (lastOut * 0.72 + white * 0.28) * 0.55 + drop;
+                lastOut = output[i];
+            } else {
+                output[i] = (lastOut + 0.12 * white) / 1.12;
+                lastOut = output[i];
+                output[i] *= 1.8;
+            }
+        }
+
+        const noiseSource = audioCtx.createBufferSource();
+        noiseSource.buffer = buffer;
+        noiseSource.loop = true;
+
+        if (type === 'rain') {
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 950;
+            filter.Q.value = 0.7;
+            noiseSource.connect(filter);
+            filter.connect(audioMasterGain);
+        } else {
+            noiseSource.connect(audioMasterGain);
+        }
+
+        noiseSource.start();
+        audioActiveNodes.push(noiseSource);
     }
 
-    document.getElementById('audio-wave')?.classList.add('audio-playing');
+    isAudioPlaying = true;
+    document.getElementById('btn-audio-toggle').textContent = '⏸ Pausar';
+    document.getElementById('audio-visualizer')?.classList.add('audio-playing');
 }
-/* ============================================================================
-   SCRATCHPAD MARKDOWN & STICKY
-   ============================================================================ */
-let markdownPreviewActive = false;
 
-function switchNoteTab(tab) {
-    state.notes.activeTab = tab;
-    document.querySelectorAll('[data-ntab]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.ntab === tab);
+function stopNoiseGenerator() {
+    audioActiveNodes.forEach(node => {
+        try {
+            node.stop();
+            node.disconnect();
+        } catch (_) {}
     });
-    const area = document.getElementById('notes-input');
-    if (area) area.value = state.notes.tabs[tab] || '';
-    updateNotesMetrics();
-    if (markdownPreviewActive) renderMarkdownPreview();
-    saveState(true);
+    audioActiveNodes = [];
+    if (audioMasterGain) {
+        try {
+            audioMasterGain.disconnect();
+        } catch (_) {}
+        audioMasterGain = null;
+    }
+    isAudioPlaying = false;
+    const btn = document.getElementById('btn-audio-toggle');
+    if (btn) btn.textContent = '▶ Audio';
+    document.getElementById('audio-visualizer')?.classList.remove('audio-playing');
 }
 
-function handleNotesInput() {
-    const area = document.getElementById('notes-input');
-    const tab = state.notes.activeTab || 'general';
-    state.notes.tabs[tab] = area.value;
-    updateNotesMetrics();
-    if (markdownPreviewActive) renderMarkdownPreview();
-    saveState();
+function updateAudioVolume(val) {
+    document.getElementById('audio-vol-text').textContent = `${val}%`;
+    if (isAudioPlaying && audioMasterGain && audioCtx) {
+        audioMasterGain.gain.setTargetAtTime((Number(val) / 100) * 0.35, audioCtx.currentTime, 0.03);
+    }
 }
 
-function handleStickyInput() {
-    const area = document.getElementById('sticky-note-input');
-    state.notes.sticky = area.value;
-    saveState();
+function playBellChime() {
+    try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        const ctx = audioCtx || new AudioContextClass();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.9);
+    } catch (_) {}
 }
 
-function clearStickyNote() {
-    const prev = state.notes.sticky;
-    state.notes.sticky = '';
-    const area = document.getElementById('sticky-note-input');
-    if (area) area.value = '';
-    registerUndo('limpiar nota fija', () => {
-        state.notes.sticky = prev;
-        if (area) area.value = prev;
+/* --------------------------------------------------------------------------
+   SCRATCHPAD MARKDOWN + HISTORIAL + STICKY NOTE
+   -------------------------------------------------------------------------- */
+function setNotesTab(tab) {
+    currentNotesTab = tab;
+    ['general', 'comandos', 'clases'].forEach(t => {
+        document.getElementById(`tab-${t}`)?.classList.toggle('active', t === tab);
     });
-    saveState();
-    showToast('Nota fija limpiada', 'info', true);
+    const area = document.getElementById('scratchpad');
+    if (area) area.value = appState.notes[tab] || '';
+    updateScratchpadMetrics();
+    if (isNotesPreviewMode) renderScratchpadPreview();
 }
 
-function updateNotesMetrics() {
-    const area = document.getElementById('notes-input');
-    const metrics = document.getElementById('notes-metrics');
-    if (!area || !metrics) return;
-    const text = area.value || '';
-    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+function updateScratchpadMetrics() {
+    const text = document.getElementById('scratchpad')?.value || '';
     const lines = text ? text.split('\n').length : 0;
-    metrics.textContent = `${words} palabras · ${lines} líneas · ${text.length} chars`;
+    const el = document.getElementById('scratchpad-metrics');
+    if (el) el.textContent = `${lines} líneas • ${text.length} caracteres`;
 }
 
-function formatNoteSelection(prefix, suffix) {
-    const area = document.getElementById('notes-input');
+function toggleScratchpadPreview() {
+    isNotesPreviewMode = !isNotesPreviewMode;
+    const area = document.getElementById('scratchpad');
+    const preview = document.getElementById('scratchpad-preview');
+    const btn = document.getElementById('btn-notes-preview');
+
+    if (isNotesPreviewMode) {
+        renderScratchpadPreview();
+        area?.classList.add('is-hidden');
+        preview?.classList.remove('is-hidden');
+        btn?.classList.add('active');
+    } else {
+        area?.classList.remove('is-hidden');
+        preview?.classList.add('is-hidden');
+        btn?.classList.remove('active');
+    }
+}
+
+function renderScratchpadPreview() {
+    const preview = document.getElementById('scratchpad-preview');
+    const raw = document.getElementById('scratchpad')?.value || '';
+    if (!preview) return;
+
+    const codeBlocks = [];
+    const withPlaceholders = raw.replace(/```([\s\S]*?)```/g, (_, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/^\n+|\n+$/g, ''))}</code></pre>`);
+        return `\u0000CODEBLOCK_${idx}\u0000`;
+    });
+
+    const lines = withPlaceholders.split('\n');
+    const htmlParts = [];
+    let inList = false;
+
+    for (const line of lines) {
+        if (line.includes('\u0000CODEBLOCK_')) {
+            if (inList) {
+                htmlParts.push('</ul>');
+                inList = false;
+            }
+            htmlParts.push(line);
+            continue;
+        }
+
+        const listMatch = /^\s*[-*]\s+(.+)$/.exec(line);
+        if (listMatch) {
+            if (!inList) {
+                htmlParts.push('<ul>');
+                inList = true;
+            }
+            htmlParts.push(`<li>${formatInlineMarkdown(listMatch[1])}</li>`);
+            continue;
+        }
+
+        if (inList) {
+            htmlParts.push('</ul>');
+            inList = false;
+        }
+
+        if (/^###\s+/.test(line)) {
+            htmlParts.push(`<h3>${formatInlineMarkdown(line.replace(/^###\s+/, ''))}</h3>`);
+        } else if (/^##\s+/.test(line)) {
+            htmlParts.push(`<h2>${formatInlineMarkdown(line.replace(/^##\s+/, ''))}</h2>`);
+        } else if (/^#\s+/.test(line)) {
+            htmlParts.push(`<h1>${formatInlineMarkdown(line.replace(/^#\s+/, ''))}</h1>`);
+        } else if (/^>\s+/.test(line)) {
+            htmlParts.push(`<blockquote>${formatInlineMarkdown(line.replace(/^>\s+/, ''))}</blockquote>`);
+        } else if (line.trim() === '') {
+            htmlParts.push('<br>');
+        } else {
+            htmlParts.push(`<div>${formatInlineMarkdown(line)}</div>`);
+        }
+    }
+
+    if (inList) htmlParts.push('</ul>');
+
+    let finalHtml = htmlParts.join('');
+    codeBlocks.forEach((block, idx) => {
+        finalHtml = finalHtml.replace(`\u0000CODEBLOCK_${idx}\u0000`, block);
+    });
+
+    preview.innerHTML = finalHtml;
+}
+
+function formatInlineMarkdown(text) {
+    let escaped = escapeHtml(text);
+    escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+    escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    escaped = escaped.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+        const safeUrl = normalizeExternalUrl(url);
+        return safeUrl
+            ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+            : label;
+    });
+    return escaped;
+}
+
+function wrapScratchpadSelection(prefix, suffix) {
+    const area = document.getElementById('scratchpad');
     if (!area) return;
     const start = area.selectionStart;
     const end = area.selectionEnd;
     const selected = area.value.slice(start, end) || 'texto';
-    area.value = area.value.slice(0, start) + prefix + selected + suffix + area.value.slice(end);
+    const replacement = `${prefix}${selected}${suffix}`;
+    area.setRangeText(replacement, start, end, 'select');
+    appState.notes[currentNotesTab] = area.value;
+    updateScratchpadMetrics();
+    saveState();
     area.focus();
-    area.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
-    handleNotesInput();
 }
 
-function insertNoteTemplate(type) {
-    const area = document.getElementById('notes-input');
-    if (!area) return;
-    const tpl = type === 'checklist'
-        ? '\n- [ ] Punto 1\n- [ ] Punto 2\n- [ ] Punto 3\n'
-        : '\n## Resumen de sesión\n- **Objetivo:** \n- **Claves:** \n- **Siguiente paso:** \n';
-    area.value += tpl;
-    handleNotesInput();
+function toggleScratchpadFind() {
+    toggleForm('scratchpad-find-bar');
 }
 
-function insertTimestamp() {
-    const area = document.getElementById('notes-input');
-    if (!area) return;
-    const stamp = `[${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}] `;
-    const pos = area.selectionStart ?? area.value.length;
-    area.value = area.value.slice(0, pos) + stamp + area.value.slice(pos);
-    handleNotesInput();
-}
-
-function insertCodeBlock() {
-    const area = document.getElementById('notes-input');
-    if (!area) return;
-    const pos = area.selectionStart ?? area.value.length;
-    const block = '\n```js\n// código\n```\n';
-    area.value = area.value.slice(0, pos) + block + area.value.slice(pos);
-    handleNotesInput();
-}
-
-function replaceInCurrentNote() {
-    const findVal = document.getElementById('note-find-text')?.value || '';
-    const replVal = document.getElementById('note-replace-text')?.value || '';
-    const area = document.getElementById('notes-input');
+function replaceInScratchpad(replaceAll) {
+    const findVal = document.getElementById('sp-find-text')?.value;
+    const repVal = document.getElementById('sp-replace-text')?.value ?? '';
+    const area = document.getElementById('scratchpad');
     if (!findVal || !area) return;
-    pushNoteHistorySnapshot();
-    const count = area.value.split(findVal).length - 1;
-    area.value = area.value.split(findVal).join(replVal);
-    handleNotesInput();
-    showToast(`Reemplazadas ${count} coincidencias`, 'info');
+
+    area.value = replaceAll
+        ? area.value.split(findVal).join(repVal)
+        : area.value.replace(findVal, repVal);
+
+    appState.notes[currentNotesTab] = area.value;
+    updateScratchpadMetrics();
+    saveState();
+    showToast('Reemplazo aplicado', 'success');
 }
 
-function renderSimpleMarkdown(mdText) {
-    const codeBlocks = [];
-    let safe = escapeHtml(mdText || '');
-
-    safe = safe.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-        const idx = codeBlocks.length;
-        codeBlocks.push(`<pre><code>${code}</code></pre>`);
-        return `__CODE_BLOCK_${idx}__`;
-    });
-
-    const lines = safe.split('\n');
-    const out = [];
-    let inList = false;
-
-    for (const line of lines) {
-        if (/^###\s+(.+)$/.test(line)) {
-            if (inList) { out.push('</ul>'); inList = false; }
-            out.push(`<h3>${line.replace(/^###\s+/, '')}</h3>`);
-        } else if (/^##\s+(.+)$/.test(line)) {
-            if (inList) { out.push('</ul>'); inList = false; }
-            out.push(`<h2>${line.replace(/^##\s+/, '')}</h2>`);
-        } else if (/^#\s+(.+)$/.test(line)) {
-            if (inList) { out.push('</ul>'); inList = false; }
-            out.push(`<h1>${line.replace(/^#\s+/, '')}</h1>`);
-        } else if (/^&gt;\s+(.+)$/.test(line)) {
-            if (inList) { out.push('</ul>'); inList = false; }
-            out.push(`<blockquote>${line.replace(/^&gt;\s+/, '')}</blockquote>`);
-        } else if (/^[-*]\s+(.+)$/.test(line)) {
-            if (!inList) { out.push('<ul>'); inList = true; }
-            const itemText = line
-                .replace(/^[-*]\s+/, '')
-                .replace(/^\[x\]\s+/i, '☑ ')
-                .replace(/^\[\s\]\s+/, '☐ ');
-            out.push(`<li>${itemText}</li>`);
-        } else {
-            if (inList) { out.push('</ul>'); inList = false; }
-            out.push(line ? `<p>${line}</p>` : '<br>');
-        }
-    }
-    if (inList) out.push('</ul>');
-
-    let html = out.join('');
-    html = html
-        .replace(/`([^`]+)`/g, '<code>$1</code>')
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-    codeBlocks.forEach((block, i) => {
-        html = html.replace(`__CODE_BLOCK_${i}__`, block);
-    });
-    return html;
+function insertNoteTemplate(tpl) {
+    const templates = {
+        clase: `\n## Clase - ${getMadridDateKey()}\n- **Concepto clave:** \n- **Dudas:** \n`,
+        comando: `\n### Comando\n\`\`\`bash\n# Descripción\ncomando --opcion\n\`\`\`\n`,
+        practica: `\n## Análisis de Práctica\n- **Objetivo:** \n- **Requisitos:** \n- **Edge cases:** \n`,
+        readme: `# Nombre del Proyecto\n\n## Instalación\n\`\`\`bash\ngit clone ...\n\`\`\`\n`
+    };
+    if (!templates[tpl]) return;
+    const area = document.getElementById('scratchpad');
+    area.value += templates[tpl];
+    appState.notes[currentNotesTab] = area.value;
+    updateScratchpadMetrics();
+    saveState();
 }
 
-function renderMarkdownPreview() {
-    const box = document.getElementById('notes-markdown-preview');
-    const area = document.getElementById('notes-input');
-    if (!box || !area) return;
-    box.innerHTML = renderSimpleMarkdown(area.value);
+function insertNoteTimestamp() {
+    const area = document.getElementById('scratchpad');
+    const time = document.getElementById('time')?.textContent || '';
+    area.value += `\n[${getMadridDateKey()} ${time}] `;
+    appState.notes[currentNotesTab] = area.value;
+    saveState();
 }
 
-function toggleMarkdownPreview() {
-    markdownPreviewActive = !markdownPreviewActive;
-    const box = document.getElementById('notes-markdown-preview');
-    const area = document.getElementById('notes-input');
-    const btn = document.getElementById('btn-md-preview');
-    if (box) box.classList.toggle('is-hidden', !markdownPreviewActive);
-    if (area) area.classList.toggle('is-hidden', markdownPreviewActive);
-    if (btn) btn.classList.toggle('active', markdownPreviewActive);
-    if (markdownPreviewActive) renderMarkdownPreview();
-}
-
-function pushNoteHistorySnapshot() {
-    const tab = state.notes.activeTab || 'general';
-    const content = state.notes.tabs[tab] || '';
-    if (!Array.isArray(state.notes.history)) state.notes.history = [];
-    state.notes.history.unshift({
-        id: 'nh-' + Date.now(),
-        tab,
-        date: new Date().toLocaleString('es-ES'),
-        content
-    });
-    if (state.notes.history.length > 20) state.notes.history.pop();
+function insertNoteCodeBlock() {
+    const area = document.getElementById('scratchpad');
+    area.value += `\n\`\`\`js\n\n\`\`\`\n`;
+    appState.notes[currentNotesTab] = area.value;
+    saveState();
 }
 
 function openNoteHistoryModal() {
-    pushNoteHistorySnapshot();
-    const list = state.notes.history || [];
-    openEditModal('Historial de notas (últimas versiones)', [
-        {
-            key: 'revId',
-            label: 'Selecciona versión para restaurar en la pestaña actual',
-            type: 'select',
-            value: list[0]?.id || '',
-            options: list.map(h => ({
-                value: h.id,
-                label: `[${h.tab}] ${h.date} (${h.content.length} chars)`
-            }))
-        }
-    ], vals => {
-        const chosen = list.find(h => h.id === vals.revId);
-        if (!chosen) return true;
-        const tab = state.notes.activeTab || 'general';
-        state.notes.tabs[tab] = chosen.content;
-        const area = document.getElementById('notes-input');
-        if (area) area.value = chosen.content;
-        updateNotesMetrics();
-        if (markdownPreviewActive) renderMarkdownPreview();
-        saveState();
-        showToast('Versión de nota restaurada', 'success');
-        return true;
+    document.getElementById('note-history-modal').style.display = 'flex';
+    renderNoteHistoryList();
+}
+
+function closeNoteHistoryModal() {
+    document.getElementById('note-history-modal').style.display = 'none';
+}
+
+function saveNoteRevisionManual() {
+    appState.noteRevisions = appState.noteRevisions || { general: [], comandos: [], clases: [] };
+    const list = appState.noteRevisions[currentNotesTab] || [];
+    const content = appState.notes[currentNotesTab] || '';
+    list.unshift({
+        id: generateId('rev'),
+        date: new Date().toLocaleString('es-ES'),
+        content
     });
+    appState.noteRevisions[currentNotesTab] = list.slice(0, 15);
+    saveState();
+    renderNoteHistoryList();
+    showToast(`Versión guardada en pestaña "${currentNotesTab}"`, 'success');
 }
 
-function copyNotes() {
-    const area = document.getElementById('notes-input');
-    if (!area) return;
-    copyTextToClipboard(area.value, 'Nota copiada al portapapeles');
+function restoreNoteRevision(revId) {
+    const list = appState.noteRevisions?.[currentNotesTab] || [];
+    const rev = list.find(r => r.id === revId);
+    if (!rev) return;
+    appState.notes[currentNotesTab] = rev.content;
+    const area = document.getElementById('scratchpad');
+    if (area) area.value = rev.content;
+    updateScratchpadMetrics();
+    if (isNotesPreviewMode) renderScratchpadPreview();
+    saveState();
+    closeNoteHistoryModal();
+    showToast('Versión restaurada', 'success');
 }
 
-function downloadNotes() {
-    const tab = state.notes.activeTab || 'general';
-    const content = state.notes.tabs[tab] || '';
-    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+function renderNoteHistoryList() {
+    const container = document.getElementById('note-history-list');
+    if (!container) return;
+    const list = appState.noteRevisions?.[currentNotesTab] || [];
+    if (!list.length) {
+        container.innerHTML = `<div class="mono-muted">No hay versiones guardadas aún para "${escapeHtml(currentNotesTab)}".</div>`;
+        return;
+    }
+    container.innerHTML = list.map(r => `
+        <div class="deadline-card-item">
+            <div class="deadline-card-top">
+                <span><strong>${escapeHtml(r.date)}</strong> · ${r.content.length} chars</span>
+                <button type="button" class="btn-cyan btn-sm" onclick="restoreNoteRevision('${r.id}')">Restaurar</button>
+            </div>
+            <div class="mono-muted">${escapeHtml(r.content.slice(0, 110))}...</div>
+        </div>
+    `).join('');
+}
+
+function toolCopy() {
+    copyElementValue('scratchpad');
+}
+
+function toolDownload() {
+    const text = document.getElementById('scratchpad')?.value || '';
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nota-${tab}-${getMadridDateKey()}.md`;
+    a.download = `devworkspace-${currentNotesTab}-${getMadridDateKey()}.md`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* ============================================================================
-   WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS SANDBOX)
-   ============================================================================ */
-const STUDIO_TEMPLATES = {
-    blank: {
-        html: '<h1>Hola Studio</h1>',
-        css: 'body { font-family: sans-serif; padding: 20px; }',
-        js: 'console.log("Listo");'
-    },
-    card: {
-        html: '<section class="grid">\n  <article class="box"><h3>Tarjeta 1</h3><p>Contenido responsive con CSS Grid.</p></article>\n  <article class="box"><h3>Tarjeta 2</h3><p>Edita estilos en vivo.</p></article>\n</section>',
-        css: 'body { background: #0f172a; color: #f8fafc; font-family: system-ui; padding: 24px; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }\n.box { background: #1e293b; border: 1px solid #38bdf8; border-radius: 10px; padding: 16px; }',
-        js: 'console.info("Grid renderizado");'
-    },
-    canvas: {
-        html: '<canvas id="cv" width="320" height="200"></canvas>',
-        css: 'body { margin: 0; display: grid; place-items: center; min-height: 100vh; background: #050811; }\ncanvas { border: 1px solid #38bdf8; border-radius: 8px; }',
-        js: 'const cv = document.getElementById("cv");\nconst ctx = cv.getContext("2d");\nlet x = 20, dx = 2.5;\nfunction loop() {\n  ctx.fillStyle = "rgba(5,8,17,0.25)";\n  ctx.fillRect(0, 0, cv.width, cv.height);\n  ctx.fillStyle = "#38bdf8";\n  ctx.beginPath();\n  ctx.arc(x, 100, 14, 0, Math.PI * 2);\n  ctx.fill();\n  x += dx;\n  if (x > cv.width - 14 || x < 14) dx = -dx;\n  requestAnimationFrame(loop);\n}\nloop();'
-    },
-    todo_mini: {
-        html: '<div class="app">\n  <h3>Mini Lista</h3>\n  <input id="inp" placeholder="Nuevo ítem...">\n  <button id="add">Añadir</button>\n  <ul id="ul"></ul>\n</div>',
-        css: 'body { font-family: sans-serif; background: #111827; color: #f9fafb; padding: 24px; }\n.app { max-width: 340px; margin: auto; }\ninput, button { padding: 8px; border-radius: 6px; border: 1px solid #374151; }\nbutton { background: #22c55e; color: #000; font-weight: 700; cursor: pointer; }',
-        js: 'const inp = document.getElementById("inp");\nconst ul = document.getElementById("ul");\ndocument.getElementById("add").onclick = () => {\n  if (!inp.value.trim()) return;\n  const li = document.createElement("li");\n  li.textContent = inp.value;\n  ul.appendChild(li);\n  console.log("Añadido:", inp.value);\n  inp.value = "";\n};'
-    }
-};
-
-const runStudioPreviewDebounced = createDebouncer(() => {
-    runStudioPreview();
-}, 450);
-
-function switchStudioTab(tab) {
-    state.studio.activeTab = tab;
-    document.querySelectorAll('[data-stab]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.stab === tab);
-    });
-    ['html', 'css', 'js'].forEach(key => {
-        document.getElementById(`editor-wrap-${key}`)?.classList.toggle('active', key === tab);
-    });
-    saveState(true);
+function copyStickyNote() {
+    copyElementValue('sticky-note-input');
 }
 
-function handleStudioCodeInput() {
-    state.studio.html = document.getElementById('code-html')?.value || '';
-    state.studio.css = document.getElementById('code-css')?.value || '';
-    state.studio.js = document.getElementById('code-js')?.value || '';
-    state.studio.cdnUrl = document.getElementById('studio-cdn-input')?.value || '';
+function clearStickyNote() {
+    appState.stickyNote = '';
+    const el = document.getElementById('sticky-note-input');
+    if (el) el.value = '';
     saveState();
-    if (state.studio.autoRun) {
-        runStudioPreviewDebounced();
-    }
 }
-
-function handleEditorTab(event, textarea) {
-    if (event.key !== 'Tab') return;
-    event.preventDefault();
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    textarea.value = textarea.value.slice(0, start) + '  ' + textarea.value.slice(end);
-    textarea.selectionStart = textarea.selectionEnd = start + 2;
-    handleStudioCodeInput();
-}
-
-function toggleStudioAutoRun(checked) {
-    state.studio.autoRun = Boolean(checked);
-    saveState(true);
-}
-
-function setStudioEditorFont(fontName) {
-    state.studio.editorFont = fontName;
-    document.querySelectorAll('.code-editor-textarea').forEach(el => {
-        el.style.fontFamily = `'${fontName}', monospace`;
+/* --------------------------------------------------------------------------
+   WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS EN VIVO)
+   -------------------------------------------------------------------------- */
+function switchStudioEditorTab(tab) {
+    currentStudioEditorTab = tab;
+    ['html', 'css', 'js', 'saved'].forEach(t => {
+        document.getElementById(`ed-tab-${t}`)?.classList.toggle('active', t === tab);
+        document.getElementById(`ed-pane-${t}`)?.classList.toggle('active', t === tab);
     });
-    saveState(true);
+    if (tab === 'saved') renderStudioSavedProjects();
+    updateStudioEditorMetrics();
 }
 
-function loadStudioTemplate(key) {
-    const tpl = STUDIO_TEMPLATES[key];
-    if (!tpl) return;
-    state.studio.html = tpl.html;
-    state.studio.css = tpl.css;
-    state.studio.js = tpl.js;
-    syncStudioEditorsFromState();
-    runStudioPreview();
-    saveState();
-    document.getElementById('studio-template-select').value = '';
+function updateStudioEditorMetrics() {
+    const el = document.getElementById('studio-editor-metrics');
+    if (!el) return;
+    if (currentStudioEditorTab === 'saved') {
+        el.textContent = `${appState.studioProjects.length} proyectos`;
+        return;
+    }
+    const text = document.getElementById(`code-${currentStudioEditorTab}`)?.value || '';
+    const lines = text ? text.split('\n').length : 0;
+    el.textContent = `${lines} líneas · ${text.length} chars`;
 }
 
-function syncStudioEditorsFromState() {
-    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
-    setVal('code-html', state.studio.html);
-    setVal('code-css', state.studio.css);
-    setVal('code-js', state.studio.js);
-    setVal('studio-cdn-input', state.studio.cdnUrl);
-    const autoCb = document.getElementById('studio-autorun');
-    if (autoCb) autoCb.checked = state.studio.autoRun !== false;
-    const fontSel = document.getElementById('studio-font-select');
-    if (fontSel) fontSel.value = state.studio.editorFont || 'JetBrains Mono';
-    setStudioEditorFont(state.studio.editorFont || 'JetBrains Mono');
-    renderStudioSavedProjects();
+function formatStudioCode() {
+    if (currentStudioEditorTab === 'saved') return;
+    const area = document.getElementById(`code-${currentStudioEditorTab}`);
+    if (!area) return;
+    const lines = area.value.split('\n');
+    let indent = 0;
+    const formatted = lines.map(rawLine => {
+        const line = rawLine.trim();
+        if (!line) return '';
+        if (/^(\}|<\/|\]|\))/.test(line)) {
+            indent = Math.max(0, indent - 1);
+        }
+        const out = '  '.repeat(indent) + line;
+        if (/(\{|\[|\()\s*$/.test(line) || (/^<[a-zA-Z][^/]*>$/.test(line) && !/^<(meta|link|img|br|hr|input)\b/i.test(line))) {
+            indent++;
+        }
+        return out;
+    }).join('\n');
+
+    area.value = formatted;
+    syncStudioStateFromInputs();
+    updateStudioEditorMetrics();
+    if (document.getElementById('studio-autorun')?.checked) runStudioPreview();
+    showToast('Código formateado', 'success');
 }
 
-function runStudioPreview() {
-    const iframe = document.getElementById('studio-preview-iframe');
-    if (!iframe) return;
-    clearStudioConsole();
+function buildStudioSrcdoc(forExport = false) {
+    const title = appState.studioCurrent.title || 'Proyecto DevWorkspace';
+    const html = appState.studioCurrent.html || '';
+    const css = appState.studioCurrent.css || '';
+    const js = appState.studioCurrent.js || '';
+    const studioFont = appState.appearance.studioFont || '';
 
-    const htmlCode = state.studio.html || '';
-    const cssCode = (state.studio.css || '').replace(/<\/style>/gi, '<\\/style>');
-    const jsCode = (state.studio.js || '').replace(/<\/script>/gi, '<\\/script>');
-    const safeCdn = normalizeExternalUrl(document.getElementById('studio-cdn-input')?.value || state.studio.cdnUrl || '');
-    const cdnTag = safeCdn ? `<script src="${escapeHtml(safeCdn)}"><\/script>` : '';
+    const fontTag = studioFont
+        ? `<link rel="stylesheet" href="${buildGoogleFontUrl(studioFont)}">\n<style>body { font-family: '${escapeHtml(studioFont)}', sans-serif; }</style>`
+        : '';
 
-    const bridgeScript = `
-        <script>
-        (function() {
-            const send = (level, args) => {
-                try {
-                    const text = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
-                    parent.postMessage({ source: 'devworkspace-studio', level, text }, '*');
-                } catch (_) {}
-            };
-            ['log', 'warn', 'error', 'info'].forEach(fn => {
-                const orig = console[fn];
-                console[fn] = function(...args) {
-                    send(fn === 'info' ? 'log' : fn, args);
-                    orig.apply(console, args);
-                };
-            });
-            window.onerror = function(msg, src, line) {
-                send('error', [msg + ' (línea ' + line + ')']);
-            };
-        })();
-        <\/script>
-    `;
+    const consoleBridge = forExport ? '' : `
+<script>
+(function(){
+  const send = (level, args) => {
+    try {
+      parent.postMessage({
+        source: 'devworkspace-studio',
+        level,
+        msg: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')
+      }, '*');
+    } catch(e) {}
+  };
+  ['log','warn','error'].forEach(fn => {
+    const orig = console[fn];
+    console[fn] = function(...args) {
+      send(fn, args);
+      orig.apply(console, args);
+    };
+  });
+  window.onerror = function(msg, src, line) {
+    send('error', [msg + ' (línea ' + line + ')']);
+  };
+})();
+</script>`;
 
-    iframe.srcdoc = `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<style>${cssCode}</style>
-${cdnTag}
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(title)}</title>
+${fontTag}
+<style>
+${css}
+</style>
 </head>
 <body>
-${htmlCode}
-${bridgeScript}
-<script>${jsCode}<\/script>
+${html}
+${consoleBridge}
+<script>
+${js}
+<\/script>
 </body>
 </html>`;
 }
 
-function appendStudioConsole(level, text) {
-    const out = document.getElementById('studio-console-output');
-    if (!out) return;
-    if (out.children.length > 120) {
-        out.removeChild(out.firstChild);
-    }
-    const line = document.createElement('div');
-    line.className = level === 'error' ? 'console-line-error' : level === 'warn' ? 'console-line-warn' : 'console-line-log';
-    line.textContent = `[${level.toUpperCase()}] ${text}`;
-    out.appendChild(line);
-    out.scrollTop = out.scrollHeight;
-}
-
-function clearStudioConsole() {
-    const out = document.getElementById('studio-console-output');
-    if (out) out.innerHTML = '';
-}
-
-function formatStudioCode() {
-    const tab = state.studio.activeTab || 'html';
-    if (tab === 'css') {
-        const el = document.getElementById('code-css');
-        el.value = el.value
-            .replace(/\s*\{\s*/g, ' {\n  ')
-            .replace(/;\s*/g, ';\n  ')
-            .replace(/\s*\}\s*/g, '\n}\n')
-            .replace(/\n\s*\n/g, '\n')
-            .trim();
-        handleStudioCodeInput();
-        showToast('CSS formateado', 'success');
-    } else if (tab === 'html') {
-        const el = document.getElementById('code-html');
-        el.value = el.value.replace(/>\s*</g, '>\n<').trim();
-        handleStudioCodeInput();
-        showToast('HTML formateado', 'success');
-    } else {
-        const el = document.getElementById('code-js');
-        el.value = el.value
-            .replace(/;\s*(?=[^\n])/g, ';\n')
-            .replace(/\{\s*(?=[^\n])/g, '{\n  ')
-            .replace(/\s*\}/g, '\n}')
-            .trim();
-        handleStudioCodeInput();
-        showToast('JavaScript formateado', 'success');
-    }
-}
-
-function setPreviewViewport(width, btnEl) {
+function runStudioPreview() {
+    syncStudioStateFromInputs();
     const iframe = document.getElementById('studio-preview-iframe');
-    if (iframe) iframe.style.width = width;
-    btnEl?.parentElement?.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
-    btnEl?.classList.add('active');
+    if (!iframe) return;
+    studioConsoleLogs = [];
+    renderStudioConsole();
+    iframe.srcdoc = buildStudioSrcdoc(false);
+}
+
+function syncStudioStateFromInputs() {
+    appState.studioCurrent.title = document.getElementById('studio-project-title')?.value || 'Mi Proyecto Web';
+    appState.studioCurrent.html = document.getElementById('code-html')?.value || '';
+    appState.studioCurrent.css = document.getElementById('code-css')?.value || '';
+    appState.studioCurrent.js = document.getElementById('code-js')?.value || '';
+}
+
+function setStudioViewport(widthVal) {
+    const iframe = document.getElementById('studio-preview-iframe');
+    if (iframe) iframe.style.width = widthVal;
+
+    document.getElementById('vp-desktop')?.classList.toggle('active', widthVal === '100%');
+    document.getElementById('vp-tablet')?.classList.toggle('active', widthVal === '768px');
+    document.getElementById('vp-mobile')?.classList.toggle('active', widthVal === '375px');
 }
 
 function toggleStudioFullscreen() {
     document.getElementById('studio-workbench')?.classList.toggle('studio-fullscreen');
 }
 
-function inspectStudioDom() {
-    const lines = (state.studio.html || '').split('\n').length;
-    appendStudioConsole('log', `DOM fuente: ${lines} líneas · ${(state.studio.html || '').length} caracteres`);
+function clearStudioConsole() {
+    studioConsoleLogs = [];
+    renderStudioConsole();
+}
+
+function renderStudioConsole() {
+    const out = document.getElementById('studio-console-output');
+    const count = document.getElementById('studio-console-count');
+    const filter = document.getElementById('studio-console-filter')?.value || 'all';
+
+    const filtered = filter === 'all'
+        ? studioConsoleLogs
+        : studioConsoleLogs.filter(item => item.level === filter);
+
+    if (count) count.textContent = `${filtered.length} logs`;
+    if (!out) return;
+    out.innerHTML = filtered.map(item => `
+        <div class="console-line-${item.level}">[${item.time}] [${item.level.toUpperCase()}] ${escapeHtml(item.msg)}</div>
+    `).join('');
+    out.scrollTop = out.scrollHeight;
+}
+
+function loadStudioTemplate(tpl) {
+    const templates = {
+        blank: {
+            title: 'HTML5 Base',
+            html: '<main class="container">\n  <h1>Nuevo Proyecto HTML5</h1>\n  <p>Empieza a construir aquí.</p>\n</main>',
+            css: 'body { font-family: system-ui, sans-serif; padding: 2rem; background: #0f172a; color: #f8fafc; }',
+            js: 'console.log("Plantilla cargada");'
+        },
+        cybercard: {
+            title: 'Tarjeta Cyberpunk Neon',
+            html: '<div class="cyber-card">\n  <h2>SYSTEM ONLINE</h2>\n  <p>Interfaz HUD lista para producción.</p>\n</div>',
+            css: 'body { background:#05070e; color:#e2e8f0; display:grid; place-items:center; min-height:100vh; font-family:monospace; }\n.cyber-card { border:1px solid #38bdf8; padding:24px; border-radius:10px; box-shadow:0 0 24px rgba(56,189,248,.3); }',
+            js: ''
+        },
+        flexgrid: {
+            title: 'Flexbox & Grid Demo',
+            html: '<section class="grid">\n  <div class="box">01</div>\n  <div class="box">02</div>\n  <div class="box">03</div>\n</section>',
+            css: 'body { background:#0b1120; color:#fff; font-family:sans-serif; padding:20px; }\n.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px,1fr)); gap:12px; }\n.box { background:#1e293b; border:1px solid #38bdf8; padding:30px; text-align:center; border-radius:8px; font-weight:bold; }',
+            js: ''
+        },
+        domlab: {
+            title: 'Laboratorio DOM JS',
+            html: '<input id="item-in" placeholder="Escribe algo...">\n<button id="add-btn">Añadir</button>\n<ul id="list"></ul>',
+            css: 'body { font-family:sans-serif; background:#090d16; color:#f1f5f9; padding:20px; }\ninput, button { padding:8px; margin-right:6px; }',
+            js: 'document.getElementById("add-btn").onclick = () => {\n  const val = document.getElementById("item-in").value;\n  if(!val) return;\n  const li = document.createElement("li");\n  li.textContent = val;\n  document.getElementById("list").appendChild(li);\n  console.log("Añadido:", val);\n};'
+        }
+    };
+    const chosen = templates[tpl];
+    if (!chosen) return;
+    document.getElementById('studio-project-title').value = chosen.title;
+    document.getElementById('code-html').value = chosen.html;
+    document.getElementById('code-css').value = chosen.css;
+    document.getElementById('code-js').value = chosen.js;
+    syncStudioStateFromInputs();
+    saveState();
+    runStudioPreview();
+    updateStudioEditorMetrics();
+}
+
+function injectStudioCdn(cdn) {
+    const snippets = {
+        tailwind: '<script src="https://cdn.tailwindcss.com"><\/script>\n',
+        bootstrap: '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">\n',
+        alpine: '<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"><\/script>\n',
+        chartjs: '<script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>\n'
+    };
+    if (!snippets[cdn]) return;
+    const htmlArea = document.getElementById('code-html');
+    htmlArea.value = snippets[cdn] + htmlArea.value;
+    syncStudioStateFromInputs();
+    saveState();
+    runStudioPreview();
+    showToast(`CDN ${cdn} inyectado en HTML`, 'success');
+}
+
+function inspectStudioDomStructure() {
+    const html = document.getElementById('code-html')?.value || '';
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const ids = [...doc.querySelectorAll('[id]')].map(el => `#${el.id}`);
+    const classes = [...new Set([...doc.querySelectorAll('[class]')].flatMap(el => [...el.classList]).map(c => `.${c}`))];
+    showToast(`IDs: ${ids.join(', ') || 'ninguno'} | Clases: ${classes.slice(0, 8).join(', ') || 'ninguna'}`, 'info');
 }
 
 function saveStudioProject() {
-    const titleInput = document.getElementById('studio-project-title');
-    const title = (titleInput?.value || '').trim() || `Proyecto ${(state.studio.savedProjects?.length || 0) + 1}`;
-    if (!Array.isArray(state.studio.savedProjects)) state.studio.savedProjects = [];
-
-    const existing = state.studio.savedProjects.find(p => p.title.toLowerCase() === title.toLowerCase());
-    if (existing) {
-        existing.html = state.studio.html;
-        existing.css = state.studio.css;
-        existing.js = state.studio.js;
-        existing.updatedAt = new Date().toLocaleDateString('es-ES');
-    } else {
-        state.studio.savedProjects.unshift({
-            id: 'sp-' + Date.now(),
-            title,
-            html: state.studio.html,
-            css: state.studio.css,
-            js: state.studio.js,
-            updatedAt: new Date().toLocaleDateString('es-ES')
-        });
-    }
+    syncStudioStateFromInputs();
+    const proj = {
+        id: generateId('stp'),
+        title: appState.studioCurrent.title,
+        html: appState.studioCurrent.html,
+        css: appState.studioCurrent.css,
+        js: appState.studioCurrent.js,
+        updatedAt: new Date().toLocaleString('es-ES')
+    };
+    appState.studioProjects.unshift(proj);
     saveState();
     renderStudioSavedProjects();
-    showToast(`Proyecto "${title}" guardado`, 'success');
+    showToast(`Proyecto "${proj.title}" guardado`, 'success');
 }
 
-function toggleStudioSavedProjects() {
-    document.getElementById('studio-saved-panel')?.classList.toggle('is-hidden');
-}
-
-function loadStudioSavedProject(id) {
-    const p = (state.studio.savedProjects || []).find(item => item.id === id);
-    if (!p) return;
-    state.studio.html = p.html;
-    state.studio.css = p.css;
-    state.studio.js = p.js;
-    const titleInput = document.getElementById('studio-project-title');
-    if (titleInput) titleInput.value = p.title;
-    syncStudioEditorsFromState();
+function loadSavedStudioProject(id) {
+    const proj = appState.studioProjects.find(p => p.id === id);
+    if (!proj) return;
+    document.getElementById('studio-project-title').value = proj.title;
+    document.getElementById('code-html').value = proj.html;
+    document.getElementById('code-css').value = proj.css;
+    document.getElementById('code-js').value = proj.js;
+    syncStudioStateFromInputs();
+    saveState();
+    switchStudioEditorTab('html');
     runStudioPreview();
-    saveState();
-    showToast(`Cargado: ${p.title}`, 'info');
+    showToast(`Proyecto "${proj.title}" cargado`, 'success');
 }
 
-function deleteStudioSavedProject(id) {
-    state.studio.savedProjects = (state.studio.savedProjects || []).filter(item => item.id !== id);
+function deleteSavedStudioProject(id) {
+    const index = appState.studioProjects.findIndex(p => p.id === id);
+    if (index === -1) return;
+    const [removed] = appState.studioProjects.splice(index, 1);
     saveState();
     renderStudioSavedProjects();
+    registerUndo(`Proyecto "${removed.title}" eliminado`, () => {
+        appState.studioProjects.splice(index, 0, removed);
+    });
 }
 
 function renderStudioSavedProjects() {
-    const countEl = document.getElementById('studio-saved-count');
-    const listEl = document.getElementById('studio-saved-list');
-    const list = state.studio.savedProjects || [];
-    if (countEl) countEl.textContent = String(list.length);
-    if (!listEl) return;
-    if (!list.length) {
-        listEl.innerHTML = '<div class="mono-muted">Aún no has guardado proyectos.</div>';
+    const container = document.getElementById('studio-saved-projects-list');
+    if (!container) return;
+    if (!appState.studioProjects.length) {
+        container.innerHTML = `<div class="mono-muted">No tienes proyectos guardados todavía. Pulsa "Guardar" en la barra superior.</div>`;
         return;
     }
-    listEl.innerHTML = list.map(p => `
-        <div class="grade-item-row">
-            <span><strong>${escapeHtml(p.title)}</strong> <span class="mono-muted">(${escapeHtml(p.updatedAt || '')})</span></span>
-            <div class="form-inline-row">
-                <button type="button" class="btn-sm btn-cyan" onclick="loadStudioSavedProject('${escapeHtml(p.id)}')">Cargar</button>
-                <button type="button" class="btn-sm btn-danger" onclick="deleteStudioSavedProject('${escapeHtml(p.id)}')">✕</button>
+    container.innerHTML = appState.studioProjects.map(p => `
+        <div class="deadline-card-item">
+            <div class="deadline-card-top">
+                <div>
+                    <strong>${escapeHtml(p.title)}</strong>
+                    <div class="mono-muted">Guardado: ${escapeHtml(p.updatedAt)}</div>
+                </div>
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-cyan btn-sm" onclick="loadSavedStudioProject('${p.id}')">Abrir</button>
+                    <button type="button" class="btn-icon" onclick="deleteSavedStudioProject('${p.id}')">🗑️</button>
+                </div>
             </div>
         </div>
     `).join('');
 }
 
-function exportStudioHtmlFile() {
-    const doc = `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="UTF-8">\n<title>Export DevWorkspace</title>\n<style>\n${state.studio.css || ''}\n</style>\n</head>\n<body>\n${state.studio.html || ''}\n<script>\n${state.studio.js || ''}\n<\/script>\n</body>\n</html>`;
-    const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+function exportStudioSingleHtml() {
+    syncStudioStateFromInputs();
+    const fullHtml = buildStudioSrcdoc(true);
+    const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'studio-export.html';
+    const slug = (appState.studioCurrent.title || 'proyecto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    a.download = `${slug}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Archivo .html autocontenido descargado', 'success');
 }
 
 function importStudioHtmlFile(event) {
@@ -2784,122 +2214,132 @@ function importStudioHtmlFile(event) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = e => {
-        const raw = String(e.target.result || '');
-        const styleMatch = raw.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
-        const scriptMatch = raw.match(/<script[^>]*>([\s\S]*?)<\/script>/i);
-        const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        const content = String(e.target?.result || '');
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(content, 'text/html');
+        const styles = [...doc.querySelectorAll('style')].map(s => s.textContent).join('\n');
+        const scripts = [...doc.querySelectorAll('script:not([src])')].map(s => s.textContent).join('\n');
+        doc.querySelectorAll('style, script:not([src])').forEach(el => el.remove());
 
-        state.studio.css = styleMatch ? styleMatch[1].trim() : '';
-        state.studio.js = scriptMatch ? scriptMatch[1].trim() : '';
-        state.studio.html = (bodyMatch ? bodyMatch[1] : raw)
-            .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-            .trim();
-
-        syncStudioEditorsFromState();
-        runStudioPreview();
+        document.getElementById('studio-project-title').value = file.name.replace(/\.html?$/i, '');
+        document.getElementById('code-html').value = doc.body.innerHTML.trim();
+        document.getElementById('code-css').value = styles.trim();
+        document.getElementById('code-js').value = scripts.trim();
+        syncStudioStateFromInputs();
         saveState();
-        showToast('Archivo HTML importado al Studio', 'success');
+        runStudioPreview();
+        updateStudioEditorMetrics();
+        showToast(`Archivo "${file.name}" importado`, 'success');
+        event.target.value = '';
     };
     reader.readAsText(file);
-    event.target.value = '';
 }
 
-/* ============================================================================
-   WORKSPACE 3: ACADEMIA (KANBAN, NOTAS PONDERADAS, STUDY HUB & PLANIFICADOR)
-   ============================================================================ */
-let draggedKanbanId = null;
-
-function toggleExamReviewMode() {
-    state.examReviewMode = !state.examReviewMode;
-    document.getElementById('btn-exam-review-mode')?.classList.toggle('active', state.examReviewMode);
+/* --------------------------------------------------------------------------
+   ACADEMIA: KANBAN (CON DRAG & DROP), NOTAS PONDERADAS Y STUDY HUB
+   -------------------------------------------------------------------------- */
+function toggleExamCramFilter() {
+    examCramOnly = !examCramOnly;
+    document.getElementById('btn-exam-cram-mode')?.classList.toggle('active', examCramOnly);
     renderKanban();
-    saveState(true);
 }
 
-function addKanbanItem() {
-    const title = document.getElementById('kb-title').value.trim();
-    const subject = document.getElementById('kb-subject').value.trim() || 'General';
-    const priority = document.getElementById('kb-priority').value;
-    if (!title) return;
+function addKanbanTask() {
+    const title = document.getElementById('kanban-new-title')?.value.trim();
+    const subject = document.getElementById('kanban-new-subject')?.value.trim() || 'DAM';
+    const pomos = Number(document.getElementById('kanban-new-pomos')?.value || 2);
+    const priority = document.getElementById('kanban-new-prio')?.value || 'medium';
 
-    state.kanban.push({
-        id: 'kb-' + Date.now(),
-        title,
-        subject,
-        priority,
-        status: 'todo'
+    if (!title) return showToast('Escribe el nombre del tema', 'error');
+
+    appState.kanban.push({ id: generateId('kb'), title, subject, status: 'todo', priority, pomos });
+    document.getElementById('kanban-new-title').value = '';
+    saveState();
+    renderKanban();
+}
+
+function moveKanbanTask(id, nextStatus) {
+    const item = appState.kanban.find(k => k.id === id);
+    if (!item || item.status === nextStatus) return;
+    item.status = nextStatus;
+    saveState();
+    renderKanban();
+}
+
+function deleteKanbanTask(id) {
+    const index = appState.kanban.findIndex(k => k.id === id);
+    if (index === -1) return;
+    const [removed] = appState.kanban.splice(index, 1);
+    saveState();
+    renderKanban();
+    registerUndo(`Tema "${removed.title}" eliminado`, () => {
+        appState.kanban.splice(index, 0, removed);
     });
-    document.getElementById('kb-title').value = '';
-    toggleForm('form-kanban', false);
-    saveState();
-    renderKanban();
 }
 
-function moveKanbanItem(id, newStatus) {
-    const item = (state.kanban || []).find(k => k.id === id);
-    if (!item) return;
-    item.status = newStatus;
-    saveState();
-    renderKanban();
-}
-
-function deleteKanbanItem(id) {
-    state.kanban = (state.kanban || []).filter(k => k.id !== id);
-    saveState();
-    renderKanban();
+function initKanbanDragAndDrop() {
+    document.querySelectorAll('.kanban-col[data-kanban-col]').forEach(col => {
+        col.addEventListener('dragover', e => {
+            e.preventDefault();
+            col.classList.add('kanban-drop-hover');
+        });
+        col.addEventListener('dragleave', () => {
+            col.classList.remove('kanban-drop-hover');
+        });
+        col.addEventListener('drop', e => {
+            e.preventDefault();
+            col.classList.remove('kanban-drop-hover');
+            const targetStatus = col.dataset.kanbanCol;
+            const id = e.dataTransfer?.getData('text/plain') || draggedKanbanId;
+            if (id && targetStatus) {
+                moveKanbanTask(id, targetStatus);
+            }
+            draggedKanbanId = null;
+        });
+    });
 }
 
 function handleKanbanDragStart(event, id) {
     draggedKanbanId = id;
-    event.currentTarget.classList.add('dragging');
-}
-
-function handleKanbanDragEnd(event) {
-    event.currentTarget.classList.remove('dragging');
-    draggedKanbanId = null;
-}
-
-function handleKanbanDragOver(event) {
-    event.preventDefault();
-    event.currentTarget.classList.add('kanban-drop-hover');
-}
-
-function handleKanbanDragLeave(event) {
-    event.currentTarget.classList.remove('kanban-drop-hover');
-}
-
-function handleKanbanDrop(event, status) {
-    event.preventDefault();
-    event.currentTarget.classList.remove('kanban-drop-hover');
-    if (draggedKanbanId) {
-        moveKanbanItem(draggedKanbanId, status);
-        draggedKanbanId = null;
+    event.currentTarget?.classList.add('dragging');
+    if (event.dataTransfer) {
+        event.dataTransfer.setData('text/plain', id);
+        event.dataTransfer.effectAllowed = 'move';
     }
 }
 
+function handleKanbanDragEnd(event) {
+    event.currentTarget?.classList.remove('dragging');
+    document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('kanban-drop-hover'));
+}
+
 function renderKanban() {
-    const statuses = ['todo', 'doing', 'done'];
-    const items = (state.kanban || []).filter(k => !state.examReviewMode || k.priority === 'high');
+    const cols = { todo: [], doing: [], done: [] };
+    appState.kanban.forEach(item => {
+        if (examCramOnly && item.priority !== 'high') return;
+        if (cols[item.status]) cols[item.status].push(item);
+    });
 
-    statuses.forEach(st => {
-        const col = document.getElementById(`kb-col-${st}`);
-        const count = document.getElementById(`kb-count-${st}`);
-        const list = items.filter(k => k.status === st);
-        if (count) count.textContent = String(list.length);
-        if (!col) return;
+    ['todo', 'doing', 'done'].forEach(status => {
+        const listEl = document.getElementById(`kanban-list-${status}`);
+        const countEl = document.getElementById(`kanban-count-${status}`);
+        if (countEl) countEl.textContent = cols[status].length;
+        if (!listEl) return;
 
-        col.innerHTML = list.map(k => `
-            <div class="kanban-card" draggable="true" ondragstart="handleKanbanDragStart(event, '${escapeHtml(k.id)}')" ondragend="handleKanbanDragEnd(event)">
+        listEl.innerHTML = cols[status].map(k => `
+            <div class="kanban-card" draggable="true" ondragstart="handleKanbanDragStart(event, '${k.id}')" ondragend="handleKanbanDragEnd(event)">
                 <div class="kanban-card-header">
                     <span class="kanban-subject-tag">${escapeHtml(k.subject)}</span>
-                    <button type="button" class="btn-icon" onclick="deleteKanbanItem('${escapeHtml(k.id)}')">✕</button>
+                    <span>${k.priority === 'high' ? '🔴' : k.priority === 'medium' ? '🟠' : '🔵'}</span>
                 </div>
                 <div>${escapeHtml(k.title)}</div>
                 <div class="kanban-card-footer">
-                    <span>${k.priority === 'high' ? '🔥 Examen' : k.priority === 'low' ? 'Baja' : 'Normal'}</span>
-                    <div class="form-inline-row">
-                        ${st !== 'todo' ? `<button type="button" class="btn-sm btn-ghost" onclick="moveKanbanItem('${escapeHtml(k.id)}', '${st === 'done' ? 'doing' : 'todo'}')">◀</button>` : ''}
-                        ${st !== 'done' ? `<button type="button" class="btn-sm btn-ghost" onclick="moveKanbanItem('${escapeHtml(k.id)}', '${st === 'todo' ? 'doing' : 'done'}')">▶</button>` : ''}
+                    <span>🍅 ${k.pomos}</span>
+                    <div>
+                        ${status !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','todo')" title="Por estudiar">⬅️</button>` : ''}
+                        ${status !== 'doing' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','doing')" title="En curso">▶️</button>` : ''}
+                        ${status !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','done')" title="Dominado">✅</button>` : ''}
+                        <button type="button" class="btn-icon" onclick="deleteKanbanTask('${k.id}')" title="Eliminar">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -2907,923 +2347,769 @@ function renderKanban() {
     });
 }
 
-/* Notas ponderadas */
+/* Calculadora de Calificaciones */
 function addGradeSubject() {
-    const name = document.getElementById('grade-subj-name').value.trim();
-    const target = Math.min(10, Math.max(0, parseFloat(document.getElementById('grade-subj-target').value) || 5));
-    if (!name) return;
+    const name = document.getElementById('new-grade-subj-name')?.value.trim();
+    const target = Number(document.getElementById('new-grade-subj-target')?.value || 5);
+    const credits = Number(document.getElementById('new-grade-subj-credits')?.value || 6);
+    if (!name) return showToast('Escribe el nombre de la asignatura', 'error');
 
-    state.gradesSubjects.push({
-        id: 'subj-' + Date.now(),
-        name,
-        target,
-        items: []
-    });
-    document.getElementById('grade-subj-name').value = '';
-    toggleForm('form-grade-subject', false);
+    appState.grades.push({ id: generateId('gr'), name, target, credits, items: [] });
+    document.getElementById('new-grade-subj-name').value = '';
     saveState();
-    renderGradesSubjects();
+    renderGrades();
 }
 
 function addGradeItem(subjId) {
-    const nameEl = document.getElementById(`g-item-name-${subjId}`);
-    const gradeEl = document.getElementById(`g-item-grade-${subjId}`);
-    const weightEl = document.getElementById(`g-item-weight-${subjId}`);
-    const name = (nameEl?.value || '').trim();
-    const grade = parseFloat(gradeEl?.value);
-    const weight = parseFloat(weightEl?.value);
-
-    if (!name || !Number.isFinite(grade) || grade < 0 || grade > 10 || !Number.isFinite(weight) || weight <= 0 || weight > 100) {
-        showToast('Introduce nombre, nota (0-10) y peso (1-100%) válidos', 'error');
-        return;
-    }
-
-    const subj = state.gradesSubjects.find(s => s.id === subjId);
+    const subj = appState.grades.find(g => g.id === subjId);
     if (!subj) return;
-    subj.items.push({ id: 'gi-' + Date.now(), name, grade, weight });
+    const title = document.getElementById(`gi-title-${subjId}`)?.value.trim() || 'Prueba';
+    const score = Number(document.getElementById(`gi-score-${subjId}`)?.value);
+    const weight = Number(document.getElementById(`gi-weight-${subjId}`)?.value);
+
+    if (isNaN(score) || score < 0 || score > 10 || isNaN(weight) || weight <= 0) {
+        return showToast('Nota (0-10) y peso (%) válidos requeridos', 'error');
+    }
+    subj.items.push({ id: generateId('gi'), title, score, weight });
     saveState();
-    renderGradesSubjects();
+    renderGrades();
 }
 
 function deleteGradeItem(subjId, itemId) {
-    const subj = state.gradesSubjects.find(s => s.id === subjId);
+    const subj = appState.grades.find(g => g.id === subjId);
     if (!subj) return;
-    subj.items = subj.items.filter(i => i.id !== itemId);
+    subj.items = subj.items.filter(it => it.id !== itemId);
     saveState();
-    renderGradesSubjects();
+    renderGrades();
 }
 
 function deleteGradeSubject(subjId) {
-    state.gradesSubjects = state.gradesSubjects.filter(s => s.id !== subjId);
+    const index = appState.grades.findIndex(g => g.id === subjId);
+    if (index === -1) return;
+    const [removed] = appState.grades.splice(index, 1);
     saveState();
-    renderGradesSubjects();
+    renderGrades();
+    registerUndo(`Asignatura "${removed.name}" eliminada`, () => {
+        appState.grades.splice(index, 0, removed);
+    });
 }
 
-function renderGradesSubjects() {
-    const listEl = document.getElementById('grades-subjects-list');
-    const globalEl = document.getElementById('grades-global-avg');
-    if (!listEl) return;
+function renderGrades() {
+    const container = document.getElementById('grades-subjects-container');
+    if (!container) return;
 
-    const subjects = state.gradesSubjects || [];
-    if (!subjects.length) {
-        listEl.innerHTML = '<div class="mono-muted">Añade una asignatura para calcular notas ponderadas.</div>';
-        if (globalEl) globalEl.textContent = 'Media: --';
-        return;
-    }
+    let weightedCourseSum = 0;
+    let totalCredits = 0;
 
-    let sumWeightedAll = 0;
-    let countValid = 0;
-
-    listEl.innerHTML = subjects.map(s => {
-        const items = s.items || [];
-        const totalWeight = items.reduce((acc, it) => acc + (Number(it.weight) || 0), 0);
-        const earnedPoints = items.reduce((acc, it) => acc + ((Number(it.grade) || 0) * (Number(it.weight) || 0) / 100), 0);
+    container.innerHTML = appState.grades.map(subj => {
+        const totalWeight = subj.items.reduce((acc, it) => acc + it.weight, 0);
+        const earnedPoints = subj.items.reduce((acc, it) => acc + (it.score * (it.weight / 100)), 0);
         const currentAvg = totalWeight > 0 ? (earnedPoints / (totalWeight / 100)) : 0;
 
         if (totalWeight > 0) {
-            sumWeightedAll += currentAvg;
-            countValid += 1;
+            weightedCourseSum += currentAvg * subj.credits;
+            totalCredits += subj.credits;
         }
 
         const remainingWeight = Math.max(0, 100 - totalWeight);
-        let neededBanner = '';
-        if (totalWeight > 100) {
-            neededBanner = `Aviso: la suma de pesos es ${totalWeight}% (supera el 100%).`;
-        } else if (remainingWeight > 0) {
-            const needed = ((s.target - earnedPoints) / (remainingWeight / 100));
-            neededBanner = needed <= 0
-                ? `Objetivo (${s.target}) ya asegurado con los puntos actuales.`
-                : `Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${s.target}.`;
-        } else {
-            neededBanner = `Evaluación completa (100%). Nota final: ${earnedPoints.toFixed(2)}.`;
+        let simulatorText = `100% evaluado · Nota final: ${earnedPoints.toFixed(2)}`;
+        if (remainingWeight > 0) {
+            const needed = ((subj.target - earnedPoints) / (remainingWeight / 100));
+            simulatorText = needed <= 0
+                ? `🎉 Objetivo (${subj.target}) ya asegurado con el ${totalWeight}% evaluado`
+                : `🎯 Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${subj.target}`;
         }
 
         return `
             <div class="grade-subject-card">
                 <div class="grade-subj-header">
-                    <strong>${escapeHtml(s.name)} <span class="mono-muted">(Obj: ${s.target})</span></strong>
-                    <div class="form-inline-row">
-                        <span class="grade-subj-score ${currentAvg >= 5 ? 'score-pass' : 'score-fail'}">${currentAvg.toFixed(2)}</span>
-                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${escapeHtml(s.id)}')">✕</button>
+                    <span><strong>${escapeHtml(subj.name)}</strong> (${subj.credits}h · Obj: ${subj.target})</span>
+                    <div class="filter-pills-row">
+                        <span class="grade-subj-score ${currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${currentAvg.toFixed(2)}</span>
+                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${subj.id}')">🗑️</button>
                     </div>
                 </div>
-                <div class="grade-progress-bar-bg">
-                    <div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div>
-                </div>
-                <div class="grade-needed-banner">${escapeHtml(neededBanner)}</div>
+                <div class="grade-progress-bar-bg"><div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div></div>
+                <div class="grade-needed-banner">${simulatorText}</div>
                 <div class="grade-items-list">
-                    ${items.map(it => `
+                    ${subj.items.map(it => `
                         <div class="grade-item-row">
-                            <span>${escapeHtml(it.name)} (${it.weight}%)</span>
-                            <div class="form-inline-row">
-                                <strong>${Number(it.grade).toFixed(2)}</strong>
-                                <button type="button" class="btn-icon" onclick="deleteGradeItem('${escapeHtml(s.id)}', '${escapeHtml(it.id)}')">✕</button>
-                            </div>
+                            <span>${escapeHtml(it.title)}: <strong>${it.score}</strong> (${it.weight}%)</span>
+                            <button type="button" class="btn-icon" onclick="deleteGradeItem('${subj.id}', '${it.id}')" title="Eliminar prueba">✕</button>
                         </div>
                     `).join('')}
                 </div>
                 <div class="form-inline-row">
-                    <input type="text" id="g-item-name-${escapeHtml(s.id)}" placeholder="Prueba">
-                    <input type="number" id="g-item-grade-${escapeHtml(s.id)}" placeholder="Nota" step="0.1" min="0" max="10" class="w-65">
-                    <input type="number" id="g-item-weight-${escapeHtml(s.id)}" placeholder="%" min="1" max="100" class="w-65">
-                    <button type="button" class="btn-sm btn-green" onclick="addGradeItem('${escapeHtml(s.id)}')">+</button>
+                    <input type="text" id="gi-title-${subj.id}" placeholder="Examen / Práctica">
+                    <input type="number" id="gi-score-${subj.id}" placeholder="Nota" step="0.1" min="0" max="10" class="w-75">
+                    <input type="number" id="gi-weight-${subj.id}" placeholder="%" min="1" max="100" class="w-65">
+                    <button type="button" class="btn-green btn-sm" onclick="addGradeItem('${subj.id}')">+</button>
                 </div>
             </div>
         `;
     }).join('');
 
-    if (globalEl) {
-        globalEl.textContent = countValid ? `Media: ${(sumWeightedAll / countValid).toFixed(2)}` : 'Media: --';
+    const badge = document.getElementById('global-course-avg-badge');
+    if (badge) {
+        badge.textContent = totalCredits > 0 ? `Media: ${(weightedCourseSum / totalCredits).toFixed(2)}` : 'Media: --';
     }
 }
 
 /* Study Hub: Flashcards, Bug Log y Dudas */
-let flashcardFlipped = false;
-
-function switchStudyHubTab(tab) {
-    state.studyHub.activeTab = tab;
-    document.querySelectorAll('[data-htab]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.htab === tab);
+function setStudyHubTab(tab) {
+    ['flashcards', 'bugs', 'doubts'].forEach(t => {
+        document.getElementById(`hub-tab-${t}`)?.classList.toggle('active', t === tab);
+        document.getElementById(`hub-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
     });
-    ['flashcards', 'bugs', 'doubts'].forEach(k => {
-        document.getElementById(`hub-pane-${k}`)?.classList.toggle('is-hidden', k !== tab);
-    });
-    saveState(true);
-}
-
-function getFilteredFlashcards() {
-    const filter = document.getElementById('fc-filter-subject')?.value || 'all';
-    const all = state.studyHub.flashcards || [];
-    return filter === 'all' ? all : all.filter(c => c.subject === filter);
 }
 
 function addFlashcard() {
-    const subject = document.getElementById('fc-subject').value.trim() || 'General';
-    const question = document.getElementById('fc-question').value.trim();
-    const answer = document.getElementById('fc-answer').value.trim();
-    if (!question || !answer) return;
+    const subject = document.getElementById('fc-new-subj')?.value.trim() || 'General';
+    const question = document.getElementById('fc-new-q')?.value.trim();
+    const answer = document.getElementById('fc-new-a')?.value.trim();
+    if (!question || !answer) return showToast('Completa pregunta y respuesta', 'error');
 
-    state.studyHub.flashcards.push({
-        id: 'fc-' + Date.now(),
-        subject,
-        question,
-        answer,
-        status: 'review'
-    });
-    document.getElementById('fc-question').value = '';
-    document.getElementById('fc-answer').value = '';
-    toggleForm('form-flashcard', false);
-    flashcardFlipped = false;
+    appState.flashcards.push({ id: generateId('fc'), subject, question, answer, mastered: false });
+    document.getElementById('fc-new-q').value = '';
+    document.getElementById('fc-new-a').value = '';
     saveState();
     renderFlashcards();
 }
 
-function flipFlashcard() {
-    flashcardFlipped = !flashcardFlipped;
-    const ansEl = document.getElementById('fc-answer-display');
-    if (ansEl) ansEl.classList.toggle('is-hidden', !flashcardFlipped);
+function getFilteredFlashcards() {
+    const subjFilter = document.getElementById('fc-filter-subject')?.value || 'all';
+    const unmasteredOnly = Boolean(document.getElementById('fc-unmastered-only')?.checked);
+    return appState.flashcards.filter(c => {
+        if (subjFilter !== 'all' && c.subject !== subjFilter) return false;
+        if (unmasteredOnly && c.mastered) return false;
+        return true;
+    });
+}
+
+function renderFlashcards() {
+    const select = document.getElementById('fc-filter-subject');
+    if (select) {
+        const current = select.value;
+        const subjects = [...new Set(appState.flashcards.map(f => f.subject))];
+        select.innerHTML = `<option value="all">Todas las asignaturas</option>` +
+            subjects.map(s => `<option value="${escapeHtml(s)}" ${s === current ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('');
+    }
+
+    const deck = getFilteredFlashcards();
+    const statsEl = document.getElementById('fc-deck-stats');
+    const stage = document.getElementById('flashcard-stage');
+    if (!stage) return;
+
+    if (!deck.length) {
+        if (statsEl) statsEl.textContent = '0/0';
+        stage.innerHTML = `<div class="mono-muted">No hay tarjetas en este filtro.</div>`;
+        return;
+    }
+
+    currentFlashcardIndex = currentFlashcardIndex % deck.length;
+    const card = deck[currentFlashcardIndex];
+    const masteredCount = deck.filter(c => c.mastered).length;
+    if (statsEl) statsEl.textContent = `${currentFlashcardIndex + 1}/${deck.length} (✅ ${masteredCount})`;
+
+    stage.innerHTML = currentFlashcardFlipped
+        ? `<div class="fc-hint">[${escapeHtml(card.subject)}] Respuesta:</div><div class="fc-answer-text">${escapeHtml(card.answer)}</div>`
+        : `<div class="fc-hint">[${escapeHtml(card.subject)}] ${card.mastered ? '✅ Dominada' : '🔄 Pendiente'} · Clic para voltear</div><div class="fc-question-text">${escapeHtml(card.question)}</div>`;
+}
+
+function flipCurrentFlashcard() {
+    currentFlashcardFlipped = !currentFlashcardFlipped;
+    renderFlashcards();
 }
 
 function nextFlashcard() {
-    const deck = getFilteredFlashcards();
-    if (!deck.length) return;
-    state.studyHub.currentCardIndex = ((state.studyHub.currentCardIndex || 0) + 1) % deck.length;
-    flashcardFlipped = false;
+    currentFlashcardIndex++;
+    currentFlashcardFlipped = false;
     renderFlashcards();
 }
 
-function prevFlashcard() {
+function markFlashcardStatus(mastered) {
     const deck = getFilteredFlashcards();
     if (!deck.length) return;
-    state.studyHub.currentCardIndex = ((state.studyHub.currentCardIndex || 0) - 1 + deck.length) % deck.length;
-    flashcardFlipped = false;
-    renderFlashcards();
-}
-
-function markFlashcardStatus(status) {
-    const deck = getFilteredFlashcards();
-    if (!deck.length) return;
-    const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
-    deck[idx].status = status;
-    state.studyHub.currentCardIndex = (idx + 1) % deck.length;
-    flashcardFlipped = false;
+    const card = deck[currentFlashcardIndex % deck.length];
+    card.mastered = mastered;
     saveState();
-    renderFlashcards();
+    nextFlashcard();
 }
 
 function deleteCurrentFlashcard() {
     const deck = getFilteredFlashcards();
     if (!deck.length) return;
-    const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
-    const targetId = deck[idx].id;
-    state.studyHub.flashcards = state.studyHub.flashcards.filter(c => c.id !== targetId);
-    const nextDeckLen = Math.max(0, deck.length - 1);
-    state.studyHub.currentCardIndex = nextDeckLen > 0 ? Math.min(idx, nextDeckLen - 1) : 0;
-    flashcardFlipped = false;
+    const card = deck[currentFlashcardIndex % deck.length];
+    const index = appState.flashcards.findIndex(f => f.id === card.id);
+    if (index === -1) return;
+    const [removed] = appState.flashcards.splice(index, 1);
+    currentFlashcardFlipped = false;
     saveState();
     renderFlashcards();
-}
-
-function renderFlashcards() {
-    const sel = document.getElementById('fc-filter-subject');
-    const prevSelected = sel?.value || 'all';
-    const subjects = [...new Set((state.studyHub.flashcards || []).map(c => c.subject).filter(Boolean))];
-    if (sel) {
-        sel.innerHTML = `<option value="all">Todas las asignaturas</option>` +
-            subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-        sel.value = subjects.includes(prevSelected) ? prevSelected : 'all';
-    }
-
-    const deck = getFilteredFlashcards();
-    const counter = document.getElementById('fc-counter');
-    const qEl = document.getElementById('fc-question-display');
-    const aEl = document.getElementById('fc-answer-display');
-
-    if (!deck.length) {
-        if (counter) counter.textContent = '0 / 0';
-        if (qEl) qEl.textContent = 'Sin tarjetas en este filtro';
-        if (aEl) { aEl.textContent = ''; aEl.classList.add('is-hidden'); }
-        return;
-    }
-
-    const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
-    state.studyHub.currentCardIndex = idx;
-    const card = deck[idx];
-    if (counter) counter.textContent = `${idx + 1} / ${deck.length} · [${card.subject}] · ${card.status === 'mastered' ? 'Dominada' : 'Repasar'}`;
-    if (qEl) qEl.textContent = card.question;
-    if (aEl) {
-        aEl.textContent = card.answer;
-        aEl.classList.toggle('is-hidden', !flashcardFlipped);
-    }
-}
-/* Bug Log & Dudas */
-function addBugLog() {
-    const title = document.getElementById('bug-title').value.trim();
-    const tech = document.getElementById('bug-tech').value.trim() || 'General';
-    const solution = document.getElementById('bug-solution').value.trim();
-    if (!title) return;
-
-    state.studyHub.bugs.unshift({
-        id: 'bug-' + Date.now(),
-        title,
-        tech,
-        solution
+    registerUndo('Flashcard eliminada', () => {
+        appState.flashcards.splice(index, 0, removed);
     });
-    document.getElementById('bug-title').value = '';
-    document.getElementById('bug-solution').value = '';
-    toggleForm('form-buglog', false);
+}
+
+function addBugLog() {
+    const subject = document.getElementById('bug-new-subj')?.value.trim() || 'Dev';
+    const error = document.getElementById('bug-new-error')?.value.trim();
+    const cause = document.getElementById('bug-new-cause')?.value.trim() || '-';
+    const fix = document.getElementById('bug-new-fix')?.value.trim() || '-';
+    if (!error) return showToast('Describe el error encontrado', 'error');
+
+    appState.bugLogs.unshift({ id: generateId('bug'), subject, error, cause, fix, date: getMadridDateKey() });
+    document.getElementById('bug-new-error').value = '';
+    document.getElementById('bug-new-cause').value = '';
+    document.getElementById('bug-new-fix').value = '';
     saveState();
     renderBugLogs();
 }
 
 function deleteBugLog(id) {
-    state.studyHub.bugs = state.studyHub.bugs.filter(b => b.id !== id);
+    appState.bugLogs = appState.bugLogs.filter(b => b.id !== id);
     saveState();
     renderBugLogs();
 }
 
 function renderBugLogs() {
-    const list = document.getElementById('buglog-list');
-    if (!list) return;
-    const bugs = state.studyHub.bugs || [];
-    if (!bugs.length) {
-        list.innerHTML = '<div class="mono-muted">Sin errores registrados.</div>';
+    const container = document.getElementById('bug-log-list');
+    if (!container) return;
+    const query = (document.getElementById('bug-search-input')?.value || '').toLowerCase();
+    const filtered = appState.bugLogs.filter(b =>
+        b.error.toLowerCase().includes(query) || b.fix.toLowerCase().includes(query) || b.subject.toLowerCase().includes(query)
+    );
+    if (!filtered.length) {
+        container.innerHTML = `<div class="mono-muted">Sin registros de errores.</div>`;
         return;
     }
-    list.innerHTML = bugs.map(b => `
+    container.innerHTML = filtered.map(b => `
         <div class="hub-item-card">
-            <div class="form-inline-between">
-                <strong>${escapeHtml(b.title)} <span class="kanban-subject-tag">${escapeHtml(b.tech)}</span></strong>
-                <button type="button" class="btn-icon" onclick="deleteBugLog('${escapeHtml(b.id)}')">✕</button>
+            <div class="deadline-card-top">
+                <span><strong>[${escapeHtml(b.subject)}]</strong> ${escapeHtml(b.error)}</span>
+                <button type="button" class="btn-icon" onclick="deleteBugLog('${b.id}')" title="Eliminar">🗑️</button>
             </div>
-            <div class="mono-muted">${escapeHtml(b.solution || 'Pendiente de documentar solución')}</div>
+            <div class="mono-muted">Causa: ${escapeHtml(b.cause)} · Solución: <span style="color:var(--accent-green)">${escapeHtml(b.fix)}</span></div>
         </div>
     `).join('');
 }
 
-function addDoubt() {
-    const subject = document.getElementById('doubt-subject').value.trim() || 'General';
-    const text = document.getElementById('doubt-text').value.trim();
+function addClassDoubt() {
+    const subj = document.getElementById('doubt-new-subj')?.value.trim() || 'Clase';
+    const text = document.getElementById('doubt-new-text')?.value.trim();
     if (!text) return;
 
-    state.studyHub.doubts.unshift({
-        id: 'dbt-' + Date.now(),
-        subject,
-        text,
-        resolved: false
-    });
-    document.getElementById('doubt-text').value = '';
+    appState.doubts.unshift({ id: generateId('dbt'), subj, text, resolved: false });
+    document.getElementById('doubt-new-text').value = '';
     saveState();
     renderDoubts();
 }
 
 function toggleDoubtResolved(id) {
-    const d = (state.studyHub.doubts || []).find(item => item.id === id);
+    const d = appState.doubts.find(x => x.id === id);
     if (!d) return;
     d.resolved = !d.resolved;
     saveState();
     renderDoubts();
 }
 
-function deleteDoubt(id) {
-    state.studyHub.doubts = state.studyHub.doubts.filter(item => item.id !== id);
+function deleteClassDoubt(id) {
+    appState.doubts = appState.doubts.filter(x => x.id !== id);
     saveState();
     renderDoubts();
 }
 
 function renderDoubts() {
-    const list = document.getElementById('doubts-list');
-    if (!list) return;
-    const doubts = state.studyHub.doubts || [];
-    if (!doubts.length) {
-        list.innerHTML = '<div class="mono-muted">No hay dudas pendientes.</div>';
+    const container = document.getElementById('doubts-list');
+    if (!container) return;
+    if (!appState.doubts.length) {
+        container.innerHTML = `<div class="mono-muted">No hay dudas pendientes.</div>`;
         return;
     }
-    list.innerHTML = doubts.map(d => `
-        <div class="grade-item-row ${d.resolved ? 'task-done' : ''}">
-            <label class="task-label">
-                <input type="checkbox" ${d.resolved ? 'checked' : ''} onchange="toggleDoubtResolved('${escapeHtml(d.id)}')">
-                <span><strong>[${escapeHtml(d.subject)}]</strong> ${escapeHtml(d.text)}</span>
-            </label>
-            <button type="button" class="btn-icon" onclick="deleteDoubt('${escapeHtml(d.id)}')">✕</button>
+    container.innerHTML = appState.doubts.map(d => `
+        <div class="hub-item-card">
+            <div class="deadline-card-top">
+                <span style="${d.resolved ? 'text-decoration:line-through;opacity:0.6' : ''}"><strong>[${escapeHtml(d.subj)}]</strong> ${escapeHtml(d.text)}</span>
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-icon" onclick="toggleDoubtResolved('${d.id}')" title="Marcar resuelta">${d.resolved ? '↩️' : '✅'}</button>
+                    <button type="button" class="btn-icon" onclick="deleteClassDoubt('${d.id}')" title="Eliminar">🗑️</button>
+                </div>
+            </div>
         </div>
     `).join('');
 }
 
-/* Planificador & Proyectos */
+function exportStudyHubMarkdown() {
+    const md = [
+        '# Study Hub Export',
+        '## Flashcards',
+        ...appState.flashcards.map(f => `- **${f.subject}**: ${f.question} -> *${f.answer}*`),
+        '\n## Bug Log',
+        ...appState.bugLogs.map(b => `- [${b.subject}] **${b.error}** -> ${b.fix}`)
+    ].join('\n');
+    copyTextToClipboard(md, 'Study Hub copiado en Markdown');
+}
+
+/* Planificador hasta Examen y Proyectos */
 function calculateStudyPlan() {
-    const dateVal = document.getElementById('plan-exam-date')?.value;
-    const total = parseFloat(document.getElementById('plan-total-topics')?.value);
-    const out = document.getElementById('plan-result');
-    if (!out) return;
+    const examDateStr = document.getElementById('planner-exam-date')?.value;
+    const topics = Number(document.getElementById('planner-topics-count')?.value || 1);
+    const minsPerTopic = Number(document.getElementById('planner-mins-topic')?.value || 45);
+    const out = document.getElementById('study-planner-result');
+    if (!examDateStr || !out) return showToast('Selecciona la fecha del examen', 'error');
 
-    if (!dateVal || !Number.isFinite(total) || total <= 0) {
-        out.textContent = 'Introduce una fecha futura y una cantidad válida.';
-        return;
-    }
+    const diffDays = Math.max(1, Math.ceil((new Date(examDateStr) - Date.now()) / 86400000));
+    const totalMins = topics * minsPerTopic;
+    const minsPerDay = Math.ceil(totalMins / diffDays);
+    const pomosPerDay = Math.ceil(minsPerDay / 25);
 
-    const todayKey = getMadridDateKey(getEffectiveNow());
-    const todayMs = new Date(`${todayKey}T12:00:00Z`).getTime();
-    const examMs = new Date(`${dateVal}T12:00:00Z`).getTime();
-    const diffDays = Math.round((examMs - todayMs) / 86400000);
-
-    if (diffDays <= 0) {
-        out.textContent = diffDays === 0
-            ? `El examen es hoy: repasa los ${total} bloques clave.`
-            : 'La fecha seleccionada ya ha pasado.';
-        return;
-    }
-
-    const perDay = (total / diffDays).toFixed(2);
-    out.textContent = `Quedan ${diffDays} días · Ritmo recomendado: ${perDay} temas/horas al día.`;
+    out.textContent = `📅 Quedan ${diffDays} días · Total: ${(totalMins / 60).toFixed(1)}h · Ritmo recomendado: ${minsPerDay} min/día (~${pomosPerDay} pomodoros/día).`;
 }
 
-function addProject() {
-    const name = document.getElementById('proj-name').value.trim();
-    const stack = document.getElementById('proj-stack').value.trim() || 'General';
-    const repo = normalizeExternalUrl(document.getElementById('proj-repo').value);
-    if (!name) return;
+function addTeamProject() {
+    const name = document.getElementById('proj-new-name')?.value.trim();
+    const rawRepo = document.getElementById('proj-new-repo')?.value.trim() || '';
+    const repo = rawRepo ? normalizeExternalUrl(rawRepo) : '';
+    const working = document.getElementById('proj-new-working')?.value.trim() || '-';
+    const pending = document.getElementById('proj-new-pending')?.value.trim() || '-';
 
-    state.projects.unshift({
-        id: 'prj-' + Date.now(),
-        name,
-        stack,
-        repo
+    if (!name) return showToast('Escribe el nombre del proyecto', 'error');
+    if (rawRepo && !repo) return showToast('URL de repositorio inválida', 'error');
+
+    appState.teamProjects.unshift({ id: generateId('prj'), name, repo, working, pending });
+    document.getElementById('proj-new-name').value = '';
+    document.getElementById('proj-new-repo').value = '';
+    document.getElementById('proj-new-working').value = '';
+    document.getElementById('proj-new-pending').value = '';
+    saveState();
+    renderTeamProjects();
+}
+
+function deleteTeamProject(id) {
+    const index = appState.teamProjects.findIndex(p => p.id === id);
+    if (index === -1) return;
+    const [removed] = appState.teamProjects.splice(index, 1);
+    saveState();
+    renderTeamProjects();
+    registerUndo(`Proyecto "${removed.name}" eliminado`, () => {
+        appState.teamProjects.splice(index, 0, removed);
     });
-    document.getElementById('proj-name').value = '';
-    document.getElementById('proj-stack').value = '';
-    document.getElementById('proj-repo').value = '';
-    saveState();
-    renderProjects();
 }
 
-function deleteProject(id) {
-    state.projects = state.projects.filter(p => p.id !== id);
-    saveState();
-    renderProjects();
-}
-
-function renderProjects() {
-    const list = document.getElementById('projects-list');
-    if (!list) return;
-    const projects = state.projects || [];
-    if (!projects.length) {
-        list.innerHTML = '<div class="mono-muted">No hay proyectos registrados.</div>';
+function renderTeamProjects() {
+    const container = document.getElementById('team-projects-list');
+    if (!container) return;
+    if (!appState.teamProjects.length) {
+        container.innerHTML = `<div class="mono-muted">Sin proyectos registrados.</div>`;
         return;
     }
-    list.innerHTML = projects.map(p => {
-        const safeUrl = normalizeExternalUrl(p.repo);
+    container.innerHTML = appState.teamProjects.map(p => {
+        const safeRepo = normalizeExternalUrl(p.repo);
         return `
-            <div class="grade-item-row">
-                <div>
+            <div class="hub-item-card">
+                <div class="deadline-card-top">
                     <strong>${escapeHtml(p.name)}</strong>
-                    <span class="mono-muted">· ${escapeHtml(p.stack)}</span>
-                    ${safeUrl ? ` · <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">Repo</a>` : ''}
+                    <div class="filter-pills-row">
+                        ${safeRepo ? `<a href="${escapeHtml(safeRepo)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">Repo ↗</a>` : ''}
+                        <button type="button" class="btn-icon" onclick="deleteTeamProject('${p.id}')">🗑️</button>
+                    </div>
                 </div>
-                <button type="button" class="btn-icon" onclick="deleteProject('${escapeHtml(p.id)}')">✕</button>
+                <div class="mono-muted">✅ Funciona: ${escapeHtml(p.working)}</div>
+                <div class="mono-muted">🚧 Pendiente: ${escapeHtml(p.pending)}</div>
             </div>
         `;
     }).join('');
 }
 
-function renderAcademiaAll() {
-    renderKanban();
-    renderGradesSubjects();
-    switchStudyHubTab(state.studyHub?.activeTab || 'flashcards');
-    renderFlashcards();
-    renderBugLogs();
-    renderDoubts();
-    renderProjects();
+/* --------------------------------------------------------------------------
+   WORKSPACE 4: DEV & SYSADMIN TOOLBOX + SERVIDORES + SNIPPETS
+   -------------------------------------------------------------------------- */
+function setToolboxTab(tab) {
+    ['format', 'encode', 'regex', 'net', 'sys', 'gen'].forEach(t => {
+        document.getElementById(`tb-tab-${t}`)?.classList.toggle('active', t === tab);
+        document.getElementById(`tb-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
+    });
 }
 
-/* ============================================================================
-   WORKSPACE 4: DEV & SYSADMIN TOOLBOX, SERVIDORES, SNIPPETS & ENLACES
-   ============================================================================ */
-function switchToolboxTool(toolKey) {
-    document.querySelectorAll('.tb-pane').forEach(p => p.classList.add('is-hidden'));
-    document.getElementById(`tb-pane-${toolKey}`)?.classList.remove('is-hidden');
-}
-
-function tbCopyOutput(elementId) {
-    const text = document.getElementById(elementId)?.textContent || '';
-    if (!text) return;
-    copyTextToClipboard(text, 'Resultado copiado');
-}
-
-function tbFormatJson(indent) {
-    const raw = document.getElementById('tb-json-input')?.value || '';
-    const out = document.getElementById('tb-json-output');
-    if (!out) return;
+function tbFormatJson(minify) {
+    const input = document.getElementById('tb-json-input');
+    const status = document.getElementById('tb-json-status');
     try {
-        const obj = JSON.parse(raw);
-        out.textContent = JSON.stringify(obj, null, indent);
-    } catch (e) {
-        out.textContent = `Error JSON: ${e.message}`;
+        const parsed = JSON.parse(input.value);
+        input.value = JSON.stringify(parsed, null, minify ? 0 : 2);
+        status.textContent = minify ? '✅ JSON minificado correctamente' : '✅ JSON válido formateado';
+    } catch (err) {
+        status.textContent = `❌ Error JSON: ${err.message}`;
+    }
+}
+
+function tbJsonToCsv() {
+    const input = document.getElementById('tb-json-input');
+    const status = document.getElementById('tb-json-status');
+    try {
+        const arr = JSON.parse(input.value);
+        if (!Array.isArray(arr) || !arr.length) throw new Error('Se requiere un array de objetos JSON');
+        const headers = Object.keys(arr[0]);
+        const rows = arr.map(obj => headers.map(h => JSON.stringify(obj[h] ?? '')).join(','));
+        input.value = [headers.join(','), ...rows].join('\n');
+        status.textContent = '✅ Convertido a CSV';
+    } catch (err) {
+        status.textContent = `❌ ${err.message}`;
+    }
+}
+
+function tbCsvToJson() {
+    const input = document.getElementById('tb-json-input');
+    const status = document.getElementById('tb-json-status');
+    try {
+        const lines = input.value.trim().split('\n');
+        if (lines.length < 2) throw new Error('CSV insuficiente');
+        const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+        const result = lines.slice(1).map(line => {
+            const cols = line.split(',');
+            return Object.fromEntries(headers.map((h, i) => [h, (cols[i] || '').trim().replace(/^"|"$/g, '')]));
+        });
+        input.value = JSON.stringify(result, null, 2);
+        status.textContent = '✅ Convertido a JSON';
+    } catch (err) {
+        status.textContent = `❌ ${err.message}`;
     }
 }
 
 function tbFormatSql() {
-    const raw = document.getElementById('tb-sql-input')?.value || '';
-    const out = document.getElementById('tb-sql-output');
-    if (!out) return;
-    const keywords = ['SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'JOIN', 'ON', 'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM'];
-    let formatted = raw.trim().replace(/\s+/g, ' ');
+    const input = document.getElementById('tb-json-input');
+    const keywords = ['SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'GROUP BY', 'ORDER BY', 'LIMIT', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM'];
+    let sql = input.value.replace(/\s+/g, ' ').trim();
     keywords.forEach(kw => {
-        const re = new RegExp(`\\b${kw}\\b`, 'gi');
-        formatted = formatted.replace(re, `\n${kw}`);
+        const rx = new RegExp(`\\b${kw}\\b`, 'gi');
+        sql = sql.replace(rx, `\n${kw}`);
     });
-    out.textContent = formatted.trim();
+    input.value = sql.trim();
+    document.getElementById('tb-json-status').textContent = '✅ SQL formateado';
 }
 
-function tbBase64(encode) {
-    const raw = document.getElementById('tb-b64-input')?.value || '';
-    const out = document.getElementById('tb-b64-output');
-    if (!out) return;
+function tbEncodeAction(action) {
+    const val = document.getElementById('tb-encode-input')?.value || '';
+    const out = document.getElementById('tb-encode-output');
     try {
-        if (encode) {
-            const bytes = new TextEncoder().encode(raw);
-            let bin = '';
-            bytes.forEach(b => { bin += String.fromCharCode(b); });
-            out.textContent = btoa(bin);
-        } else {
-            const bin = atob(raw.trim());
-            const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-            out.textContent = new TextDecoder().decode(bytes);
-        }
-    } catch (e) {
-        out.textContent = `Error Base64: ${e.message}`;
+        if (action === 'b64e') out.textContent = utf8ToBase64(val);
+        if (action === 'b64d') out.textContent = base64ToUtf8(val);
+        if (action === 'urle') out.textContent = encodeURIComponent(val);
+        if (action === 'urld') out.textContent = decodeURIComponent(val);
+    } catch (err) {
+        out.textContent = `Error: ${err.message}`;
     }
-}
-
-function tbUrlEncode(encode) {
-    const raw = document.getElementById('tb-url-input')?.value || '';
-    const out = document.getElementById('tb-url-output');
-    if (!out) return;
-    try {
-        out.textContent = encode ? encodeURIComponent(raw) : decodeURIComponent(raw);
-    } catch (e) {
-        out.textContent = `Error URL: ${e.message}`;
-    }
-}
-
-function decodeBase64UrlJson(segment) {
-    const b64 = segment.replace(/-/g, '+').replace(/_/g, '/');
-    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
-    const bin = atob(b64 + pad);
-    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 function tbDecodeJwt() {
-    const raw = (document.getElementById('tb-jwt-input')?.value || '').trim();
-    const out = document.getElementById('tb-jwt-output');
-    if (!out) return;
-    const parts = raw.split('.');
-    if (parts.length < 2) {
-        out.textContent = 'Token JWT inválido (debe contener header.payload.signature).';
-        return;
-    }
+    const token = (document.getElementById('tb-encode-input')?.value || '').trim();
+    const out = document.getElementById('tb-encode-output');
     try {
-        const header = decodeBase64UrlJson(parts[0]);
-        const payload = decodeBase64UrlJson(parts[1]);
-        out.textContent = `HEADER:\n${JSON.stringify(header, null, 2)}\n\nPAYLOAD:\n${JSON.stringify(payload, null, 2)}`;
-    } catch (e) {
-        out.textContent = `No se pudo decodificar el JWT: ${e.message}`;
+        const parts = token.split('.');
+        if (parts.length < 2) throw new Error('Token JWT inválido');
+        const decodePart = p => JSON.parse(base64ToUtf8(p.replace(/-/g, '+').replace(/_/g, '/')));
+        out.textContent = JSON.stringify({ header: decodePart(parts[0]), payload: decodePart(parts[1]) }, null, 2);
+    } catch (err) {
+        out.textContent = `❌ JWT inválido: ${err.message}`;
     }
 }
 
-async function tbGenerateSha256() {
-    const raw = document.getElementById('tb-hash-input')?.value || '';
-    const out = document.getElementById('tb-hash-output');
-    if (!out) return;
+async function tbComputeHashes() {
+    const text = document.getElementById('tb-encode-input')?.value || '';
+    const out = document.getElementById('tb-encode-output');
     if (!crypto?.subtle) {
-        out.textContent = 'Web Crypto API requiere contexto seguro (HTTPS o localhost).';
+        out.textContent = '❌ Web Crypto API no disponible';
         return;
     }
-    const data = new TextEncoder().encode(raw);
-    const digest = await crypto.subtle.digest('SHA-256', data);
-    out.textContent = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    out.textContent = `SHA-256:\n${hex}`;
 }
 
-function tbTestRegex() {
+function runRegexTester() {
     const pattern = document.getElementById('tb-regex-pattern')?.value || '';
-    const flags = document.getElementById('tb-regex-flags')?.value || '';
+    const flags = document.getElementById('tb-regex-flags')?.value || 'g';
     const text = document.getElementById('tb-regex-text')?.value || '';
-    const out = document.getElementById('tb-regex-output');
-    if (!out) return;
+    const resEl = document.getElementById('tb-regex-result');
     try {
-        const re = new RegExp(pattern, flags);
-        const matches = flags.includes('g') ? [...text.matchAll(re)].map(m => m[0]) : (text.match(re) ? [text.match(re)[0]] : []);
-        out.textContent = matches.length
-            ? `Coincidencias (${matches.length}):\n${matches.join('\n')}`
-            : 'Sin coincidencias.';
-    } catch (e) {
-        out.textContent = `Regex inválida: ${e.message}`;
+        const rx = new RegExp(pattern, flags);
+        const matches = [...text.matchAll(rx)].map(m => m[0]);
+        resEl.textContent = matches.length ? `✅ ${matches.length} coincidencias: ${matches.join(' | ')}` : '⚠️ 0 coincidencias';
+    } catch (err) {
+        resEl.textContent = `❌ Regex inválida: ${err.message}`;
     }
 }
 
-function tbComputeDiff() {
-    const aLines = (document.getElementById('tb-diff-a')?.value || '').split('\n');
-    const bLines = (document.getElementById('tb-diff-b')?.value || '').split('\n');
+function runSimpleDiff() {
+    const a = (document.getElementById('tb-regex-text')?.value || '').split('\n');
+    const b = (document.getElementById('tb-diff-b')?.value || '').split('\n');
     const out = document.getElementById('tb-diff-output');
-    if (!out) return;
-    const maxLen = Math.max(aLines.length, bLines.length);
-    const result = [];
-    for (let i = 0; i < maxLen; i++) {
-        const a = aLines[i];
-        const b = bLines[i];
-        if (a === b) {
-            result.push(`  ${a ?? ''}`);
-        } else {
-            if (a !== undefined) result.push(`- ${a}`);
-            if (b !== undefined) result.push(`+ ${b}`);
+    const max = Math.max(a.length, b.length);
+    const diffs = [];
+    for (let i = 0; i < max; i++) {
+        if ((a[i] || '') !== (b[i] || '')) {
+            diffs.push(`@@ Línea ${i + 1} @@\n- ${a[i] ?? '(vacío)'}\n+ ${b[i] ?? '(vacío)'}`);
         }
     }
-    out.textContent = result.join('\n');
+    out.textContent = diffs.length ? diffs.join('\n\n') : '✅ Ambos bloques son idénticos';
 }
 
-function tbCalcSubnet() {
-    const raw = document.getElementById('tb-subnet-cidr')?.value || '';
+function calculateSubnet() {
+    const raw = (document.getElementById('tb-ip-input')?.value || '').trim();
     const out = document.getElementById('tb-subnet-output');
     if (!out) return;
     try {
-        const info = calculateSubnet(raw);
+        const info = computeSubnetInfo(raw);
         out.textContent = [
             `Red:        ${info.network}/${info.cidr}`,
             `Máscara:    ${info.mask}`,
             `Broadcast:  ${info.broadcast}`,
-            `Primer IP:  ${info.firstHost}`,
-            `Última IP:  ${info.lastHost}`,
-            `Hosts:      ${info.hosts}${info.roleNote ? ` (${info.roleNote})` : ''}`
+            `Rango Host: ${info.firstHost} - ${info.lastHost}`,
+            `Hosts Út.:  ${info.hosts}`
         ].join('\n');
-    } catch (e) {
-        out.textContent = e.message;
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        out.textContent = error.message;
     }
 }
 
-function convertNumberBase(sourceBase, rawVal) {
-    const statusEl = document.getElementById('tb-bases-status');
-    const parsed = parseBaseValue(sourceBase, rawVal);
+function convertNumberBase(fromBase, rawVal) {
+    const parsed = parseBaseValue(fromBase, rawVal);
     const ids = ['dec', 'bin', 'hex', 'oct'];
-
-    if (!parsed.valid) {
-        if (statusEl) statusEl.textContent = `Valor inválido en base ${sourceBase.toUpperCase()}`;
-        return;
-    }
-    if (statusEl) statusEl.textContent = '';
-
-    if (parsed.value === null) {
-        ids.forEach(b => {
-            if (b !== sourceBase) {
-                const el = document.getElementById(`base-${b}`);
-                if (el) el.value = '';
-            }
+    if (!parsed.valid || parsed.value === null) {
+        ids.filter(b => b !== fromBase).forEach(b => {
+            const el = document.getElementById(`base-${b}`);
+            if (el) el.value = '';
         });
         return;
     }
-
     const num = parsed.value;
-    const map = {
-        dec: num.toString(10),
-        bin: num.toString(2),
-        hex: num.toString(16).toUpperCase(),
-        oct: num.toString(8)
+    document.getElementById('base-dec').value = num.toString(10);
+    document.getElementById('base-bin').value = num.toString(2);
+    document.getElementById('base-hex').value = num.toString(16).toUpperCase();
+    document.getElementById('base-oct').value = num.toString(8);
+}
+
+function updateChmodCalc() {
+    const calc = p => (document.getElementById(`ch-${p}r`)?.checked ? 4 : 0) +
+        (document.getElementById(`ch-${p}w`)?.checked ? 2 : 0) +
+        (document.getElementById(`ch-${p}x`)?.checked ? 1 : 0);
+    const sym = p => (document.getElementById(`ch-${p}r`)?.checked ? 'r' : '-') +
+        (document.getElementById(`ch-${p}w`)?.checked ? 'w' : '-') +
+        (document.getElementById(`ch-${p}x`)?.checked ? 'x' : '-');
+
+    const oct = `${calc('u')}${calc('g')}${calc('o')}`;
+    document.getElementById('chmod-octal').textContent = oct;
+    document.getElementById('chmod-symbolic').textContent = `${sym('u')}${sym('g')}${sym('o')}`;
+}
+
+function copyChmodCmd() {
+    const oct = document.getElementById('chmod-octal')?.textContent || '755';
+    copyTextToClipboard(`chmod ${oct} archivo`, `Copiado: chmod ${oct} archivo`);
+}
+
+function explainCronExpr() {
+    const raw = (document.getElementById('cron-expr-input')?.value || '').trim();
+    const out = document.getElementById('cron-explanation');
+    const presets = {
+        '@yearly': 'Una vez al año (1 de enero a las 00:00)',
+        '@monthly': 'El día 1 de cada mes a las 00:00',
+        '@weekly': 'Cada domingo a las 00:00',
+        '@daily': 'Todos los días a las 00:00',
+        '@hourly': 'Al minuto 0 de cada hora'
     };
-    ids.forEach(b => {
-        if (b !== sourceBase) {
-            const el = document.getElementById(`base-${b}`);
-            if (el) el.value = map[b];
-        }
-    });
-}
-
-function calcChmod() {
-    let o = 0;
-    let g = 0;
-    let p = 0;
-    document.querySelectorAll('.chmod-cb:checked').forEach(cb => {
-        const v = parseInt(cb.dataset.val, 10) || 0;
-        if (v >= 100) o += v / 100;
-        else if (v >= 10) g += v / 10;
-        else p += v;
-    });
-    const toSym = d => `${d & 4 ? 'r' : '-'}${d & 2 ? 'w' : '-'}${d & 1 ? 'x' : '-'}`;
-    const octEl = document.getElementById('chmod-octal-val');
-    const symEl = document.getElementById('chmod-symbolic-val');
-    if (octEl) octEl.textContent = `${o}${g}${p}`;
-    if (symEl) symEl.textContent = `${toSym(o)}${toSym(g)}${toSym(p)}`;
-}
-
-function tbExplainCron() {
-    const raw = (document.getElementById('tb-cron-input')?.value || '').trim();
-    const out = document.getElementById('tb-cron-output');
-    if (!out) return;
+    if (presets[raw]) {
+        out.textContent = `⏱️ ${presets[raw]}`;
+        return;
+    }
     const parts = raw.split(/\s+/);
     if (parts.length !== 5) {
-        out.textContent = 'Formato cron estándar requerido: 5 campos (min hora día_mes mes día_semana).';
+        out.textContent = '⚠️ Formato cron estándar: minuto hora día_mes mes día_semana';
         return;
     }
-    const labels = ['Minuto (0-59)', 'Hora (0-23)', 'Día del mes (1-31)', 'Mes (1-12)', 'Día semana (0-6)'];
-    out.textContent = parts.map((val, i) => `${labels[i]}: ${val === '*' ? 'Cada unidad (*)' : val}`).join('\n');
+    const describeField = (val, unit) => {
+        if (val === '*') return `cada ${unit}`;
+        if (val.startsWith('*/')) return `cada ${val.slice(2)} ${unit}s`;
+        return `${unit} ${val}`;
+    };
+    out.textContent = `⏱️ Ejecutar en ${describeField(parts[0], 'minuto')}, ${describeField(parts[1], 'hora')}, día del mes (${parts[2]}), mes (${parts[3]}), día semana (${parts[4]}).`;
 }
 
-function parseCsvLine(line) {
-    const cols = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') {
-            if (inQuotes && line[i + 1] === '"') {
-                current += '"';
-                i += 1;
-            } else {
-                inQuotes = !inQuotes;
-            }
-        } else if (ch === ',' && !inQuotes) {
-            cols.push(current.trim());
-            current = '';
-        } else {
-            current += ch;
-        }
-    }
-    cols.push(current.trim());
-    return cols;
-}
-
-function tbCsvToJson() {
-    const raw = (document.getElementById('tb-csvjson-input')?.value || '').trim();
-    const out = document.getElementById('tb-csvjson-output');
-    if (!out || !raw) return;
-    const lines = raw.split(/\r?\n/).filter(Boolean);
-    if (lines.length < 2) {
-        out.textContent = 'Se requiere cabecera y al menos una fila CSV.';
-        return;
-    }
-    const headers = parseCsvLine(lines[0]);
-    const rows = lines.slice(1).map(line => {
-        const vals = parseCsvLine(line);
-        const obj = {};
-        headers.forEach((h, idx) => { obj[h || `col_${idx}`] = vals[idx] ?? ''; });
-        return obj;
-    });
-    out.textContent = JSON.stringify(rows, null, 2);
-}
-
-function tbJsonToCsv() {
-    const raw = (document.getElementById('tb-csvjson-input')?.value || '').trim();
-    const out = document.getElementById('tb-csvjson-output');
-    if (!out || !raw) return;
-    try {
-        const arr = JSON.parse(raw);
-        if (!Array.isArray(arr) || !arr.length) throw new Error('Debe ser un array JSON no vacío');
-        const headers = [...new Set(arr.flatMap(item => Object.keys(item || {})))];
-        const escapeCsv = val => {
-            const s = String(val ?? '');
-            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-        };
-        const lines = [
-            headers.map(escapeCsv).join(','),
-            ...arr.map(row => headers.map(h => escapeCsv(row?.[h])).join(','))
-        ];
-        out.textContent = lines.join('\n');
-    } catch (e) {
-        out.textContent = `Error JSON → CSV: ${e.message}`;
-    }
-}
-
-function generateMockUser() {
-    const names = ['Laura', 'Carlos', 'Marta', 'Diego', 'Elena', 'Javier'];
-    const surnames = ['Gómez', 'Navarro', 'Ruiz', 'Ortega', 'Molina', 'Castro'];
-    const name = names[Math.floor(Math.random() * names.length)];
-    const surname = surnames[Math.floor(Math.random() * surnames.length)];
-    const user = `${name.toLowerCase()}.${surname.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')}${Math.floor(10 + Math.random() * 89)}`;
-    const out = document.getElementById('tb-gen-output');
-    if (out) {
-        out.textContent = JSON.stringify({
-            nombre: `${name} ${surname}`,
-            username: user,
-            email: `${user}@devlab.local`,
-            rol: 'developer'
-        }, null, 2);
-    }
+function generateMockUsers(count) {
+    const names = ['Marcos', 'Elena', 'Carlos', 'Lucía', 'Javier', 'Sofía', 'Diego'];
+    const users = Array.from({ length: count }, (_, i) => ({
+        id: i + 1,
+        username: `${names[i % names.length].toLowerCase()}_${100 + i}`,
+        email: `user${i + 1}@devworkspace.local`,
+        role: i === 0 ? 'admin' : 'developer',
+        active: true
+    }));
+    document.getElementById('tb-gen-output').value = JSON.stringify(users, null, 2);
 }
 
 function generateUuidsAndDni() {
-    const uuid = crypto?.randomUUID
-        ? crypto.randomUUID()
-        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-            const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15);
-            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-        });
-    const num = Math.floor(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 89999999));
+    const uuid = crypto.randomUUID ? crypto.randomUUID() : generateId('uuid');
+    const num = Math.floor(10000000 + Math.random() * 89999999);
     const letters = 'TRWAGMYFPDXBNJZSQVHLCKE';
     const dni = `${num}${letters[num % 23]}`;
-    const out = document.getElementById('tb-gen-output');
-    if (out) out.textContent = `UUID v4: ${uuid}\nDNI test: ${dni}`;
+    document.getElementById('tb-gen-output').value = `UUID v4: ${uuid}\nDNI Prueba: ${dni}`;
 }
 
-function generateStrongPassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-+=';
-    const arr = new Uint32Array(18);
-    crypto.getRandomValues(arr);
-    const pwd = [...arr].map(n => chars[n % chars.length]).join('');
-    const out = document.getElementById('tb-gen-output');
-    if (out) out.textContent = `Password (18 chars): ${pwd}`;
+function generateSecurePassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-';
+    const array = new Uint32Array(16);
+    crypto.getRandomValues(array);
+    const pwd = [...array].map(n => chars[n % chars.length]).join('');
+    document.getElementById('tb-gen-output').value = pwd;
 }
 
-function generateDockerFiles() {
-    const stack = document.getElementById('docker-stack-type')?.value || 'node';
-    const port = Math.min(65535, Math.max(1, parseInt(document.getElementById('docker-port')?.value, 10) || 3000));
-    const out = document.getElementById('tb-docker-output');
-    if (!out) return;
-
-    const dockerfiles = {
-        node: `FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --only=production\nCOPY . .\nEXPOSE ${port}\nCMD ["node", "index.js"]`,
-        python: `FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nEXPOSE ${port}\nCMD ["python", "app.py"]`,
-        nginx: `FROM nginx:alpine\nCOPY ./dist /usr/share/nginx/html\nEXPOSE 80\nCMD ["nginx", "-g", "daemon off;"]`
+function loadBoilerplate(type) {
+    const files = {
+        dockerfile: `FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --only=production\nCOPY . .\nEXPOSE 3000\nCMD ["node", "server.js"]`,
+        compose: `services:\n  app:\n    build: .\n    ports:\n      - "3000:3000"\n    restart: unless-stopped`
     };
-
-    const compose = `services:\n  app:\n    build: .\n    restart: unless-stopped\n    ports:\n      - "${port}:${stack === 'nginx' ? 80 : port}"`;
-    out.textContent = `# Dockerfile\n${dockerfiles[stack]}\n\n# docker-compose.yml\n${compose}`;
+    document.getElementById('tb-gen-output').value = files[type] || '';
 }
 
-/* Servidores, Changelog, Snippets y Enlaces */
+/* Servidores & Homelab */
 function addServer() {
-    const name = document.getElementById('srv-name').value.trim();
-    const host = document.getElementById('srv-host').value.trim();
-    const role = document.getElementById('srv-role').value.trim() || 'Server';
-    const user = document.getElementById('srv-user').value.trim() || 'root';
-    if (!name || !host) return;
+    const name = document.getElementById('srv-name')?.value.trim();
+    const ip = document.getElementById('srv-ip')?.value.trim();
+    const port = document.getElementById('srv-port')?.value.trim() || '22';
+    const creds = document.getElementById('srv-creds')?.value.trim() || 'root';
+    const logs = document.getElementById('srv-logs')?.value.trim() || '/var/log';
 
-    state.servers.push({ id: 'srv-' + Date.now(), name, host, role, user });
-    ['srv-name', 'srv-host', 'srv-role', 'srv-user'].forEach(id => { document.getElementById(id).value = ''; });
-    toggleForm('form-server', false);
+    if (!name || !ip) return showToast('Nombre e IP son obligatorios', 'error');
+
+    appState.servers.push({ id: generateId('srv'), name, ip, port, creds, logs });
+    document.getElementById('srv-name').value = '';
+    document.getElementById('srv-ip').value = '';
     saveState();
     renderServers();
 }
 
 function deleteServer(id) {
-    state.servers = state.servers.filter(s => s.id !== id);
+    const index = appState.servers.findIndex(s => s.id === id);
+    if (index === -1) return;
+    const [removed] = appState.servers.splice(index, 1);
     saveState();
     renderServers();
+    registerUndo(`Servidor "${removed.name}" eliminado`, () => {
+        appState.servers.splice(index, 0, removed);
+    });
+}
+
+function exportServersJson() {
+    copyTextToClipboard(JSON.stringify(appState.servers, null, 2), 'Inventario de servidores copiado en JSON');
 }
 
 function renderServers() {
     const list = document.getElementById('servers-list');
     if (!list) return;
-    const servers = state.servers || [];
-    if (!servers.length) {
-        list.innerHTML = '<div class="mono-muted">Sin servidores registrados.</div>';
+    const q = (document.getElementById('srv-search-filter')?.value || '').toLowerCase();
+    const filtered = appState.servers.filter(s =>
+        s.name.toLowerCase().includes(q) || s.ip.toLowerCase().includes(q) || s.logs.toLowerCase().includes(q)
+    );
+    if (!filtered.length) {
+        list.innerHTML = `<li class="mono-muted">Sin hosts registrados.</li>`;
         return;
     }
-    list.innerHTML = servers.map(s => {
-        const sshCmd = `ssh ${s.user}@${s.host}`;
+    list.innerHTML = filtered.map(s => {
+        const sshCmd = `ssh ${s.creds}@${s.ip} -p ${s.port}`;
         return `
-            <div class="grade-item-row">
-                <span><strong>${escapeHtml(s.name)}</strong> · ${escapeHtml(s.user)}@${escapeHtml(s.host)} <span class="mono-muted">[${escapeHtml(s.role)}]</span></span>
-                <div class="form-inline-row">
-                    <button type="button" class="btn-sm btn-cyan" data-copy="${escapeHtml(sshCmd)}" onclick="copyTextToClipboard(this.dataset.copy, 'Comando SSH copiado')">SSH</button>
-                    <button type="button" class="btn-icon" onclick="deleteServer('${escapeHtml(s.id)}')">✕</button>
+            <li>
+                <div>
+                    <strong>${escapeHtml(s.name)}</strong> · <span class="snippet-cmd-text">${escapeHtml(s.creds)}@${escapeHtml(s.ip)}:${escapeHtml(s.port)}</span>
+                    <div class="mono-muted">Logs: ${escapeHtml(s.logs)}</div>
                 </div>
-            </div>
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-cyan btn-sm" onclick="copyTextToClipboard('${escapeHtml(sshCmd)}', 'SSH copiado')" title="Copiar comando SSH">SSH</button>
+                    <button type="button" class="btn-ghost btn-sm" onclick="copyTextToClipboard('${escapeHtml(s.logs)}', 'Ruta de logs copiada')" title="Copiar ruta logs">📂</button>
+                    <button type="button" class="btn-icon" onclick="deleteServer('${s.id}')" title="Eliminar">🗑️</button>
+                </div>
+            </li>
         `;
     }).join('');
 }
 
-function addChangelogEntry() {
-    const input = document.getElementById('changelog-input');
-    const text = (input?.value || '').trim();
+function addInfraChangelog() {
+    const input = document.getElementById('infra-changelog-input');
+    const text = input?.value.trim();
     if (!text) return;
-    state.changelog.unshift({ id: 'chg-' + Date.now(), text, date: getMadridDateKey() });
+    appState.infraChangelog.unshift({ id: generateId('chg'), date: getMadridDateKey(), text });
     input.value = '';
     saveState();
-    renderChangelog();
+    renderInfraChangelog();
 }
 
-function deleteChangelogEntry(id) {
-    state.changelog = state.changelog.filter(c => c.id !== id);
-    saveState();
-    renderChangelog();
-}
-
-function renderChangelog() {
-    const list = document.getElementById('changelog-list');
+function renderInfraChangelog() {
+    const list = document.getElementById('infra-changelog-list');
     if (!list) return;
-    const entries = state.changelog || [];
-    if (!entries.length) {
-        list.innerHTML = '<div class="mono-muted">Sin cambios registrados.</div>';
-        return;
-    }
-    list.innerHTML = entries.map(c => `
-        <div class="grade-item-row">
-            <span><span class="mono-muted">[${escapeHtml(c.date)}]</span> ${escapeHtml(c.text)}</span>
-            <button type="button" class="btn-icon" onclick="deleteChangelogEntry('${escapeHtml(c.id)}')">✕</button>
-        </div>
+    list.innerHTML = appState.infraChangelog.map(item => `
+        <div class="mono-muted">[${escapeHtml(item.date)}] ${escapeHtml(item.text)}</div>
     `).join('');
 }
 
-function addSnippet() {
-    const title = document.getElementById('snip-title').value.trim();
-    const cmd = document.getElementById('snip-cmd').value.trim();
-    if (!title || !cmd) return;
-    state.snippets.push({ id: 'snp-' + Date.now(), title, cmd });
-    document.getElementById('snip-title').value = '';
-    document.getElementById('snip-cmd').value = '';
-    toggleForm('form-snippet', false);
+/* Snippets & Bookmarks */
+const BUILTIN_SNIPPETS = [
+    { title: 'Conectar por SSH', cat: 'Linux', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
+    { title: 'Copiar archivo vía SCP', cat: 'Linux', cmd: 'scp -P {{PORT}} archivo.tar.gz {{USER}}@{{IP}}:/tmp/' },
+    { title: 'Ver contenedores activos', cat: 'Docker', cmd: 'docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"' },
+    { title: 'Logs en vivo de contenedor', cat: 'Docker', cmd: 'docker logs -f --tail 100 nombre_contenedor' },
+    { title: 'Actualizar y levantar Compose', cat: 'Docker', cmd: 'docker compose pull && docker compose up -d' },
+    { title: 'Comprobar puertos abiertos', cat: 'Redes', cmd: 'ss -tulpn' }
+];
+
+function addCustomSnippet() {
+    const title = document.getElementById('snip-new-title')?.value.trim();
+    const cat = document.getElementById('snip-new-cat')?.value.trim() || 'Custom';
+    const cmd = document.getElementById('snip-new-cmd')?.value.trim();
+    if (!title || !cmd) return showToast('Completa descripción y comando', 'error');
+
+    appState.customSnippets.unshift({ id: generateId('snip'), title, cat, cmd });
+    document.getElementById('snip-new-title').value = '';
+    document.getElementById('snip-new-cmd').value = '';
     saveState();
     renderSnippets();
 }
 
-function deleteSnippet(id) {
-    state.snippets = state.snippets.filter(s => s.id !== id);
+function deleteCustomSnippet(id) {
+    const index = appState.customSnippets.findIndex(s => s.id === id);
+    if (index === -1) return;
+    const [removed] = appState.customSnippets.splice(index, 1);
     saveState();
     renderSnippets();
+    registerUndo(`Snippet "${removed.title}" eliminado`, () => {
+        appState.customSnippets.splice(index, 0, removed);
+    });
 }
 
-function renderSnippets(persistVars = true) {
-    const userEl = document.getElementById('cli-var-user');
-    const ipEl = document.getElementById('cli-var-ip');
-    const portEl = document.getElementById('cli-var-port');
+function renderSnippets() {
+    const container = document.getElementById('snippet-list-container');
+    if (!container) return;
+    const user = document.getElementById('cli-var-user')?.value || 'root';
+    const ip = document.getElementById('cli-var-ip')?.value || '192.168.1.10';
+    const port = document.getElementById('cli-var-port')?.value || '22';
+    const query = (document.getElementById('snippet-search')?.value || '').toLowerCase();
 
-    const nextVars = {
-        user: userEl ? userEl.value : (state.cliVars?.user || 'admin'),
-        ip: ipEl ? ipEl.value : (state.cliVars?.ip || '192.168.1.50'),
-        port: portEl ? portEl.value : (state.cliVars?.port || '8080')
-    };
+    const all = [...appState.customSnippets, ...BUILTIN_SNIPPETS].filter(s =>
+        s.title.toLowerCase().includes(query) || s.cat.toLowerCase().includes(query) || s.cmd.toLowerCase().includes(query)
+    );
 
-    const changed = !state.cliVars ||
-        state.cliVars.user !== nextVars.user ||
-        state.cliVars.ip !== nextVars.ip ||
-        state.cliVars.port !== nextVars.port;
-
-    state.cliVars = nextVars;
-    if (changed && persistVars) {
-        saveState();
-    }
-
-    const list = document.getElementById('snippets-list');
-    if (!list) return;
-    const snippets = state.snippets || [];
-    if (!snippets.length) {
-        list.innerHTML = '<div class="mono-muted">Sin snippets guardados.</div>';
-        return;
-    }
-
-    list.innerHTML = snippets.map(s => {
-        const resolved = String(s.cmd || '')
-            .replace(/\{\{USER\}\}/g, nextVars.user || '{{USER}}')
-            .replace(/\{\{IP\}\}/g, nextVars.ip || '{{IP}}')
-            .replace(/\{\{PORT\}\}/g, nextVars.port || '{{PORT}}');
+    container.innerHTML = all.map(s => {
+        const resolved = s.cmd
+            .replace(/\{\{USER\}\}/g, user)
+            .replace(/\{\{IP\}\}/g, ip)
+            .replace(/\{\{PORT\}\}/g, port);
         return `
             <div class="snippet-box">
                 <div>
-                    <div class="mono-muted">${escapeHtml(s.title)}</div>
+                    <div class="mono-muted">[${escapeHtml(s.cat)}] ${escapeHtml(s.title)}</div>
                     <div class="snippet-cmd-text">${escapeHtml(resolved)}</div>
                 </div>
-                <div class="form-inline-row">
-                    <button type="button" class="btn-sm btn-cyan" data-cmd="${escapeHtml(resolved)}" onclick="copyTextToClipboard(this.dataset.cmd, 'Snippet copiado')">Copiar</button>
-                    <button type="button" class="btn-icon" onclick="deleteSnippet('${escapeHtml(s.id)}')">✕</button>
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-cyan btn-sm" onclick="copyTextToClipboard('${escapeHtml(resolved)}', 'Comando copiado')">Copiar</button>
+                    ${s.id ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${s.id}')" title="Eliminar snippet">🗑️</button>` : ''}
                 </div>
             </div>
         `;
@@ -3831,22 +3117,20 @@ function renderSnippets(persistVars = true) {
 }
 
 function addBookmark() {
-    const title = document.getElementById('bm-title').value.trim();
-    const url = normalizeExternalUrl(document.getElementById('bm-url').value);
-    if (!title || !url) {
-        showToast('Introduce un título y una URL http/https válida', 'error');
-        return;
-    }
-    state.bookmarks.push({ id: 'bm-' + Date.now(), title, url });
-    document.getElementById('bm-title').value = '';
+    const name = document.getElementById('bm-name')?.value.trim();
+    const rawUrl = document.getElementById('bm-url')?.value.trim();
+    const url = normalizeExternalUrl(rawUrl);
+    if (!name || !url) return showToast('Introduce nombre y URL válida (http/https)', 'error');
+
+    appState.bookmarks.push({ id: generateId('bm'), name, url });
+    document.getElementById('bm-name').value = '';
     document.getElementById('bm-url').value = '';
-    toggleForm('form-bookmark', false);
     saveState();
     renderBookmarks();
 }
 
 function deleteBookmark(id) {
-    state.bookmarks = state.bookmarks.filter(b => b.id !== id);
+    appState.bookmarks = appState.bookmarks.filter(b => b.id !== id);
     saveState();
     renderBookmarks();
 }
@@ -3854,198 +3138,179 @@ function deleteBookmark(id) {
 function renderBookmarks() {
     const list = document.getElementById('bookmarks-list');
     if (!list) return;
-    const bms = state.bookmarks || [];
-    if (!bms.length) {
-        list.innerHTML = '<div class="mono-muted">No hay enlaces rápidos.</div>';
-        return;
-    }
-    list.innerHTML = bms.map(b => {
+    list.innerHTML = appState.bookmarks.map(b => {
         const safeUrl = normalizeExternalUrl(b.url);
         if (!safeUrl) return '';
         return `
-            <div class="grade-item-row">
-                <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">${escapeHtml(b.title)}</a>
-                <button type="button" class="btn-icon" onclick="deleteBookmark('${escapeHtml(b.id)}')">✕</button>
-            </div>
+            <li>
+                <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">🔗 ${escapeHtml(b.name)}</a>
+                <button type="button" class="btn-icon" onclick="deleteBookmark('${b.id}')">🗑️</button>
+            </li>
         `;
     }).join('');
 }
 
-function renderDevLabAll() {
-    renderServers();
-    renderChangelog();
-    const userEl = document.getElementById('cli-var-user');
-    const ipEl = document.getElementById('cli-var-ip');
-    const portEl = document.getElementById('cli-var-port');
-    if (userEl) userEl.value = state.cliVars?.user || '';
-    if (ipEl) ipEl.value = state.cliVars?.ip || '';
-    if (portEl) portEl.value = state.cliVars?.port || '';
-    renderSnippets(false);
-    renderBookmarks();
+/* --------------------------------------------------------------------------
+   MODALES: BUSCADOR GLOBAL, EDICIÓN RÁPIDA, SNAPSHOTS, RESUMEN Y ATAJOS
+   -------------------------------------------------------------------------- */
+function openGlobalSearch() {
+    const modal = document.getElementById('global-search-modal');
+    modal.style.display = 'flex';
+    const input = document.getElementById('global-search-input');
+    input.value = '';
+    input.focus();
+    filterGlobalSearch();
 }
 
-/* ============================================================================
-   MODALES GENÉRICOS, BÚSQUEDA GLOBAL, RESUMEN & ATAJOS
-   ============================================================================ */
-function toggleForm(id, forceState = null) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const isVisible = el.style.display === 'block';
-    const next = forceState !== null ? forceState : !isVisible;
-    el.style.display = next ? 'block' : 'none';
+function closeGlobalSearch() {
+    document.getElementById('global-search-modal').style.display = 'none';
 }
 
-function openEditModal(title, fields, onSave) {
-    const modal = document.getElementById('edit-item-modal');
-    const titleEl = document.getElementById('edit-modal-title');
-    const fieldsEl = document.getElementById('edit-modal-fields');
-    if (!modal || !fieldsEl) return;
+function filterGlobalSearch() {
+    const q = (document.getElementById('global-search-input')?.value || '').toLowerCase();
+    const resultsEl = document.getElementById('global-search-results');
+    if (!resultsEl) return;
 
-    titleEl.textContent = title;
-    editingContext = { fields, onSave };
+    const items = [];
+    appState.tasks.forEach(t => items.push({ type: 'Tarea', title: t.text, ws: 'cockpit' }));
+    appState.deliveries.forEach(d => items.push({ type: 'Entrega', title: `${d.title} (${d.subject})`, ws: 'cockpit' }));
+    appState.kanban.forEach(k => items.push({ type: 'Kanban', title: `${k.title} (${k.subject})`, ws: 'academy' }));
+    appState.flashcards.forEach(f => items.push({ type: 'Flashcard', title: f.question, ws: 'academy' }));
+    appState.studioProjects.forEach(p => items.push({ type: 'Studio', title: p.title, ws: 'studio' }));
+    appState.servers.forEach(s => items.push({ type: 'Servidor', title: `${s.name} (${s.ip})`, ws: 'devlab' }));
 
-    fieldsEl.innerHTML = fields.map(f => {
-        const fieldId = `edit-field-${escapeHtml(f.key)}`;
+    const matches = items.filter(it => it.title.toLowerCase().includes(q) || it.type.toLowerCase().includes(q)).slice(0, 15);
+    resultsEl.innerHTML = matches.map((m, idx) => `
+        <li class="search-result-item ${idx === 0 ? 'selected' : ''}" onclick="switchWorkspace('${m.ws}'); closeGlobalSearch();">
+            <span><strong>[${m.type}]</strong> ${escapeHtml(m.title)}</span>
+            <span class="badge-version">${m.ws.toUpperCase()}</span>
+        </li>
+    `).join('');
+}
+
+function handleGlobalSearchKeydown(event) {
+    if (event.key === 'Escape') closeGlobalSearch();
+    if (event.key === 'Enter') {
+        document.querySelector('#global-search-results .search-result-item')?.click();
+    }
+}
+
+/* Modal genérico de edición */
+function openEditItemModal(title, fields, onSave) {
+    activeEditContext = { fields, onSave };
+    document.getElementById('edit-item-title').textContent = `✏️ ${title}`;
+    const container = document.getElementById('edit-item-fields');
+    container.innerHTML = fields.map(f => {
         if (f.type === 'select') {
             return `
-                <label class="mono-muted">${escapeHtml(f.label)}
-                    <select id="${fieldId}" class="w-full mt-4">
-                        ${(f.options || []).map(opt => `<option value="${escapeHtml(opt.value)}" ${String(opt.value) === String(f.value) ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+                <label class="mono-muted" style="text-align:left">${escapeHtml(f.label)}
+                    <select id="edit-field-${f.key}" class="w-full mt-4">
+                        ${f.options.map(opt => `<option value="${escapeHtml(opt.value)}" ${opt.value === f.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
                     </select>
                 </label>
             `;
         }
         return `
-            <label class="mono-muted">${escapeHtml(f.label)}
-                <input type="${escapeHtml(f.type || 'text')}" id="${fieldId}" value="${escapeHtml(f.value ?? '')}" class="w-full mt-4" onkeydown="if(event.key==='Enter'){event.preventDefault();saveEditedItem();}">
+            <label class="mono-muted" style="text-align:left">${escapeHtml(f.label)}
+                <input type="${escapeHtml(f.type || 'text')}" id="edit-field-${f.key}" value="${escapeHtml(f.value || '')}" class="w-full mt-4">
             </label>
         `;
     }).join('');
-
-    modal.style.display = 'flex';
-    const firstInput = fieldsEl.querySelector('input, select');
-    if (firstInput) firstInput.focus();
+    document.getElementById('edit-item-modal').style.display = 'flex';
 }
 
-function closeEditModal() {
-    editingContext = null;
-    const modal = document.getElementById('edit-item-modal');
-    if (modal) modal.style.display = 'none';
+function closeEditItemModal() {
+    document.getElementById('edit-item-modal').style.display = 'none';
+    activeEditContext = null;
 }
 
-function saveEditedItem() {
-    if (!editingContext) return;
+function saveEditItemModal() {
+    if (!activeEditContext) return;
     const values = {};
-    editingContext.fields.forEach(f => {
-        const el = document.getElementById(`edit-field-${f.key}`);
-        values[f.key] = el ? el.value : '';
+    activeEditContext.fields.forEach(f => {
+        values[f.key] = document.getElementById(`edit-field-${f.key}`)?.value ?? '';
     });
-    const ok = editingContext.onSave(values);
-    if (ok !== false) {
-        closeEditModal();
-    }
+    const ok = activeEditContext.onSave(values);
+    if (ok === false) return;
+    saveState();
+    renderAll();
+    closeEditItemModal();
+    showToast('Cambios guardados', 'success');
 }
 
-/* Búsqueda Global (Ctrl+K) */
-let globalSearchMatches = [];
-let globalSearchIndex = 0;
-
-function openGlobalSearch() {
-    const modal = document.getElementById('global-search-modal');
-    const input = document.getElementById('global-search-input');
-    if (!modal || !input) return;
-    modal.style.display = 'flex';
-    input.value = '';
-    runGlobalSearch('');
-    input.focus();
+function openSnapshotsModal() {
+    document.getElementById('snapshots-modal').style.display = 'flex';
+    renderSnapshotsList();
 }
 
-function closeGlobalSearch() {
-    const modal = document.getElementById('global-search-modal');
-    if (modal) modal.style.display = 'none';
+function closeSnapshotsModal() {
+    document.getElementById('snapshots-modal').style.display = 'none';
 }
 
-function runGlobalSearch(query) {
-    const q = String(query || '').trim().toLowerCase();
-    const listEl = document.getElementById('global-search-results');
-    if (!listEl) return;
-
-    const pool = [
-        { type: 'Acción', label: 'Ir a Cockpit Diario', action: () => switchWorkspace('cockpit') },
-        { type: 'Acción', label: 'Abrir Live Code Studio', action: () => switchWorkspace('studio') },
-        { type: 'Acción', label: 'Abrir Academia (Kanban / Notas)', action: () => switchWorkspace('academia') },
-        { type: 'Acción', label: 'Abrir Dev & SysAdmin Toolbox', action: () => switchWorkspace('devlab') },
-        { type: 'Acción', label: 'Editar Horario Semanal', action: () => openScheduleModal() },
-        ...(state.tasks || []).map(t => ({
-            type: 'Tarea',
-            label: t.text,
-            action: () => switchWorkspace('cockpit')
-        })),
-        ...(state.deliveries || []).map(d => ({
-            type: 'Entrega',
-            label: `${d.title} (${d.subject})`,
-            action: () => switchWorkspace('cockpit')
-        })),
-        ...(state.snippets || []).map(s => ({
-            type: 'Snippet',
-            label: `${s.title}: ${s.cmd}`,
-            action: () => switchWorkspace('devlab')
-        })),
-        ...(state.bookmarks || []).map(b => ({
-            type: 'Enlace',
-            label: b.title,
-            action: () => {
-                const safe = normalizeExternalUrl(b.url);
-                if (safe) window.open(safe, '_blank', 'noopener,noreferrer');
-            }
-        }))
-    ];
-
-    globalSearchMatches = q
-        ? pool.filter(item => item.label.toLowerCase().includes(q) || item.type.toLowerCase().includes(q))
-        : pool.slice(0, 10);
-    globalSearchIndex = 0;
-    renderGlobalSearchResults();
+function createManualSnapshot(labelPrefix = 'Snapshot') {
+    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+    snaps.unshift({
+        id: generateId('snap'),
+        date: `${labelPrefix} · ${new Date().toLocaleString('es-ES')}`,
+        data: JSON.stringify(appState)
+    });
+    localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps.slice(0, 12)));
+    renderSnapshotsList();
+    showToast('Snapshot local creado', 'success');
 }
 
-function renderGlobalSearchResults() {
-    const listEl = document.getElementById('global-search-results');
-    if (!listEl) return;
-    if (!globalSearchMatches.length) {
-        listEl.innerHTML = '<li class="mono-muted">Sin resultados.</li>';
+function restoreSnapshot(id) {
+    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+    const found = snaps.find(s => s.id === id);
+    if (!found) return;
+    createManualSnapshot('Auto antes de restaurar');
+    appState = mergeState(cloneState(defaultState), JSON.parse(found.data));
+    saveState();
+    renderAll();
+    closeSnapshotsModal();
+    showToast('Snapshot restaurado', 'success');
+}
+
+function renderSnapshotsList() {
+    const container = document.getElementById('snapshots-list-container');
+    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+    if (!snaps.length) {
+        container.innerHTML = `<div class="mono-muted">No hay snapshots guardados aún.</div>`;
         return;
     }
-    listEl.innerHTML = globalSearchMatches.map((m, idx) => `
-        <li class="search-result-item ${idx === globalSearchIndex ? 'selected' : ''}" onclick="executeGlobalSearchItem(${idx})">
-            <span>${escapeHtml(m.label)}</span>
-            <span class="badge-version">${escapeHtml(m.type)}</span>
-        </li>
+    container.innerHTML = snaps.map(s => `
+        <div class="deadline-card-item">
+            <div class="deadline-card-top">
+                <span>📸 ${escapeHtml(s.date)}</span>
+                <button type="button" class="btn-cyan btn-sm" onclick="restoreSnapshot('${s.id}')">Restaurar</button>
+            </div>
+        </div>
     `).join('');
 }
 
-function executeGlobalSearchItem(idx) {
-    const item = globalSearchMatches[idx];
-    closeGlobalSearch();
-    if (item && typeof item.action === 'function') item.action();
+function generateDailySummaryModal() {
+    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const focusMins = appState.studyStats.dailyLog[todayKey] || 0;
+    const doneTasks = appState.tasks.filter(t => t.done).map(t => `- [x] ${t.text}`);
+    const pendingTasks = appState.tasks.filter(t => !t.done).map(t => `- [ ] ${t.text}`);
+
+    const summary = [
+        `# Resumen de Jornada — ${todayKey}`,
+        `- **Tiempo de foco hoy:** ${focusMins} min`,
+        `- **Tareas completadas:** ${doneTasks.length}`,
+        `- **Tareas pendientes:** ${pendingTasks.length}`,
+        `\n## Completadas`,
+        ...(doneTasks.length ? doneTasks : ['- Ninguna todavía']),
+        `\n## Pendientes`,
+        ...(pendingTasks.length ? pendingTasks : ['- ¡Todo al día!'])
+    ].join('\n');
+
+    document.getElementById('daily-summary-output').value = summary;
+    document.getElementById('daily-summary-modal').style.display = 'flex';
 }
 
-function handleGlobalSearchKeydown(event) {
-    if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        if (globalSearchMatches.length) {
-            globalSearchIndex = (globalSearchIndex + 1) % globalSearchMatches.length;
-            renderGlobalSearchResults();
-        }
-    } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        if (globalSearchMatches.length) {
-            globalSearchIndex = (globalSearchIndex - 1 + globalSearchMatches.length) % globalSearchMatches.length;
-            renderGlobalSearchResults();
-        }
-    } else if (event.key === 'Enter') {
-        event.preventDefault();
-        executeGlobalSearchItem(globalSearchIndex);
-    }
+function closeDailySummaryModal() {
+    document.getElementById('daily-summary-modal').style.display = 'none';
 }
 
 function openShortcutsModal() {
@@ -4056,390 +3321,657 @@ function closeShortcutsModal() {
     document.getElementById('shortcuts-modal').style.display = 'none';
 }
 
-function showDailySummaryModal() {
-    const pendingTasks = (state.tasks || []).filter(t => !t.done).length;
-    const pendingDeliv = (state.deliveries || []).filter(d => !d.completed).length;
-    const weatherStr = state.weather?.data ? ` · Clima: ${state.weather.data.temp}°C` : '';
-    showToast(
-        `Hoy: ${state.stats.completedPomos || 0} ciclos (${state.stats.focusMinutesToday || 0}m) · ${pendingTasks} tareas y ${pendingDeliv} entregas pendientes${weatherStr}`,
-        'info'
-    );
-}
-
-function closeAllModals() {
-    closeEditModal();
-    closeScheduleModal();
-    closeSnapshotsModal();
-    closeGlobalSearch();
-    closeShortcutsModal();
-    closeAuthModal();
-}
-
-function initGlobalKeyboardShortcuts() {
-    document.addEventListener('keydown', event => {
-        const tag = document.activeElement?.tagName;
-        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-
-        if (event.key === 'Escape') {
-            closeAllModals();
-            return;
-        }
-
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-            event.preventDefault();
-            openGlobalSearch();
-            return;
-        }
-
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n' && !isTyping) {
-            event.preventDefault();
-            switchWorkspace('cockpit');
-            document.getElementById('new-task-input')?.focus();
-            return;
-        }
-
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p' && !isTyping) {
-            event.preventDefault();
-            if (state.pomodoro.running) pausePomodoro();
-            else startCustomPomodoro();
-            return;
-        }
-
-        if (event.altKey && ['1', '2', '3', '4', '5'].includes(event.key)) {
-            event.preventDefault();
-            const map = { '1': 'cockpit', '2': 'studio', '3': 'academia', '4': 'devlab', '5': 'fonts' };
-            switchWorkspace(map[event.key]);
-            return;
-        }
-
-        if (event.altKey && event.key.toLowerCase() === 'z') {
-            event.preventDefault();
-            toggleZenMode();
-            return;
-        }
-
-        if (event.key === '?' && !isTyping) {
-            event.preventDefault();
-            openShortcutsModal();
-        }
+function closeAllOpenModals() {
+    [
+        'global-search-modal',
+        'schedule-modal',
+        'auth-modal',
+        'snapshots-modal',
+        'note-history-modal',
+        'edit-item-modal',
+        'daily-summary-modal',
+        'shortcuts-modal'
+    ].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
     });
 }
 
-/* ============================================================================
-   UTILIDADES COMUNES, SERVICE WORKER & ARRANQUE
-   ============================================================================ */
-function escapeHtml(str) {
-    return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+/* Exportar / Importar / Vaciar */
+function exportData() {
+    const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devworkspace-backup-${getMadridDateKey()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function copyTextToClipboard(text, successMsg = 'Copiado') {
-    if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text)
-            .then(() => showToast(successMsg, 'success'))
-            .catch(() => fallbackCopy(text, successMsg));
-    } else {
-        fallbackCopy(text, successMsg);
+function importData(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        try {
+            const parsed = JSON.parse(String(e.target?.result || '{}'));
+            createManualSnapshot('Auto antes de importar');
+            appState = mergeState(cloneState(defaultState), parsed);
+            saveState();
+            renderAll();
+            showToast('Backup importado correctamente', 'success');
+        } catch (_) {
+            showToast('Archivo JSON inválido', 'error');
+        } finally {
+            event.target.value = '';
+        }
+    };
+    reader.readAsText(file);
+}
+
+function resetWorkspacePrompt() {
+    if (!confirm('¿Seguro que quieres vaciar todo el workspace local?')) return;
+    createManualSnapshot('Auto antes de vaciar');
+    appState = cloneState(defaultState);
+    saveState();
+    renderAll();
+    showToast('Workspace restaurado a valores iniciales', 'info');
+}
+
+/* --------------------------------------------------------------------------
+   FIREBASE CLOUD SYNC OPCIONAL (INICIALIZACIÓN ÚNICA Y TIMESTAMPS)
+   -------------------------------------------------------------------------- */
+async function getFirebaseModules() {
+    if (!firebaseModulesPromise) {
+        firebaseModulesPromise = Promise.all([
+            import(`${FIREBASE_SDK_BASE}/firebase-app.js`),
+            import(`${FIREBASE_SDK_BASE}/firebase-auth.js`),
+            import(`${FIREBASE_SDK_BASE}/firebase-firestore.js`)
+        ]).then(([appMod, authMod, fsMod]) => ({
+            ...appMod,
+            ...authMod,
+            ...fsMod
+        }));
     }
+    return firebaseModulesPromise;
 }
 
-function fallbackCopy(text, successMsg) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
+async function initFirebaseIfConfigured() {
+    const cfg = window.DEVWORKSPACE_FIREBASE_CONFIG;
+    if (!cfg || !cfg.apiKey || cfg.apiKey.includes('TU_API_KEY')) return;
     try {
-        document.execCommand('copy');
-        showToast(successMsg, 'success');
-    } catch (_) {
-        showToast('No se pudo copiar al portapapeles', 'error');
-    }
-    ta.remove();
-}
+        const fb = await getFirebaseModules();
+        firebaseApp = fb.initializeApp(cfg);
+        firebaseAuth = fb.getAuth(firebaseApp);
+        firebaseDb = fb.getFirestore(firebaseApp);
 
-function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./service-worker.js').then(reg => {
-        reg.addEventListener('updatefound', () => {
-            const nw = reg.installing;
-            if (!nw) return;
-            nw.addEventListener('statechange', () => {
-                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                    persistLocalDebounced.flush();
-                    nw.postMessage({ type: 'SKIP_WAITING' });
-                }
-            });
+        fb.onAuthStateChanged(firebaseAuth, async user => {
+            currentCloudUser = user;
+            const loginBtn = document.getElementById('btn-cloud-login');
+            const widget = document.getElementById('user-profile-widget');
+
+            if (user) {
+                loginBtn?.classList.add('is-hidden');
+                widget?.classList.remove('is-hidden');
+                document.getElementById('user-name').textContent = user.email.split('@')[0];
+                await pullCloudState(user.uid);
+            } else {
+                loginBtn?.classList.remove('is-hidden');
+                widget?.classList.add('is-hidden');
+                pendingCloudUpload = false;
+            }
         });
-    }).catch(() => { /* ignorar en entornos sin SW */ });
+    } catch (_) {
+        updateSyncStatus('error');
+    }
 }
 
+const scheduleCloudSync = createDebouncer(() => {
+    if (currentCloudUser) pushCloudState(currentCloudUser.uid);
+}, SYNC_DEBOUNCE_MS);
+
+function forceCloudSyncNow() {
+    if (!currentCloudUser) {
+        openAuthModal();
+        return;
+    }
+    scheduleCloudSync.cancel();
+    pushCloudState(currentCloudUser.uid);
+}
+
+async function pushCloudState(uid) {
+    if (!firebaseDb) return;
+    updateSyncStatus('saving');
+    try {
+        const { doc, setDoc } = await getFirebaseModules();
+        appState.meta = appState.meta || {};
+        if (!appState.meta.updatedAt) appState.meta.updatedAt = Date.now();
+        await setDoc(doc(firebaseDb, 'workspaces', uid), {
+            state: appState,
+            updatedAt: appState.meta.updatedAt
+        });
+        pendingCloudUpload = false;
+        lastCloudSyncTimestamp = Date.now();
+        updateSyncStatus('ok');
+    } catch (_) {
+        updateSyncStatus('error');
+    }
+}
+
+async function pullCloudState(uid) {
+    if (!firebaseDb) return;
+    updateSyncStatus('saving');
+    try {
+        const { doc, getDoc } = await getFirebaseModules();
+        const snap = await getDoc(doc(firebaseDb, 'workspaces', uid));
+        if (snap.exists() && snap.data().state) {
+            const remoteData = snap.data();
+            const remoteUpdatedAt = Number(remoteData.updatedAt || remoteData.state?.meta?.updatedAt || 0);
+            const localUpdatedAt = Number(appState.meta?.updatedAt || 0);
+
+            if (remoteUpdatedAt >= localUpdatedAt) {
+                isApplyingRemoteState = true;
+                try {
+                    appState = mergeState(cloneState(defaultState), remoteData.state);
+                    saveState({ skipTimestamp: true, skipCloud: true });
+                    renderAll();
+                } finally {
+                    isApplyingRemoteState = false;
+                }
+            } else {
+                await pushCloudState(uid);
+                return;
+            }
+        } else {
+            await pushCloudState(uid);
+            return;
+        }
+        pendingCloudUpload = false;
+        lastCloudSyncTimestamp = Date.now();
+        updateSyncStatus('ok');
+    } catch (_) {
+        updateSyncStatus('error');
+    }
+}
+
+function updateSyncStatus(status) {
+    const badge = document.getElementById('cloud-sync-indicator');
+    const lastEl = document.getElementById('cloud-last-sync');
+    if (badge) {
+        badge.className = 'sync-badge';
+        if (status === 'saving') {
+            badge.classList.add('sync-saving');
+            badge.textContent = 'Sincronizando...';
+        } else if (status === 'error') {
+            badge.classList.add('sync-error');
+            badge.textContent = 'Error Sync';
+        } else {
+            badge.textContent = 'Cloud OK';
+        }
+    }
+    if (lastEl) {
+        if (!navigator.onLine) {
+            lastEl.textContent = 'Sin conexión (cola local)';
+        } else if (status === 'saving' || pendingCloudUpload) {
+            lastEl.textContent = 'Pendiente de subir...';
+        } else if (lastCloudSyncTimestamp > 0) {
+            const timeStr = new Date(lastCloudSyncTimestamp).toLocaleTimeString('es-ES', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+            lastEl.textContent = `Sync ${timeStr}`;
+        }
+    }
+}
+
+function openAuthModal() {
+    document.getElementById('auth-modal').style.display = 'flex';
+}
+
+function closeAuthModal() {
+    document.getElementById('auth-modal').style.display = 'none';
+}
+
+function continueAsGuest() {
+    closeAuthModal();
+    showToast('Trabajando en modo local', 'info');
+}
+
+function toggleAuthMode() {
+    isRegisterMode = !isRegisterMode;
+    document.getElementById('auth-main-btn').textContent = isRegisterMode ? '📝 Crear Cuenta' : '🔑 Iniciar Sesión';
+}
+
+async function handleEmailAuth() {
+    if (!firebaseAuth) return showToast('Configura tu firebaseConfig primero', 'error');
+    const email = document.getElementById('auth-email')?.value.trim();
+    const pass = document.getElementById('auth-password')?.value;
+    if (!email || !pass) return showToast('Introduce correo y contraseña', 'error');
+    try {
+        const { createUserWithEmailAndPassword, signInWithEmailAndPassword } = await getFirebaseModules();
+        if (isRegisterMode) {
+            await createUserWithEmailAndPassword(firebaseAuth, email, pass);
+            showToast('Cuenta creada y conectada', 'success');
+        } else {
+            await signInWithEmailAndPassword(firebaseAuth, email, pass);
+            showToast('Sesión iniciada', 'success');
+        }
+        closeAuthModal();
+    } catch (err) {
+        showToast(`Error Auth: ${err.message}`, 'error');
+    }
+}
+
+async function sendPasswordReset() {
+    if (!firebaseAuth) return showToast('Firebase no configurado', 'error');
+    const email = document.getElementById('auth-email')?.value.trim();
+    if (!email) return showToast('Escribe tu correo electrónico arriba primero', 'error');
+    try {
+        const { sendPasswordResetEmail } = await getFirebaseModules();
+        await sendPasswordResetEmail(firebaseAuth, email);
+        showToast('Enlace de restablecimiento enviado a tu correo', 'success');
+    } catch (err) {
+        showToast(`Error: ${err.message}`, 'error');
+    }
+}
+
+async function logoutUser() {
+    if (!firebaseAuth) return;
+    const { signOut } = await getFirebaseModules();
+    await signOut(firebaseAuth);
+    showToast('Sesión cerrada', 'info');
+}
+
+/* PWA Install Prompt & Service Worker Update */
+window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    document.getElementById('app-install-button')?.classList.remove('is-hidden');
+});
+
+async function installApp() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    document.getElementById('app-install-button')?.classList.add('is-hidden');
+}
+
+function applyServiceWorkerUpdate() {
+    if (waitingServiceWorker) {
+        waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+}
+
+/* --------------------------------------------------------------------------
+   RENDERIZADO GLOBAL E INICIALIZACIÓN
+   -------------------------------------------------------------------------- */
 function renderAll() {
-    renderUserWidget();
-    applyTheme(state.ui.theme || 'cyberpunk');
-    setUiScale(state.ui.uiScale || 100);
-    applyFontsToDocument();
-
-    document.body.classList.toggle('zen-mode-active', Boolean(state.ui.zenMode));
-    document.getElementById('btn-zen-mode')?.classList.toggle('active', Boolean(state.ui.zenMode));
-    document.body.classList.toggle('presentation-mode-active', Boolean(state.ui.presentationMode));
-    document.getElementById('btn-presentation-mode')?.classList.toggle('active', Boolean(state.ui.presentationMode));
-    document.body.classList.toggle('density-compact', Boolean(state.ui.compactMode));
-    document.getElementById('btn-density-mode')?.classList.toggle('active', Boolean(state.ui.compactMode));
-
-    const profSel = document.getElementById('view-profile-select');
-    if (profSel) profSel.value = state.ui.viewProfile || 'default';
-
-    document.querySelectorAll('[data-dfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.dfilter === (state.deliveriesFilter || 'all'));
-    });
-    document.querySelectorAll('[data-tfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tfilter === (state.taskFilter || 'all'));
-    });
-    document.querySelectorAll('[data-bfilter]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.bfilter === (state.taskBlockFilter || 'all'));
-    });
-    const sortSel = document.getElementById('task-sort-select');
-    if (sortSel) sortSel.value = state.taskSort || 'manual';
-
+    applyTheme(appState.theme);
+    applyDensityMode();
+    applyAllAppearance();
     renderScheduleWidget();
     renderDeliveries();
     renderTasks();
-    renderPomodoroDisplay();
-    populatePomodoroTaskSelect();
-    renderStatsAndChart();
+    renderPomodoroTaskSelect();
+    updateStudyStats();
+    setNotesTab(currentNotesTab);
 
-    const activeNoteTab = state.notes?.activeTab || 'general';
-    document.querySelectorAll('[data-ntab]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.ntab === activeNoteTab);
-    });
-    const notesArea = document.getElementById('notes-input');
-    if (notesArea) notesArea.value = state.notes?.tabs?.[activeNoteTab] || '';
-    const stickyArea = document.getElementById('sticky-note-input');
-    if (stickyArea) stickyArea.value = state.notes?.sticky || '';
-    updateNotesMetrics();
-    if (markdownPreviewActive) renderMarkdownPreview();
+    const stickyEl = document.getElementById('sticky-note-input');
+    if (stickyEl && document.activeElement !== stickyEl) {
+        stickyEl.value = appState.stickyNote || '';
+    }
 
-    syncStudioEditorsFromState();
-    switchStudioTab(state.studio?.activeTab || 'html');
-    renderAcademiaAll();
-    renderDevLabAll();
-    renderFontsStudio();
-    updateNotifButtonState();
-    updateConnectionStatus();
+    const titleEl = document.getElementById('studio-project-title');
+    const htmlEl = document.getElementById('code-html');
+    const cssEl = document.getElementById('code-css');
+    const jsEl = document.getElementById('code-js');
 
-    const ws = state.ui.workspace || 'cockpit';
-    document.querySelectorAll('.ws-tab').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.ws === ws);
-    });
-    document.querySelectorAll('.workspace-view').forEach(sec => {
-        sec.classList.toggle('active', sec.id === `ws-${ws}`);
-    });
+    if (titleEl && document.activeElement !== titleEl) titleEl.value = appState.studioCurrent.title || 'Mi Proyecto Web';
+    if (htmlEl && document.activeElement !== htmlEl) htmlEl.value = appState.studioCurrent.html || '';
+    if (cssEl && document.activeElement !== cssEl) cssEl.value = appState.studioCurrent.css || '';
+    if (jsEl && document.activeElement !== jsEl) jsEl.value = appState.studioCurrent.js || '';
+
+    renderStudioSavedProjects();
+    renderKanban();
+    renderGrades();
+    renderFlashcards();
+    renderBugLogs();
+    renderDoubts();
+    renderTeamProjects();
+    renderServers();
+    renderInfraChangelog();
+    renderSnippets();
+    renderBookmarks();
+    updateChmodCalc();
+    explainCronExpr();
+    fetchLocalWeather();
+    switchWorkspace(appState.activeWorkspace || 'cockpit');
 }
 
-window.addEventListener('message', event => {
-    if (event.data?.source === 'devworkspace-studio') {
-        appendStudioConsole(event.data.level || 'log', event.data.text || '');
+function updateConnectionStatus() {
+    const badge = document.getElementById('connection-status');
+    if (!badge) return;
+    const online = navigator.onLine;
+    badge.textContent = online ? '🟢 En línea' : '🟡 Sin conexión (Offline)';
+    badge.classList.toggle('connection-online', online);
+    badge.classList.toggle('connection-offline', !online);
+    if (online && currentCloudUser && pendingCloudUpload) {
+        pushCloudState(currentCloudUser.uid);
+    } else if (!online && currentCloudUser) {
+        updateSyncStatus('ok');
     }
+}
+
+/* --------------------------------------------------------------------------
+   EVENT LISTENERS GLOBALES
+   -------------------------------------------------------------------------- */
+document.addEventListener('DOMContentLoaded', () => {
+    loadLocalState();
+    renderAll();
+    initKanbanDragAndDrop();
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./service-worker.js')
+            .then(reg => {
+                if (reg.waiting) {
+                    waitingServiceWorker = reg.waiting;
+                    document.getElementById('sw-update-banner')?.classList.remove('is-hidden');
+                }
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    if (!newWorker) return;
+                    newWorker.addEventListener('statechange', () => {
+                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                            waitingServiceWorker = newWorker;
+                            document.getElementById('sw-update-banner')?.classList.remove('is-hidden');
+                        }
+                    });
+                });
+            })
+            .catch(() => {});
+
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (refreshing) return;
+            refreshing = true;
+            window.location.reload();
+        });
+    }
+
+    syncRealTimeNetwork();
+    setInterval(() => {
+        updateClockDisplay();
+        renderScheduleWidget();
+        checkDueDeliveryNotifications();
+    }, 1000);
+
+    /* Listeners en vivo de Scratchpad & Sticky */
+    document.getElementById('scratchpad')?.addEventListener('input', e => {
+        appState.notes[currentNotesTab] = e.target.value;
+        updateScratchpadMetrics();
+        saveState();
+    });
+
+    document.getElementById('sticky-note-input')?.addEventListener('input', e => {
+        appState.stickyNote = e.target.value;
+        saveState();
+    });
+
+    /* Listeners en vivo de Live Code Studio */
+    const scheduleStudioAutoRun = createDebouncer(() => {
+        if (document.getElementById('studio-autorun')?.checked) {
+            runStudioPreview();
+        }
+    }, 350);
+
+    ['code-html', 'code-css', 'code-js', 'studio-project-title'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => {
+            syncStudioStateFromInputs();
+            updateStudioEditorMetrics();
+            saveState();
+            scheduleStudioAutoRun();
+        });
+    });
+
+    /* Soporte de tecla Tab en editores de código */
+    ['code-html', 'code-css', 'code-js'].forEach(id => {
+        document.getElementById(id)?.addEventListener('keydown', e => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const el = e.target;
+                const start = el.selectionStart;
+                const end = el.selectionEnd;
+                el.value = el.value.substring(0, start) + '  ' + el.value.substring(end);
+                el.selectionStart = el.selectionEnd = start + 2;
+                syncStudioStateFromInputs();
+                saveState();
+            }
+        });
+    });
+
+    /* Mensajes de consola desde el iframe del Studio */
+    window.addEventListener('message', event => {
+        const iframe = document.getElementById('studio-preview-iframe');
+        if (!iframe || event.source !== iframe.contentWindow) return;
+        if (event.origin !== STUDIO_IFRAME_ORIGIN && event.origin !== window.location.origin) return;
+        if (event.data && event.data.source === 'devworkspace-studio') {
+            const level = ['log', 'warn', 'error'].includes(event.data.level) ? event.data.level : 'log';
+            const time = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            studioConsoleLogs.push({ level, msg: event.data.msg, time });
+            renderStudioConsole();
+        }
+    });
+
+    /* Selector de tema */
+    document.getElementById('theme-select')?.addEventListener('change', e => applyTheme(e.target.value));
+
+    /* Atajos de teclado globales */
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            closeAllOpenModals();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            openGlobalSearch();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+            e.preventDefault();
+            switchWorkspace('cockpit');
+            document.getElementById('task-text')?.focus();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+            e.preventDefault();
+            if (pomoInterval) stopPomodoro();
+            else startCustomPomodoro('focus');
+        } else if (e.altKey && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            toggleZenMode();
+        } else if (e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+            e.preventDefault();
+            const map = { '1': 'cockpit', '2': 'studio', '3': 'academy', '4': 'devlab', '5': 'fonts' };
+            switchWorkspace(map[e.key]);
+        } else if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+            openShortcutsModal();
+        }
+    });
+
+    window.addEventListener('online', updateConnectionStatus);
+    window.addEventListener('offline', updateConnectionStatus);
+    updateConnectionStatus();
+
+    initFirebaseIfConfigured();
 });
 
-window.addEventListener('online', updateConnectionStatus);
-window.addEventListener('offline', updateConnectionStatus);
-window.addEventListener('beforeunload', () => {
-    persistLocalDebounced.flush();
-});
-
+/* Exponer API pública para manejadores inline del HTML */
 Object.assign(window, {
     switchWorkspace,
-    applyViewProfile,
-    applyTheme,
-    updateCustomThemeFromPickers,
-    resetCustomTheme,
-    exportCustomThemeJson,
-    importCustomThemeJson,
-    setUiScale,
+    applyWorkspacePreset,
     toggleZenMode,
     togglePresentationMode,
     toggleDensityMode,
-    addCustomGoogleFont,
-    quickLoadFont,
-    applyFontAssignment,
-    removeLoadedFont,
-    updateFontPreview,
+    toggleWeatherWidget,
+    generateDailySummaryModal,
+    closeDailySummaryModal,
+    openGlobalSearch,
+    closeGlobalSearch,
+    filterGlobalSearch,
+    handleGlobalSearchKeydown,
+    openShortcutsModal,
+    closeShortcutsModal,
+    openSnapshotsModal,
+    closeSnapshotsModal,
+    createManualSnapshot,
+    restoreSnapshot,
     syncRealTimeNetwork,
     toggleScheduleViewMode,
     openScheduleModal,
     closeScheduleModal,
     addScheduleClass,
-    editScheduleClass,
     deleteScheduleClass,
     clearSchedule,
     exportScheduleJson,
     importScheduleJson,
+    toggleForm,
+    enableDeadlineNotifications,
     setDeliveriesFilter,
     addDelivery,
     toggleDeliveryDone,
     deleteDelivery,
-    editDelivery,
-    requestNotificationPermission,
+    editDeliveryPrompt,
+    exportTasksMarkdown,
     setTaskFilter,
     setTaskBlockFilter,
     setTaskSort,
     addTask,
     toggleTaskDone,
     deleteTask,
-    editTask,
-    addSubtask,
-    toggleSubtask,
-    deleteSubtask,
-    clearCompletedTasks,
-    exportTasksMarkdown,
-    setPomodoroMode,
-    updatePomodoroDurations,
+    editTaskPrompt,
+    addTaskSubtask,
+    toggleTaskSubtask,
+    deleteTaskSubtask,
+    setPomodoroLinkedTask,
     startCustomPomodoro,
-    pausePomodoro,
-    resetPomodoro,
-    logCompletedPomodoro,
-    changeAmbientSound,
-    setAmbientVolume,
-    switchNoteTab,
-    handleNotesInput,
-    handleStickyInput,
-    clearStickyNote,
-    formatNoteSelection,
-    insertNoteTemplate,
-    insertTimestamp,
-    insertCodeBlock,
-    replaceInCurrentNote,
-    toggleMarkdownPreview,
+    stopPomodoro,
+    toggleNoiseGenerator,
+    handleAudioTypeChange,
+    updateAudioVolume,
+    toggleScratchpadPreview,
+    toggleScratchpadFind,
     openNoteHistoryModal,
-    copyNotes,
-    downloadNotes,
-    switchStudioTab,
-    handleStudioCodeInput,
-    handleEditorTab,
-    toggleStudioAutoRun,
-    setStudioEditorFont,
+    closeNoteHistoryModal,
+    saveNoteRevisionManual,
+    restoreNoteRevision,
+    setNotesTab,
+    wrapScratchpadSelection,
+    insertNoteTemplate,
+    insertNoteTimestamp,
+    insertNoteCodeBlock,
+    toolCopy,
+    toolDownload,
+    replaceInScratchpad,
+    copyStickyNote,
+    clearStickyNote,
     loadStudioTemplate,
+    injectStudioCdn,
+    applyFontToStudioPreview,
     runStudioPreview,
-    clearStudioConsole,
     formatStudioCode,
-    setPreviewViewport,
-    toggleStudioFullscreen,
-    inspectStudioDom,
     saveStudioProject,
-    toggleStudioSavedProjects,
-    loadStudioSavedProject,
-    deleteStudioSavedProject,
-    exportStudioHtmlFile,
+    exportStudioSingleHtml,
     importStudioHtmlFile,
-    toggleExamReviewMode,
-    addKanbanItem,
-    moveKanbanItem,
-    deleteKanbanItem,
+    toggleStudioFullscreen,
+    switchStudioEditorTab,
+    inspectStudioDomStructure,
+    setStudioViewport,
+    clearStudioConsole,
+    renderStudioConsole,
+    loadSavedStudioProject,
+    deleteSavedStudioProject,
+    toggleExamCramFilter,
+    addKanbanTask,
+    moveKanbanTask,
+    deleteKanbanTask,
     handleKanbanDragStart,
     handleKanbanDragEnd,
-    handleKanbanDragOver,
-    handleKanbanDragLeave,
-    handleKanbanDrop,
     addGradeSubject,
     addGradeItem,
     deleteGradeItem,
     deleteGradeSubject,
-    switchStudyHubTab,
+    exportStudyHubMarkdown,
+    setStudyHubTab,
+    renderFlashcards,
     addFlashcard,
-    flipFlashcard,
+    flipCurrentFlashcard,
     nextFlashcard,
-    prevFlashcard,
     markFlashcardStatus,
     deleteCurrentFlashcard,
-    renderFlashcards,
+    renderBugLogs,
     addBugLog,
     deleteBugLog,
-    addDoubt,
+    addClassDoubt,
     toggleDoubtResolved,
-    deleteDoubt,
+    deleteClassDoubt,
     calculateStudyPlan,
-    addProject,
-    deleteProject,
-    switchToolboxTool,
-    tbCopyOutput,
+    addTeamProject,
+    deleteTeamProject,
+    setToolboxTab,
     tbFormatJson,
-    tbFormatSql,
-    tbBase64,
-    tbUrlEncode,
-    tbDecodeJwt,
-    tbGenerateSha256,
-    tbTestRegex,
-    tbComputeDiff,
-    tbCalcSubnet,
-    convertNumberBase,
-    calcChmod,
-    tbExplainCron,
-    tbCsvToJson,
     tbJsonToCsv,
-    generateMockUser,
+    tbCsvToJson,
+    tbFormatSql,
+    copyElementValue,
+    tbEncodeAction,
+    tbDecodeJwt,
+    tbComputeHashes,
+    runRegexTester,
+    runSimpleDiff,
+    calculateSubnet,
+    convertNumberBase,
+    updateChmodCalc,
+    copyChmodCmd,
+    explainCronExpr,
+    generateMockUsers,
     generateUuidsAndDni,
-    generateStrongPassword,
-    generateDockerFiles,
+    generateSecurePassword,
+    loadBoilerplate,
+    renderServers,
     addServer,
     deleteServer,
-    addChangelogEntry,
-    deleteChangelogEntry,
-    addSnippet,
-    deleteSnippet,
+    exportServersJson,
+    copyTextToClipboard,
+    addInfraChangelog,
     renderSnippets,
+    addCustomSnippet,
+    deleteCustomSnippet,
     addBookmark,
     deleteBookmark,
-    toggleForm,
-    closeEditModal,
-    saveEditedItem,
-    openSnapshotsModal,
-    closeSnapshotsModal,
-    createManualSnapshot,
-    restoreSnapshot,
-    deleteSnapshot,
-    openGlobalSearch,
-    closeGlobalSearch,
-    runGlobalSearch,
-    executeGlobalSearchItem,
-    handleGlobalSearchKeydown,
-    openShortcutsModal,
-    closeShortcutsModal,
-    showDailySummaryModal,
-    handleAuthButton,
-    forceCloudSync,
+    loadGoogleFontByName,
+    saveGoogleFontFavorite,
+    quickLoadGoogleFont,
+    removeGoogleFontFavorite,
+    updateFontPlaygroundStyle,
+    applyLoadedFontToUi,
+    applyLoadedFontToStudio,
+    updateAppearanceSettings,
+    previewCustomThemeColors,
+    activateCustomTheme,
+    exportCustomThemeJson,
+    importCustomThemeJson,
+    resetAppearanceDefaults,
     openAuthModal,
     closeAuthModal,
+    handleEmailAuth,
     toggleAuthMode,
-    submitAuthForm,
-    loginWithGoogle,
-    editUserName,
+    sendPasswordReset,
+    continueAsGuest,
+    logoutUser,
+    forceCloudSyncNow,
+    closeEditItemModal,
+    saveEditItemModal,
+    resetWorkspacePrompt,
     exportData,
     importData,
-    resetAllData,
-    copyTextToClipboard
-});
-
-document.addEventListener('DOMContentLoaded', () => {
-    loadState();
-    renderAll();
-    updateClock();
-    setInterval(() => {
-        updateClock();
-        checkDeadlineAlerts();
-    }, 1000);
-    syncRealTimeNetwork();
-    fetchWeatherIfNeeded();
-    initGlobalKeyboardShortcuts();
-    registerServiceWorker();
-    initFirebaseIfConfigured();
-    if (state.ui.workspace === 'studio') {
-        runStudioPreview();
-    }
+    installApp,
+    applyServiceWorkerUpdate
 });

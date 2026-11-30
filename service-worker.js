@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devworkspace-v7_1-shell-v8';
+const CACHE_NAME = 'devworkspace-v7-shell-v7';
 const APP_SHELL = [
     './',
     './index.html',
@@ -39,19 +39,17 @@ self.addEventListener('fetch', event => {
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-    const indexUrl = new URL('./index.html', self.location.href).href;
-
     if (request.mode === 'navigate') {
         event.respondWith(
             fetch(request)
                 .then(response => {
                     if (response && response.ok) {
                         const copy = response.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put(indexUrl, copy));
+                        caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy));
                     }
                     return response;
                 })
-                .catch(async () => (await caches.match(request)) || (await caches.match(indexUrl)) || Response.error())
+                .catch(async () => (await caches.match(request)) || caches.match('./index.html'))
         );
         return;
     }
@@ -59,15 +57,13 @@ self.addEventListener('fetch', event => {
     event.respondWith(
         caches.match(request).then(cached => {
             if (cached) return cached;
-            return fetch(request)
-                .then(response => {
-                    if (response && response.ok && response.type === 'basic') {
-                        const copy = response.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-                    }
-                    return response;
-                })
-                .catch(() => Response.error());
+            return fetch(request).then(response => {
+                if (response && response.ok && response.type === 'basic') {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+                }
+                return response;
+            });
         })
     );
 });

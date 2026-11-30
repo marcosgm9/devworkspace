@@ -1,1169 +1,1196 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="cyberpunk">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#060813">
-<title>DevWorkspace v7.1 — Studio Edition</title>
-<link rel="manifest" href="./manifest.json">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link id="google-fonts-base" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
-<link id="google-fonts-dynamic" rel="stylesheet" href="">
-<link rel="stylesheet" href="./style.css">
-
-<!-- Configuración de Firebase (opcional para sincronización en nube) -->
-<script>
-window.DEVWORKSPACE_FIREBASE_CONFIG = {
-    apiKey: "",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: "",
-    measurementId: ""
-};
-</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevWorkspace v7.1 - Studio Edition</title>
+    <meta name="description" content="Workspace personal para estudiar, organizar tareas y desarrollar proyectos.">
+    <meta name="theme-color" content="#060813">
+    <link rel="icon" href="./icon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link id="dynamic-google-fonts" rel="stylesheet" href="">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<!-- =========================================================
-     HEADER PRINCIPAL DE STUDIO WORKSPACE
-     ========================================================= -->
-<header class="main-header">
-    <div class="header-left">
-        <div class="brand-box">
-            <span class="brand-logo">&lt;/&gt;</span>
-            <h1>DevWorkspace</h1>
-        </div>
-        <span class="badge-version">v7.1 STUDIO</span>
+    <!-- ==========================================================
+         HEADER PRINCIPAL
+         ========================================================== -->
+    <header class="main-header">
+        <div class="header-left">
+            <div class="brand-box">
+                <span class="brand-logo">&gt;_</span>
+                <h1>DevWorkspace</h1>
+                <span class="badge-version">v7.1 STUDIO</span>
+            </div>
 
+            <div id="user-profile-widget" class="user-profile-widget is-hidden">
+                <span class="user-status-dot"></span>
+                <span id="user-name">Conectado</span>
+                <span id="cloud-sync-indicator" class="sync-badge">Cloud OK</span>
+                <span id="cloud-last-sync" class="mono-muted">Sin cambios pendientes</span>
+                <button type="button" id="btn-force-sync" onclick="forceCloudSyncNow()" class="btn-icon" title="Forzar sincronización ahora" aria-label="Forzar sincronización">🔄</button>
+                <button type="button" onclick="logoutUser()" class="btn-icon" title="Cerrar Sesión" aria-label="Cerrar Sesión">🚪</button>
+            </div>
+
+            <button type="button" id="btn-cloud-login" onclick="openAuthModal()" class="btn-pill-header" title="Sincronizar con Firebase">
+                ☁️ Cloud
+            </button>
+        </div>
+
+        <!-- NAVEGACIÓN DE WORKSPACES -->
         <nav class="workspace-nav" aria-label="Espacios de trabajo">
-            <button type="button" class="ws-tab active" data-ws="cockpit" onclick="switchWorkspace('cockpit')">Cockpit</button>
-            <button type="button" class="ws-tab" data-ws="studio" onclick="switchWorkspace('studio')">Live Code Studio</button>
-            <button type="button" class="ws-tab" data-ws="academia" onclick="switchWorkspace('academia')">Academia</button>
-            <button type="button" class="ws-tab" data-ws="devlab" onclick="switchWorkspace('devlab')">Dev &amp; Lab</button>
-            <button type="button" class="ws-tab" data-ws="fonts" onclick="switchWorkspace('fonts')">Fonts &amp; Temas</button>
+            <button type="button" class="ws-tab active" data-ws="cockpit" onclick="switchWorkspace('cockpit')">
+                🏠 Cockpit
+            </button>
+            <button type="button" class="ws-tab" data-ws="studio" onclick="switchWorkspace('studio')">
+                💻 Live Code Studio
+            </button>
+            <button type="button" class="ws-tab" data-ws="academy" onclick="switchWorkspace('academy')">
+                🎓 Academia
+            </button>
+            <button type="button" class="ws-tab" data-ws="devlab" onclick="switchWorkspace('devlab')">
+                🛠️ Dev &amp; Lab
+            </button>
+            <button type="button" class="ws-tab" data-ws="fonts" onclick="switchWorkspace('fonts')">
+                🎨 Fonts &amp; Temas
+            </button>
         </nav>
-    </div>
 
-    <div class="header-right">
-        <div id="user-profile-widget" class="user-profile-widget">
-            <span class="user-status-dot" title="Estado de sesión"></span>
-            <span id="user-name" onclick="editUserName()" title="Clic para editar nombre">Invitado</span>
-            <span id="sync-status-badge" class="sync-badge" title="Estado de sincronización">Local</span>
-            <button type="button" id="btn-auth-action" class="btn-pill-header" onclick="handleAuthButton()">Cloud</button>
-            <button type="button" id="btn-sync-now" class="btn-pill-header is-hidden" onclick="forceCloudSync()">Sync</button>
+        <div class="header-right">
+            <button type="button" onclick="openGlobalSearch()" class="btn-quick-search" title="Buscador Global (Ctrl+K)">
+                🔍 <span class="hide-sm">Buscar</span> <kbd>Ctrl+K</kbd>
+            </button>
+
+            <button type="button" id="btn-present-mode" onclick="togglePresentationMode()" class="btn-pill-header" title="Modo Clase / Ocultar datos sensibles">
+                🛡️ Clase
+            </button>
+
+            <button type="button" id="btn-zen-mode" onclick="toggleZenMode()" class="btn-pill-header" title="Modo Zen (Alt+Z)">
+                🧘 Zen
+            </button>
+
+            <button type="button" onclick="openShortcutsModal()" class="btn-pill-header" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
+                ⌨️
+            </button>
+            <button type="button" id="app-install-button" onclick="installApp()" class="btn-pill-header is-hidden">
+                📲 Instalar
+            </button>
+
+            <div id="clock-container" onclick="syncRealTimeNetwork()" title="Clic para sincronizar hora real (Madrid)">
+                <div id="time">00:00:00</div>
+                <div id="date">---</div>
+                <div id="net-status" class="net-status">🔄 Sincronizando...</div>
+            </div>
         </div>
+    </header>
 
-        <button type="button" class="btn-quick-search" onclick="openGlobalSearch()" title="Búsqueda rápida (Ctrl+K)">
-            <span>Buscar</span>
-            <kbd>Ctrl+K</kbd>
-        </button>
-
-        <button type="button" class="btn-pill-header" onclick="openSnapshotsModal()" title="Snapshots y versiones">Snapshots</button>
-        <button type="button" class="btn-pill-header" onclick="showDailySummaryModal()" title="Resumen del día">Resumen</button>
-        <button type="button" class="btn-pill-header" onclick="openShortcutsModal()" title="Atajos de teclado (?)">?</button>
-
-        <div id="clock-container" onclick="syncRealTimeNetwork()" title="Clic para sincronizar hora real (Europe/Madrid)">
-            <div id="time">00:00:00</div>
-            <div id="date">--/--/---- <span id="net-status" class="net-status">●</span></div>
-        </div>
-    </div>
-</header>
-
-<!-- =========================================================
-     BARRA SECUNDARIA: PERFILES DE VISTA, TEMA Y MODOS RÁPIDOS
-     ========================================================= -->
-<section class="sub-toolbar" aria-label="Controles de vista y tema">
-    <div class="sub-toolbar-left">
-        <span class="toolbar-label">Perfil:</span>
-        <select id="view-profile-select" class="compact-select" onchange="applyViewProfile(this.value)">
-            <option value="default">Estándar Completo</option>
-            <option value="today">Hoy / Enfoque</option>
-            <option value="exam">Modo Examen</option>
-            <option value="dev">Modo Dev &amp; Code</option>
-            <option value="sysadmin">Modo SysAdmin</option>
-        </select>
-
-        <span class="toolbar-label">Tema:</span>
-        <select id="theme-select" class="compact-select" onchange="applyTheme(this.value)">
-            <option value="cyberpunk">Cyberpunk</option>
-            <option value="dracula">Dracula</option>
-            <option value="valorant">Valorant</option>
-            <option value="minecraft">Minecraft</option>
-            <option value="retro">Retro CRT</option>
-            <option value="daylight">Daylight</option>
-            <option value="custom">Personalizado</option>
-        </select>
-
-        <button type="button" id="btn-zen-mode" class="btn-pill-sub" onclick="toggleZenMode()">Zen</button>
-        <button type="button" id="btn-presentation-mode" class="btn-pill-sub" onclick="togglePresentationMode()">Modo Clase</button>
-        <button type="button" id="btn-density-mode" class="btn-pill-sub" onclick="toggleDensityMode()">Compacto</button>
-    </div>
-
-    <div class="sub-toolbar-right">
-        <span id="active-fonts-indicator" class="mono-muted">UI: Inter · Code: JetBrains Mono</span>
-        <button type="button" class="btn-pill-sub" onclick="switchWorkspace('fonts')">Tipografías</button>
-    </div>
-</section>
-
-<!-- =========================================================
-     WORKSPACE 1: COCKPIT DIARIO
-     ========================================================= -->
-<main id="ws-cockpit" class="workspace-view active">
-    <div class="grid-2-col">
-        <!-- Columna Izquierda: Horario, Entregas y Tareas -->
-        <div class="ws-column">
-            <!-- Horario y Clase Actual -->
-            <section class="card" id="card-schedule">
-                <div class="card-header">
-                    <span class="card-title-text">Horario &amp; Clase Actual</span>
-                    <div class="card-actions">
-                        <button type="button" class="btn-sm btn-ghost" onclick="toggleScheduleViewMode()">Tabla / Hoy</button>
-                        <button type="button" class="btn-sm btn-cyan" onclick="openScheduleModal()">Editar Horario</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div id="schedule-widget" class="schedule-widget"></div>
-                </div>
-            </section>
-
-            <!-- Entregas y Exámenes -->
-            <section class="card" id="card-deliveries">
-                <div class="card-header">
-                    <span class="card-title-text">Entregas &amp; Exámenes</span>
-                    <div class="card-actions">
-                        <button type="button" id="btn-notif-status" class="btn-sm btn-ghost" onclick="requestNotificationPermission()">Alertas</button>
-                        <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-delivery')">+ Añadir</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="filter-pills-row">
-                        <button type="button" class="pill-btn active" data-dfilter="all" onclick="setDeliveriesFilter('all')">Todas</button>
-                        <button type="button" class="pill-btn" data-dfilter="pending" onclick="setDeliveriesFilter('pending')">Pendientes</button>
-                        <button type="button" class="pill-btn" data-dfilter="soon" onclick="setDeliveriesFilter('soon')">Próximas 48h</button>
-                        <button type="button" class="pill-btn" data-dfilter="exam" onclick="setDeliveriesFilter('exam')">Exámenes</button>
-                        <button type="button" class="pill-btn" data-dfilter="practice" onclick="setDeliveriesFilter('practice')">Prácticas</button>
-                    </div>
-
-                    <div id="form-delivery" class="collapsible-panel">
-                        <div class="form-grid-2">
-                            <input type="text" id="deliv-title" placeholder="Título (ej: Entrega API REST)">
-                            <input type="text" id="deliv-subject" placeholder="Asignatura (ej: PSP)">
-                            <select id="deliv-type">
-                                <option value="practice">Práctica / Entrega</option>
-                                <option value="exam">Examen</option>
-                                <option value="project">Proyecto</option>
-                            </select>
-                            <input type="datetime-local" id="deliv-datetime">
-                        </div>
-                        <div class="form-inline-row mt-6">
-                            <span class="mono-muted">Avisar antes (min):</span>
-                            <input type="number" id="deliv-alert-mins" value="60" min="5" max="1440" class="w-75">
-                            <button type="button" class="btn-sm btn-green" onclick="addDelivery()">Guardar entrega</button>
-                        </div>
-                    </div>
-
-                    <div id="deliveries-list" class="scroll-list-md"></div>
-                </div>
-            </section>
-
-            <!-- Tareas y Subtareas -->
-            <section class="card" id="card-tasks">
-                <div class="card-header">
-                    <span class="card-title-text">Tareas &amp; Subtareas</span>
-                    <div class="card-actions">
-                        <span id="tasks-counter" class="header-badge-muted">0/0</span>
-                        <button type="button" class="btn-sm btn-ghost" onclick="exportTasksMarkdown()">MD</button>
-                        <button type="button" class="btn-sm btn-danger" onclick="clearCompletedTasks()">Limpiar hechas</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="filter-pills-row">
-                        <button type="button" class="pill-btn active" data-tfilter="all" onclick="setTaskFilter('all')">Todas</button>
-                        <button type="button" class="pill-btn" data-tfilter="pending" onclick="setTaskFilter('pending')">Pendientes</button>
-                        <button type="button" class="pill-btn" data-tfilter="done" onclick="setTaskFilter('done')">Hechas</button>
-                        <button type="button" class="pill-btn" data-tfilter="today" onclick="setTaskFilter('today')">Hoy</button>
-                        <button type="button" class="pill-btn" data-tfilter="overdue" onclick="setTaskFilter('overdue')">Atrasadas</button>
-                    </div>
-
-                    <div class="task-toolbar">
-                        <div class="filter-pills-row">
-                            <button type="button" class="pill-btn active" data-bfilter="all" onclick="setTaskBlockFilter('all')">Todo día</button>
-                            <button type="button" class="pill-btn" data-bfilter="morning" onclick="setTaskBlockFilter('morning')">Mañana</button>
-                            <button type="button" class="pill-btn" data-bfilter="afternoon" onclick="setTaskBlockFilter('afternoon')">Tarde</button>
-                            <button type="button" class="pill-btn" data-bfilter="night" onclick="setTaskBlockFilter('night')">Noche</button>
-                        </div>
-                        <select id="task-sort-select" class="compact-select" onchange="setTaskSort(this.value)">
-                            <option value="manual">Orden manual</option>
-                            <option value="priority">Prioridad</option>
-                            <option value="date">Fecha</option>
-                        </select>
-                    </div>
-
-                    <ul id="tasks-list" class="clean-list scroll-list-lg"></ul>
-
-                    <div class="quick-add-row">
-                        <input type="text" id="new-task-input" placeholder="Nueva tarea..." onkeydown="if(event.key==='Enter') addTask()">
-                        <select id="new-task-priority" title="Prioridad">
-                            <option value="normal">Normal</option>
-                            <option value="high">Alta</option>
-                            <option value="low">Baja</option>
-                        </select>
-                        <select id="new-task-block" title="Bloque horario">
-                            <option value="morning">Mañana</option>
-                            <option value="afternoon">Tarde</option>
-                            <option value="night">Noche</option>
-                        </select>
-                        <select id="new-task-repeat" title="Repetición">
-                            <option value="none">Sin repetir</option>
-                            <option value="daily">Diaria</option>
-                            <option value="weekly">Semanal</option>
-                            <option value="monthly">Mensual</option>
-                        </select>
-                        <input type="date" id="new-task-date">
-                        <button type="button" class="btn-sm btn-green" onclick="addTask()">Añadir</button>
-                    </div>
-                </div>
-            </section>
-        </div>
-
-        <!-- Columna Derecha: Pomodoro, Métricas y Scratchpad -->
-        <div class="ws-column">
-            <!-- Pomodoro, Audio Ambiente y Estadísticas -->
-            <section class="card sensitive-blur" id="card-pomodoro">
-                <div class="card-header">
-                    <span class="card-title-text">Pomodoro &amp; Métricas</span>
-                    <div class="card-actions">
-                        <select id="pomo-mode-select" class="compact-select" onchange="setPomodoroMode(this.value)">
-                            <option value="focus">Foco</option>
-                            <option value="break">Descanso</option>
-                            <option value="exam_sim">Simulacro Examen (50m)</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="pomo-hero">
-                        <div id="pomodoro-display" class="pomodoro-display">25:00</div>
-                        <div class="pomo-inputs">
-                            <label>Foco (min): <input type="number" id="pomo-focus-time" value="25" min="1" max="180" onchange="updatePomodoroDurations()"></label>
-                            <label>Descanso (min): <input type="number" id="pomo-break-time" value="5" min="1" max="60" onchange="updatePomodoroDurations()"></label>
-                        </div>
-                        <div class="form-inline-row w-full">
-                            <span class="mono-muted">Vincular tarea:</span>
-                            <select id="pomo-linked-task" class="compact-select w-full"></select>
-                        </div>
-                        <div class="pomo-buttons">
-                            <button type="button" id="btn-pomo-start" class="btn-sm btn-green" onclick="startCustomPomodoro()">Iniciar</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="pausePomodoro()">Pausar</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="resetPomodoro()">Reset</button>
-                            <button type="button" class="btn-sm btn-violet" onclick="logCompletedPomodoro(true)">+1 Ciclo</button>
-                        </div>
-                    </div>
-
-                    <!-- Generador de Audio Ambiental -->
-                    <div class="audio-strip">
-                        <div id="audio-wave" class="audio-wave-visualizer">
-                            <div class="audio-bar"></div><div class="audio-bar"></div><div class="audio-bar"></div><div class="audio-bar"></div>
-                        </div>
-                        <select id="ambient-sound-select" class="compact-select" onchange="changeAmbientSound(this.value)">
-                            <option value="none">Audio: Silencio</option>
-                            <option value="brown">Ruido Marrón (Focus)</option>
-                            <option value="pink">Ruido Rosa (Suave)</option>
-                            <option value="rain">Lluvia Filtrada</option>
-                            <option value="binaural_alpha">Binaural Alpha (10Hz)</option>
-                            <option value="binaural_theta">Binaural Theta (6Hz)</option>
-                        </select>
-                        <input type="range" id="ambient-volume" min="0" max="1" step="0.02" value="0.25" oninput="setAmbientVolume(this.value)" title="Volumen">
-                    </div>
-
-                    <!-- KPIs -->
-                    <div class="stats-grid-4">
-                        <div class="stat-box">
-                            <div id="stat-pomos-today" class="stat-val">0</div>
-                            <div class="stat-lbl">Ciclos hoy</div>
-                        </div>
-                        <div class="stat-box">
-                            <div id="stat-focus-mins" class="stat-val">0m</div>
-                            <div class="stat-lbl">Foco hoy</div>
-                        </div>
-                        <div class="stat-box">
-                            <div id="stat-streak-days" class="stat-val">0d</div>
-                            <div class="stat-lbl">Racha</div>
-                        </div>
-                        <div class="stat-box">
-                            <div id="stat-tasks-rate" class="stat-val">0%</div>
-                            <div class="stat-lbl">Tareas</div>
-                        </div>
-                    </div>
-
-                    <!-- Gráfico 7 días -->
-                    <div class="chart-container">
-                        <div class="chart-header">
-                            <span>Minutos de foco (últimos 7 días)</span>
-                            <span id="chart-total-week">0m total</span>
-                        </div>
-                        <div id="focus-chart-bars" class="svg-chart-bars"></div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Scratchpad Markdown & Nota Rápida -->
-            <section class="card sensitive-blur" id="card-notes">
-                <div class="card-header">
-                    <span class="card-title-text">Scratchpad &amp; Nota Rápida</span>
-                    <div class="card-actions">
-                        <button type="button" id="btn-md-preview" class="btn-sm btn-ghost" onclick="toggleMarkdownPreview()">Preview MD</button>
-                        <button type="button" class="btn-sm btn-ghost" onclick="openNoteHistoryModal()">Historial</button>
-                        <button type="button" class="btn-sm btn-cyan" onclick="copyNotes()">Copiar</button>
-                        <button type="button" class="btn-sm btn-green" onclick="downloadNotes()">.MD</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="scratchpad-toolbar">
-                        <div class="filter-pills-row">
-                            <button type="button" class="pill-btn active" data-ntab="general" onclick="switchNoteTab('general')">General</button>
-                            <button type="button" class="pill-btn" data-ntab="commands" onclick="switchNoteTab('commands')">Comandos</button>
-                            <button type="button" class="pill-btn" data-ntab="classes" onclick="switchNoteTab('classes')">Apuntes</button>
-                        </div>
-                        <div class="filter-pills-row">
-                            <button type="button" class="btn-sm btn-ghost" onclick="formatNoteSelection('**', '**')" title="Negrita">B</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="formatNoteSelection('*', '*')" title="Cursiva">I</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="formatNoteSelection('`', '`')" title="Código inline">`code`</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="insertNoteTemplate('checklist')">+ Checklist</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="insertNoteTemplate('meeting')">+ Resumen</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="insertTimestamp()" title="Insertar hora">+ Hora</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="insertCodeBlock()" title="Insertar bloque de código">```</button>
-                        </div>
-                    </div>
-
-                    <div class="form-inline-row">
-                        <input type="text" id="note-find-text" placeholder="Buscar en nota...">
-                        <input type="text" id="note-replace-text" placeholder="Reemplazar por...">
-                        <button type="button" class="btn-sm btn-ghost" onclick="replaceInCurrentNote()">Reemplazar</button>
-                    </div>
-
-                    <textarea id="notes-input" class="notes-area" oninput="handleNotesInput()" placeholder="Escribe notas rápidas, comandos o apuntes en Markdown..."></textarea>
-                    <div id="notes-markdown-preview" class="markdown-preview-box is-hidden"></div>
-
-                    <div id="notes-metrics" class="notes-metrics">0 palabras · 0 líneas · 0 chars</div>
-
-                    <div class="sticky-strip">
-                        <div class="sticky-header">
-                            <span>NOTA RÁPIDA FIJA (STICKY)</span>
-                            <button type="button" class="btn-icon" onclick="clearStickyNote()" title="Limpiar nota fija">✕</button>
-                        </div>
-                        <textarea id="sticky-note-input" class="notes-area sticky-area" oninput="handleStickyInput()" placeholder="Recordatorio breve siempre visible..."></textarea>
-                    </div>
-                </div>
-            </section>
-        </div>
-    </div>
-</main>
-
-<!-- =========================================================
-     WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS SANDBOX)
-     ========================================================= -->
-<section id="ws-studio" class="workspace-view" aria-label="Live Code Studio">
-    <div class="card studio-topbar">
-        <div class="studio-controls-left">
-            <span class="card-title-text">Live Code Studio</span>
-            <select id="studio-template-select" class="compact-select" onchange="loadStudioTemplate(this.value)">
-                <option value="">Cargar plantilla...</option>
-                <option value="blank">En blanco</option>
-                <option value="card">Tarjeta UI + CSS Grid</option>
-                <option value="canvas">Canvas Animado JS</option>
-                <option value="todo_mini">Mini App Interactiva</option>
+    <!-- ==========================================================
+         BARRA DE PERFILES Y ACCIONES RÁPIDAS
+         ========================================================== -->
+    <div class="sub-toolbar">
+        <div class="sub-toolbar-left">
+            <span id="connection-status" class="badge-version" role="status" aria-live="polite">Comprobando conexión…</span>
+            <button type="button" id="sw-update-banner" class="btn-cyan btn-sm is-hidden" onclick="applyServiceWorkerUpdate()">
+                ⬆️ Nueva versión lista · Actualizar
+            </button>
+            <span class="toolbar-label">Perfil:</span>
+            <select id="workspace-preset-select" onchange="applyWorkspacePreset(this.value)" class="compact-select" aria-label="Perfil de vista">
+                <option value="default">🌐 Vista Completa</option>
+                <option value="today">📅 Solo Hoy</option>
+                <option value="exam">📝 Modo Examen</option>
+                <option value="dev">💻 Modo Código</option>
+                <option value="sysadmin">🖥️ Modo Redes / Lab</option>
             </select>
-            <input type="text" id="studio-project-title" placeholder="Nombre del proyecto..." class="w-110">
-            <button type="button" class="btn-sm btn-green" onclick="saveStudioProject()">Guardar</button>
-            <button type="button" class="btn-sm btn-ghost" onclick="toggleStudioSavedProjects()">Proyectos (<span id="studio-saved-count">0</span>)</button>
+
+            <button type="button" id="weather-badge" onclick="toggleWeatherWidget()" class="btn-pill-sub" title="Clima local (clic para activar/desactivar)">
+                🌤️ <span id="weather-text">Clima: OFF</span>
+            </button>
+
+            <button type="button" onclick="generateDailySummaryModal()" class="btn-pill-sub" title="Generar resumen de jornada">
+                📊 Resumen Hoy
+            </button>
         </div>
 
-        <div class="studio-controls-right">
-            <label class="checkbox-inline">
-                <input type="checkbox" id="studio-autorun" checked onchange="toggleStudioAutoRun(this.checked)"> Auto-Run
-            </label>
-            <button type="button" class="btn-sm btn-cyan" onclick="runStudioPreview()">▶ Ejecutar</button>
-            <button type="button" class="btn-sm btn-ghost" onclick="formatStudioCode()">Formatear</button>
-            <button type="button" class="btn-sm btn-ghost" onclick="exportStudioHtmlFile()">Exportar .HTML</button>
-            <label class="btn-sm btn-ghost file-btn-label">
-                Importar .HTML <input type="file" id="studio-import-file" accept=".html,.htm" class="is-hidden" onchange="importStudioHtmlFile(event)">
-            </label>
-            <button type="button" class="btn-sm btn-violet" onclick="toggleStudioFullscreen()">Pantalla completa</button>
-        </div>
-    </div>
+        <div class="sub-toolbar-right">
+            <select id="theme-select" class="compact-select" title="Tema visual" aria-label="Tema visual">
+                <option value="cyberpunk">⚡ Cyberpunk</option>
+                <option value="dracula">🧛 Dracula</option>
+                <option value="valorant">🎯 Valorant</option>
+                <option value="minecraft">🟩 Minecraft</option>
+                <option value="retro">📟 Retro CRT</option>
+                <option value="daylight">☀️ Alto Contraste Día</option>
+                <option value="custom">🎨 Personalizado</option>
+            </select>
 
-    <div id="studio-workbench" class="studio-workbench">
-        <!-- Editores HTML / CSS / JS -->
-        <div class="card studio-editors-pane">
-            <div class="studio-editor-tabs">
-                <div class="filter-pills-row">
-                    <button type="button" class="pill-btn active" data-stab="html" onclick="switchStudioTab('html')">index.html</button>
-                    <button type="button" class="pill-btn" data-stab="css" onclick="switchStudioTab('css')">styles.css</button>
-                    <button type="button" class="pill-btn" data-stab="js" onclick="switchStudioTab('js')">script.js</button>
-                </div>
-                <div class="form-inline-row">
-                    <input type="text" id="studio-cdn-input" placeholder="URL CDN extra (opcional)..." class="w-110">
-                    <select id="studio-font-select" class="compact-select" onchange="setStudioEditorFont(this.value)">
-                        <option value="JetBrains Mono">JetBrains Mono</option>
-                        <option value="Fira Code">Fira Code</option>
-                        <option value="Source Code Pro">Source Code Pro</option>
-                        <option value="IBM Plex Mono">IBM Plex Mono</option>
-                        <option value="monospace">Monospace</option>
-                    </select>
-                </div>
-            </div>
+            <button type="button" id="btn-density-mode" onclick="toggleDensityMode()" class="btn-pill-sub" title="Alternar espaciado">
+                📐 Aireado
+            </button>
 
-            <div id="editor-wrap-html" class="editor-wrapper active">
-                <textarea id="code-html" class="code-editor-textarea" spellcheck="false" oninput="handleStudioCodeInput()" onkeydown="handleEditorTab(event, this)"></textarea>
-            </div>
-            <div id="editor-wrap-css" class="editor-wrapper">
-                <textarea id="code-css" class="code-editor-textarea" spellcheck="false" oninput="handleStudioCodeInput()" onkeydown="handleEditorTab(event, this)"></textarea>
-            </div>
-            <div id="editor-wrap-js" class="editor-wrapper">
-                <textarea id="code-js" class="code-editor-textarea" spellcheck="false" oninput="handleStudioCodeInput()" onkeydown="handleEditorTab(event, this)"></textarea>
-            </div>
-
-            <div id="studio-saved-panel" class="saved-projects-pane is-hidden">
-                <div class="form-inline-between">
-                    <span class="mono-muted">Proyectos guardados en el Studio</span>
-                    <button type="button" class="btn-sm btn-ghost" onclick="toggleStudioSavedProjects()">Ocultar</button>
-                </div>
-                <div id="studio-saved-list" class="scroll-list-sm mt-6"></div>
-            </div>
-        </div>
-
-        <!-- Vista Previa + Consola Integrada -->
-        <div class="card studio-preview-pane">
-            <div class="preview-toolbar">
-                <span class="card-title-text">Vista Previa en Vivo</span>
-                <div class="filter-pills-row">
-                    <button type="button" class="pill-btn active" onclick="setPreviewViewport('100%', this)">Desktop</button>
-                    <button type="button" class="pill-btn" onclick="setPreviewViewport('768px', this)">Tablet</button>
-                    <button type="button" class="pill-btn" onclick="setPreviewViewport('375px', this)">Móvil</button>
-                    <button type="button" class="btn-sm btn-ghost" onclick="inspectStudioDom()">DOM</button>
-                </div>
-            </div>
-
-            <div class="preview-iframe-stage">
-                <iframe id="studio-preview-iframe" sandbox="allow-scripts allow-modals" title="Vista previa del código"></iframe>
-            </div>
-
-            <div class="studio-console-box">
-                <div class="console-header">
-                    <span>Consola del Sandbox</span>
-                    <button type="button" class="btn-sm btn-ghost" onclick="clearStudioConsole()">Limpiar</button>
-                </div>
-                <div id="studio-console-output" class="console-output"></div>
-            </div>
+            <button type="button" onclick="openSnapshotsModal()" class="btn-pill-sub" title="Snapshots locales">
+                📸 Snapshots
+            </button>
         </div>
     </div>
-</section>
 
-<!-- =========================================================
-     WORKSPACE 3: ACADEMIA (KANBAN, NOTAS, STUDY HUB & PLAN)
-     ========================================================= -->
-<section id="ws-academia" class="workspace-view" aria-label="Academia y Estudio">
-    <div class="grid-2-col">
-        <div class="ws-column">
-            <!-- Kanban Académico -->
-            <section class="card" id="card-kanban">
-                <div class="card-header">
-                    <span class="card-title-text">Kanban Académico</span>
-                    <div class="card-actions">
-                        <button type="button" id="btn-exam-review-mode" class="btn-sm btn-ghost" onclick="toggleExamReviewMode()">Repaso Examen</button>
-                        <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-kanban')">+ Tema</button>
+    <!-- ==========================================================
+         WORKSPACE 1: COCKPIT DIARIO
+         ========================================================== -->
+    <main id="ws-cockpit" class="workspace-view active">
+        <div class="grid-2-col">
+            <!-- COLUMNA IZQUIERDA -->
+            <div class="ws-column">
+                <!-- HORARIO & CLASE ACTUAL -->
+                <section class="card" id="card-schedule">
+                    <div class="card-header">
+                        <span class="card-title-text">📅 Horario &amp; Clase Actual</span>
+                        <div class="card-actions">
+                            <button type="button" class="btn-ghost btn-sm" onclick="toggleScheduleViewMode()">Tabla / Actual</button>
+                            <button type="button" class="btn-cyan btn-sm" onclick="openScheduleModal()">⚙️ Configurar</button>
+                        </div>
                     </div>
-                </div>
-                <div class="card-body">
-                    <div id="form-kanban" class="collapsible-panel">
-                        <div class="form-grid-3">
-                            <input type="text" id="kb-title" placeholder="Tema o práctica...">
-                            <input type="text" id="kb-subject" placeholder="Asignatura (ej: Acceso Datos)">
-                            <select id="kb-priority">
-                                <option value="normal">Prioridad Normal</option>
-                                <option value="high">Prioridad Alta (Examen)</option>
-                                <option value="low">Prioridad Baja</option>
+                    <div class="card-body">
+                        <div id="schedule-widget" class="schedule-widget"></div>
+                    </div>
+                </section>
+
+                <!-- ENTREGAS Y EXÁMENES -->
+                <section class="card" id="card-deliveries">
+                    <div class="card-header">
+                        <span class="card-title-text">⏳ Entregas &amp; Exámenes</span>
+                        <div class="card-actions">
+                            <button type="button" id="btn-enable-notifications" class="btn-ghost btn-sm" onclick="enableDeadlineNotifications()">🔔 Activar avisos</button>
+                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-delivery')">✚ Nueva Entrega</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="filter-pills-row">
+                            <button type="button" id="deliv-filter-all" class="pill-btn active" onclick="setDeliveriesFilter('all')">Todas</button>
+                            <button type="button" id="deliv-filter-pending" class="pill-btn" onclick="setDeliveriesFilter('pending')">Pendientes</button>
+                            <button type="button" id="deliv-filter-soon" class="pill-btn" onclick="setDeliveriesFilter('soon')">48h</button>
+                            <button type="button" id="deliv-filter-exam" class="pill-btn" onclick="setDeliveriesFilter('exam')">Exámenes</button>
+                            <button type="button" id="deliv-filter-practice" class="pill-btn" onclick="setDeliveriesFilter('practice')">Prácticas</button>
+                        </div>
+
+                        <div id="form-add-delivery" class="collapsible-panel">
+                            <div class="form-grid-2">
+                                <input type="text" id="deliv-title" placeholder="Título (ej. Práctica API REST)" aria-label="Título de entrega">
+                                <input type="text" id="deliv-subject" placeholder="Módulo (ej. Acceso a Datos)" aria-label="Módulo de entrega">
+                                <select id="deliv-type" aria-label="Tipo de entrega">
+                                    <option value="Práctica">Práctica</option>
+                                    <option value="Examen">Examen</option>
+                                    <option value="Proyecto">Proyecto</option>
+                                </select>
+                                <input type="datetime-local" id="deliv-datetime" aria-label="Fecha y hora de entrega">
+                            </div>
+                            <div class="form-inline-end">
+                                <select id="deliv-alert-mins" title="Alerta nativa previa" aria-label="Alerta previa">
+                                    <option value="0">Sin alerta previa</option>
+                                    <option value="30">Avisar 30m antes</option>
+                                    <option value="60">Avisar 1h antes</option>
+                                    <option value="1440">Avisar 24h antes</option>
+                                </select>
+                                <button type="button" class="btn-green" onclick="addDelivery()">Guardar</button>
+                            </div>
+                        </div>
+
+                        <div id="deliveries-list" class="scroll-list-lg"></div>
+                    </div>
+                </section>
+
+                <!-- TAREAS CON BLOQUES DE JORNADA -->
+                <section class="card" id="card-tasks">
+                    <div class="card-header">
+                        <span class="card-title-text">✅ Tareas &amp; Bloques del Día</span>
+                        <div class="card-actions">
+                            <button type="button" class="btn-ghost btn-sm" onclick="exportTasksMarkdown()" title="Copiar en Markdown">📤 MD</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="task-toolbar">
+                            <div class="filter-pills-row">
+                                <button type="button" id="filter-all" class="pill-btn active" onclick="setTaskFilter('all')">Todas</button>
+                                <button type="button" id="filter-pending" class="pill-btn" onclick="setTaskFilter('pending')">Pendientes</button>
+                                <button type="button" id="filter-done" class="pill-btn" onclick="setTaskFilter('done')">Hechas</button>
+                                <button type="button" id="filter-today" class="pill-btn" onclick="setTaskFilter('today')">Hoy</button>
+                                <button type="button" id="filter-overdue" class="pill-btn" onclick="setTaskFilter('overdue')">Vencidas</button>
+                            </div>
+                            <div class="filter-pills-row">
+                                <select id="task-block-filter" onchange="setTaskBlockFilter(this.value)" class="compact-select" aria-label="Filtrar por bloque horario">
+                                    <option value="all">Todos los bloques</option>
+                                    <option value="morning">🌅 Mañana</option>
+                                    <option value="afternoon">☀️ Tarde</option>
+                                    <option value="night">🌙 Noche</option>
+                                </select>
+                                <select onchange="setTaskSort(this.value)" class="compact-select" aria-label="Ordenar tareas">
+                                    <option value="created">Recientes</option>
+                                    <option value="priority">Prioridad</option>
+                                    <option value="block">Bloque Día</option>
+                                    <option value="date">Fecha</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <ul id="tasks-list" class="clean-list scroll-list-md"></ul>
+
+                        <div class="quick-add-row">
+                            <input type="text" id="task-text" placeholder="Añadir tarea... (Enter)" onkeydown="if(event.key==='Enter') addTask()" aria-label="Nueva tarea">
+                            <select id="task-block" title="Bloque horario" aria-label="Bloque horario">
+                                <option value="morning">🌅 Mañana</option>
+                                <option value="afternoon" selected>☀️ Tarde</option>
+                                <option value="night">🌙 Noche</option>
                             </select>
-                        </div>
-                        <div class="form-inline-end">
-                            <button type="button" class="btn-sm btn-green" onclick="addKanbanItem()">Añadir tarjeta</button>
+                            <select id="task-priority" title="Prioridad" aria-label="Prioridad">
+                                <option value="high">🔴 Alta</option>
+                                <option value="medium" selected>🟠 Media</option>
+                                <option value="low">🔵 Baja</option>
+                            </select>
+                            <input type="date" id="task-date" title="Fecha" aria-label="Fecha de tarea">
+                            <select id="task-repeat" title="Repetición" aria-label="Repetición">
+                                <option value="">Sin repetición</option>
+                                <option value="daily">Cada día</option>
+                                <option value="weekly">Cada semana</option>
+                                <option value="monthly">Cada mes</option>
+                            </select>
+                            <button type="button" class="btn-green" onclick="addTask()" aria-label="Añadir tarea">✚</button>
                         </div>
                     </div>
+                </section>
+            </div>
 
-                    <div class="kanban-board">
-                        <div class="kanban-col" data-status="todo" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'todo')">
-                            <div class="kanban-col-title"><span>PENDIENTE</span> <span id="kb-count-todo" class="kanban-badge-count">0</span></div>
-                            <div id="kb-col-todo" class="kanban-items-box"></div>
-                        </div>
-                        <div class="kanban-col" data-status="doing" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'doing')">
-                            <div class="kanban-col-title"><span>EN CURSO</span> <span id="kb-count-doing" class="kanban-badge-count count-yellow">0</span></div>
-                            <div id="kb-col-doing" class="kanban-items-box"></div>
-                        </div>
-                        <div class="kanban-col" data-status="done" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'done')">
-                            <div class="kanban-col-title"><span>COMPLETADO</span> <span id="kb-count-done" class="kanban-badge-count count-green">0</span></div>
-                            <div id="kb-col-done" class="kanban-items-box"></div>
-                        </div>
+            <!-- COLUMNA DERECHA -->
+            <div class="ws-column">
+                <!-- POMODORO PRO + AMBIENTE + MÉTRICAS -->
+                <section class="card" id="card-pomodoro">
+                    <div class="card-header">
+                        <span class="card-title-text">⏱️ Focus, Audio &amp; Métricas</span>
+                        <select id="pomo-linked-task" onchange="setPomodoroLinkedTask(this.value)" class="compact-select" title="Vincular sesión Pomodoro a una tarea" aria-label="Tarea vinculada al Pomodoro">
+                            <option value="">🎯 Sesión libre</option>
+                        </select>
                     </div>
-                </div>
-            </section>
+                    <div class="card-body">
+                        <div class="pomo-hero">
+                            <div id="pomodoro-display" class="pomodoro-display">25:00</div>
+                            <div class="pomo-inputs">
+                                <label>Foco (min)
+                                    <input type="number" id="pomo-focus-time" value="25" min="1" max="180">
+                                </label>
+                                <label>Descanso (min)
+                                    <input type="number" id="pomo-break-time" value="5" min="1" max="60">
+                                </label>
+                            </div>
+                            <div class="pomo-buttons">
+                                <button type="button" class="btn-cyan" onclick="startCustomPomodoro('focus')">▶ Foco</button>
+                                <button type="button" class="btn-green" onclick="startCustomPomodoro('break')">☕ Descanso</button>
+                                <button type="button" class="btn-violet" onclick="startCustomPomodoro('exam')">📝 Simulacro</button>
+                                <button type="button" class="btn-danger" onclick="stopPomodoro()">⏹ Reset</button>
+                            </div>
+                        </div>
 
-            <!-- Calculadora de Notas Ponderadas -->
-            <section class="card sensitive-blur" id="card-grades">
-                <div class="card-header">
-                    <span class="card-title-text">Notas Ponderadas &amp; Media</span>
-                    <div class="card-actions">
-                        <span id="grades-global-avg" class="header-badge-muted">Media: --</span>
-                        <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-grade-subject')">+ Asignatura</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div id="form-grade-subject" class="collapsible-panel">
-                        <div class="form-grid-3">
-                            <input type="text" id="grade-subj-name" placeholder="Asignatura (ej: Programación)">
-                            <input type="number" id="grade-subj-target" placeholder="Objetivo (ej: 7)" step="0.5" min="0" max="10" value="5">
-                            <button type="button" class="btn-sm btn-green" onclick="addGradeSubject()">Crear asignatura</button>
+                        <div class="audio-strip">
+                            <button type="button" id="btn-audio-toggle" class="btn-cyan btn-sm" onclick="toggleNoiseGenerator()">▶ Audio</button>
+                            <select id="audio-sound-type" onchange="handleAudioTypeChange()" class="compact-select" aria-label="Tipo de sonido ambiente">
+                                <option value="brown">🌊 Ruido Marrón</option>
+                                <option value="pink">🌸 Ruido Rosa</option>
+                                <option value="rain">🌧️ Lluvia Suave</option>
+                                <option value="binaural-alpha">🧠 Alpha 10Hz</option>
+                                <option value="binaural-theta">🌌 Theta 6Hz</option>
+                            </select>
+                            <input type="range" id="audio-volume" min="5" max="100" value="40" oninput="updateAudioVolume(this.value)" aria-label="Volumen de audio">
+                            <span id="audio-vol-text" class="mono-muted">40%</span>
+                            <div id="audio-visualizer" class="audio-wave-visualizer">
+                                <span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span>
+                            </div>
+                        </div>
+
+                        <div class="stats-grid-4">
+                            <div class="stat-box">
+                                <div id="stat-focus-today" class="stat-val">0m</div>
+                                <div class="stat-lbl">Hoy</div>
+                            </div>
+                            <div class="stat-box">
+                                <div id="stat-focus-total" class="stat-val">0.0h</div>
+                                <div class="stat-lbl">Total</div>
+                            </div>
+                            <div class="stat-box">
+                                <div id="stat-streak" class="stat-val">🔥 0d</div>
+                                <div class="stat-lbl">Racha</div>
+                            </div>
+                            <div class="stat-box">
+                                <div id="stat-ratio" class="stat-val">0%</div>
+                                <div class="stat-lbl">Tareas</div>
+                            </div>
+                        </div>
+
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <span class="chart-title">Últimos 7 días</span>
+                                <span id="chart-week-sum" class="chart-sum">0 min</span>
+                            </div>
+                            <div id="study-bars-container" class="svg-chart-bars"></div>
                         </div>
                     </div>
+                </section>
 
-                    <div id="grades-subjects-list" class="scroll-list-lg"></div>
-                </div>
-            </section>
+                <!-- SCRATCHPAD MARKDOWN + BUFFER TEMPORAL -->
+                <section class="card sensitive-blur" id="card-notes">
+                    <div class="card-header">
+                        <span class="card-title-text">📝 Scratchpad &amp; Apuntes</span>
+                        <div class="card-actions">
+                            <button type="button" id="btn-notes-preview" class="btn-ghost btn-sm" onclick="toggleScratchpadPreview()">👁️ Preview MD</button>
+                            <button type="button" class="btn-ghost btn-sm" onclick="toggleScratchpadFind()">🔎 Buscar</button>
+                            <button type="button" class="btn-ghost btn-sm" onclick="openNoteHistoryModal()">🕒 Historial</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="scratchpad-toolbar">
+                            <div class="filter-pills-row">
+                                <button type="button" id="tab-general" class="pill-btn active" onclick="setNotesTab('general')">General</button>
+                                <button type="button" id="tab-comandos" class="pill-btn" onclick="setNotesTab('comandos')">Comandos</button>
+                                <button type="button" id="tab-clases" class="pill-btn" onclick="setNotesTab('clases')">Clases</button>
+                            </div>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('**', '**')" title="Negrita"><strong>B</strong></button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('*', '*')" title="Cursiva"><em>I</em></button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('`', '`')" title="Código inline">&lt;/&gt;</button>
+                                <select onchange="insertNoteTemplate(this.value); this.value='';" class="compact-select" aria-label="Insertar plantilla">
+                                    <option value="">+ Plantilla...</option>
+                                    <option value="clase">Apuntes Clase</option>
+                                    <option value="comando">Ficha Comando</option>
+                                    <option value="practica">Análisis Práctica</option>
+                                    <option value="readme">README Proyecto</option>
+                                </select>
+                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteTimestamp()" title="Insertar marca de hora">🕒</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteCodeBlock()" title="Bloque de código">```</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="toolCopy()" title="Copiar nota">📋</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="toolDownload()" title="Descargar Markdown">💾 .md</button>
+                            </div>
+                        </div>
+
+                        <div id="scratchpad-find-bar" class="collapsible-panel">
+                            <div class="form-inline-row">
+                                <input type="text" id="sp-find-text" placeholder="Buscar..." aria-label="Texto a buscar">
+                                <input type="text" id="sp-replace-text" placeholder="Reemplazar por..." aria-label="Texto de reemplazo">
+                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(false)">1</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(true)">Todo</button>
+                            </div>
+                        </div>
+
+                        <textarea id="scratchpad" class="notes-area" placeholder="Escribe tus notas en Markdown..." aria-label="Editor de notas Markdown"></textarea>
+                        <div id="scratchpad-preview" class="markdown-preview-box is-hidden"></div>
+                        <div id="scratchpad-metrics" class="notes-metrics">0 líneas • 0 caracteres</div>
+
+                        <div class="sticky-strip">
+                            <div class="sticky-header">
+                                <span>📌 Portapapeles rápido / Sticky</span>
+                                <div>
+                                    <button type="button" class="btn-icon" onclick="copyStickyNote()" aria-label="Copiar nota rápida">📋</button>
+                                    <button type="button" class="btn-icon" onclick="clearStickyNote()" aria-label="Limpiar nota rápida">🗑️</button>
+                                </div>
+                            </div>
+                            <textarea id="sticky-note-input" class="notes-area sticky-area" placeholder="Pega aquí tokens temporales, comandos o textos rápidos..." aria-label="Nota rápida"></textarea>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <!-- ==========================================================
+         WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS SANDBOX)
+         ========================================================== -->
+    <main id="ws-studio" class="workspace-view">
+        <div class="studio-topbar card">
+            <div class="studio-controls-left">
+                <span class="card-title-text">💻 Live Code Studio</span>
+                <input type="text" id="studio-project-title" placeholder="Nombre del proyecto web..." value="Mi Proyecto Web" aria-label="Nombre del proyecto web">
+
+                <select id="studio-template-select" onchange="loadStudioTemplate(this.value); this.value='';" class="compact-select" aria-label="Cargar plantilla">
+                    <option value="">📄 Cargar Plantilla...</option>
+                    <option value="blank">HTML5 Base Limpio</option>
+                    <option value="cybercard">Tarjeta Cyberpunk Neon</option>
+                    <option value="flexgrid">Layout Flexbox + Grid</option>
+                    <option value="domlab">Práctica JavaScript DOM</option>
+                </select>
+
+                <select id="studio-cdn-select" onchange="injectStudioCdn(this.value); this.value='';" class="compact-select" aria-label="Inyectar CDN">
+                    <option value="">📦 Inyectar CDN...</option>
+                    <option value="tailwind">Tailwind CSS (Play CDN)</option>
+                    <option value="bootstrap">Bootstrap 5.3 CSS</option>
+                    <option value="alpine">Alpine.js 3</option>
+                    <option value="chartjs">Chart.js</option>
+                </select>
+
+                <select id="studio-font-select" onchange="applyFontToStudioPreview(this.value)" class="compact-select" title="Fuente Google Fonts en Preview" aria-label="Fuente en vista previa">
+                    <option value="">🔤 Fuente Preview (Por defecto)</option>
+                </select>
+            </div>
+
+            <div class="studio-controls-right">
+                <label class="checkbox-inline" title="Renderizar automáticamente al escribir">
+                    <input type="checkbox" id="studio-autorun" checked> Auto-Run
+                </label>
+                <button type="button" class="btn-cyan btn-sm" onclick="runStudioPreview()">▶ Ejecutar</button>
+                <button type="button" class="btn-ghost btn-sm" onclick="formatStudioCode()" title="Formatear código activo">✨ Formatear</button>
+                <button type="button" class="btn-green btn-sm" onclick="saveStudioProject()">💾 Guardar</button>
+                <button type="button" class="btn-violet btn-sm" onclick="exportStudioSingleHtml()">⬇️ Exportar .html</button>
+                <label class="btn-ghost btn-sm file-btn-label" title="Importar archivo .html local">
+                    📂 Abrir .html
+                    <input type="file" accept=".html,.htm" class="is-hidden" onchange="importStudioHtmlFile(event)">
+                </label>
+                <button type="button" class="btn-ghost btn-sm" onclick="toggleStudioFullscreen()" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+            </div>
         </div>
 
-        <div class="ws-column">
-            <!-- Study Hub: Flashcards, Bug Log y Dudas -->
-            <section class="card" id="card-study-hub">
-                <div class="card-header">
-                    <span class="card-title-text">Study Hub (Flashcards · Bug Log · Dudas)</span>
+        <div id="studio-workbench" class="studio-workbench">
+            <!-- PANEL IZQUIERDO: EDITORES HTML / CSS / JS -->
+            <div class="studio-editors-pane card">
+                <div class="studio-editor-tabs">
                     <div class="filter-pills-row">
-                        <button type="button" class="pill-btn active" data-htab="flashcards" onclick="switchStudyHubTab('flashcards')">Flashcards</button>
-                        <button type="button" class="pill-btn" data-htab="bugs" onclick="switchStudyHubTab('bugs')">Bug Log</button>
-                        <button type="button" class="pill-btn" data-htab="doubts" onclick="switchStudyHubTab('doubts')">Dudas</button>
+                        <button type="button" id="ed-tab-html" class="pill-btn active" onclick="switchStudioEditorTab('html')">HTML</button>
+                        <button type="button" id="ed-tab-css" class="pill-btn" onclick="switchStudioEditorTab('css')">CSS</button>
+                        <button type="button" id="ed-tab-js" class="pill-btn" onclick="switchStudioEditorTab('js')">JavaScript</button>
+                        <button type="button" id="ed-tab-saved" class="pill-btn" onclick="switchStudioEditorTab('saved')">📁 Proyectos Guardados</button>
+                    </div>
+                    <div class="filter-pills-row">
+                        <span id="studio-editor-metrics" class="mono-muted">0 líneas</span>
+                        <button type="button" class="btn-ghost btn-sm" onclick="inspectStudioDomStructure()" title="Inspeccionar etiquetas e IDs">🔎 DOM</button>
                     </div>
                 </div>
-                <div class="card-body">
-                    <!-- Flashcards -->
-                    <div id="hub-pane-flashcards">
-                        <div class="form-inline-between">
-                            <select id="fc-filter-subject" class="compact-select" onchange="renderFlashcards()">
-                                <option value="all">Todas las asignaturas</option>
-                            </select>
-                            <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-flashcard')">+ Flashcard</button>
-                        </div>
 
-                        <div id="form-flashcard" class="collapsible-panel mt-6">
+                <div id="ed-pane-html" class="editor-wrapper active">
+                    <textarea id="code-html" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tu código HTML aquí..." aria-label="Editor HTML"></textarea>
+                </div>
+
+                <div id="ed-pane-css" class="editor-wrapper">
+                    <textarea id="code-css" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tus estilos CSS aquí..." aria-label="Editor CSS"></textarea>
+                </div>
+
+                <div id="ed-pane-js" class="editor-wrapper">
+                    <textarea id="code-js" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tu JavaScript aquí..." aria-label="Editor JavaScript"></textarea>
+                </div>
+
+                <div id="ed-pane-saved" class="editor-wrapper saved-projects-pane">
+                    <div id="studio-saved-projects-list" class="scroll-list-lg"></div>
+                </div>
+            </div>
+
+            <!-- PANEL DERECHO: PREVIEW + CONSOLA JS -->
+            <div class="studio-preview-pane card">
+                <div class="preview-toolbar">
+                    <span class="mono-muted">Vista Previa en Vivo</span>
+                    <div class="filter-pills-row">
+                        <button type="button" id="vp-desktop" class="pill-btn active" onclick="setStudioViewport('100%')">🖥️ 100%</button>
+                        <button type="button" id="vp-tablet" class="pill-btn" onclick="setStudioViewport('768px')">📟 768px</button>
+                        <button type="button" id="vp-mobile" class="pill-btn" onclick="setStudioViewport('375px')">📱 375px</button>
+                        <select id="studio-console-filter" onchange="renderStudioConsole()" class="compact-select" aria-label="Filtrar consola">
+                            <option value="all">Todos</option>
+                            <option value="log">Log</option>
+                            <option value="warn">Warn</option>
+                            <option value="error">Error</option>
+                        </select>
+                        <button type="button" class="btn-ghost btn-sm" onclick="clearStudioConsole()">🧹 Consola</button>
+                    </div>
+                </div>
+
+                <div class="preview-iframe-stage">
+                    <iframe id="studio-preview-iframe" title="Vista previa HTML/CSS/JS" sandbox="allow-scripts allow-modals"></iframe>
+                </div>
+
+                <div class="studio-console-box">
+                    <div class="console-header">
+                        <span>&gt;_ Consola JS Integrada</span>
+                        <span id="studio-console-count" class="badge-version">0 logs</span>
+                    </div>
+                    <div id="studio-console-output" class="console-output"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ==========================================================
+         WORKSPACE 3: ACADEMIA & ESTUDIO (DAM)
+         ========================================================== -->
+    <main id="ws-academy" class="workspace-view">
+        <div class="grid-2-col">
+            <!-- COLUMNA IZQUIERDA: KANBAN + CALCULADORA DE NOTAS -->
+            <div class="ws-column">
+                <!-- KANBAN DE ESTUDIO -->
+                <section class="card" id="card-kanban">
+                    <div class="card-header">
+                        <span class="card-title-text">📚 Kanban de Estudio</span>
+                        <div class="card-actions">
+                            <button type="button" id="btn-exam-cram-mode" class="btn-violet btn-sm" onclick="toggleExamCramFilter()">🔥 Repaso Examen</button>
+                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-kanban-add')">✚ Tema</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="form-kanban-add" class="collapsible-panel">
                             <div class="form-grid-2">
-                                <input type="text" id="fc-subject" placeholder="Asignatura">
-                                <input type="text" id="fc-question" placeholder="Pregunta / Concepto">
+                                <input type="text" id="kanban-new-title" placeholder="Tema (ej. Hilos y Sockets)">
+                                <input type="text" id="kanban-new-subject" placeholder="Módulo (ej. PSP)">
+                                <input type="number" id="kanban-new-pomos" value="2" min="1" max="20" title="Pomodoros estimados">
+                                <select id="kanban-new-prio">
+                                    <option value="high">🔴 Crítico</option>
+                                    <option value="medium" selected>🟠 Repasar</option>
+                                    <option value="low">🔵 Fácil</option>
+                                </select>
                             </div>
-                            <input type="text" id="fc-answer" placeholder="Respuesta / Definición" class="w-full mt-6">
                             <div class="form-inline-end">
-                                <button type="button" class="btn-sm btn-green" onclick="addFlashcard()">Guardar tarjeta</button>
+                                <button type="button" class="btn-green" onclick="addKanbanTask()">Añadir al Tablero</button>
                             </div>
                         </div>
 
-                        <div id="flashcard-stage" class="flashcard-stage" onclick="flipFlashcard()">
-                            <div id="fc-counter" class="fc-hint">0 / 0</div>
-                            <div id="fc-question-display" class="fc-question-text mt-6">Sin tarjetas todavía</div>
-                            <div id="fc-answer-display" class="fc-answer-text mt-8 is-hidden"></div>
-                            <div class="fc-hint mt-8">Clic para girar tarjeta</div>
-                        </div>
-
-                        <div class="form-inline-between mt-8">
-                            <div class="form-inline-row">
-                                <button type="button" class="btn-sm btn-green" onclick="markFlashcardStatus('mastered')">Dominada</button>
-                                <button type="button" class="btn-sm btn-ghost" onclick="markFlashcardStatus('review')">Repasar</button>
+                        <div class="kanban-board">
+                            <div class="kanban-col" data-kanban-col="todo">
+                                <div class="kanban-col-title"><span>Por Estudiar</span><span id="kanban-count-todo" class="kanban-badge-count">0</span></div>
+                                <div id="kanban-list-todo" class="kanban-items-box"></div>
                             </div>
-                            <div class="form-inline-row">
-                                <button type="button" class="btn-sm btn-ghost" onclick="prevFlashcard()">◀</button>
-                                <button type="button" class="btn-sm btn-ghost" onclick="nextFlashcard()">▶</button>
-                                <button type="button" class="btn-sm btn-danger" onclick="deleteCurrentFlashcard()">Borrar</button>
+                            <div class="kanban-col" data-kanban-col="doing">
+                                <div class="kanban-col-title"><span>En Curso</span><span id="kanban-count-doing" class="kanban-badge-count count-yellow">0</span></div>
+                                <div id="kanban-list-doing" class="kanban-items-box"></div>
+                            </div>
+                            <div class="kanban-col" data-kanban-col="done">
+                                <div class="kanban-col-title"><span>Dominado</span><span id="kanban-count-done" class="kanban-badge-count count-green">0</span></div>
+                                <div id="kanban-list-done" class="kanban-items-box"></div>
                             </div>
                         </div>
                     </div>
+                </section>
 
-                    <!-- Bug Log -->
-                    <div id="hub-pane-bugs" class="is-hidden">
-                        <div class="form-inline-end mt-4">
-                            <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-buglog')">+ Registrar Bug</button>
+                <!-- CALCULADORA DE CALIFICACIONES + SIMULADOR -->
+                <section class="card" id="card-grades">
+                    <div class="card-header">
+                        <span class="card-title-text">📊 Notas Ponderadas &amp; Simulador</span>
+                        <div class="card-actions">
+                            <span id="global-course-avg-badge" class="badge-version">Media: --</span>
+                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-grade-subject')">✚ Módulo</button>
                         </div>
-                        <div id="form-buglog" class="collapsible-panel mt-6">
+                    </div>
+                    <div class="card-body">
+                        <div id="form-add-grade-subject" class="collapsible-panel">
+                            <div class="form-grid-3">
+                                <input type="text" id="new-grade-subj-name" placeholder="Asignatura">
+                                <input type="number" id="new-grade-subj-target" value="5.0" step="0.1" min="0" max="10" title="Nota objetivo">
+                                <input type="number" id="new-grade-subj-credits" value="6" min="1" max="30" title="Horas / Créditos">
+                            </div>
+                            <div class="form-inline-end">
+                                <button type="button" class="btn-green" onclick="addGradeSubject()">Crear Módulo</button>
+                            </div>
+                        </div>
+                        <div id="grades-subjects-container" class="scroll-list-lg"></div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- COLUMNA DERECHA: FLASHCARDS, BUG LOG, DUDAS Y PLANIFICADOR -->
+            <div class="ws-column">
+                <!-- STUDY HUB -->
+                <section class="card" id="card-study-hub">
+                    <div class="card-header">
+                        <span class="card-title-text">🧠 Study Hub (Flashcards, Bugs &amp; Dudas)</span>
+                        <div class="card-actions">
+                            <button type="button" class="btn-ghost btn-sm" onclick="exportStudyHubMarkdown()">📤 MD</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="filter-pills-row">
+                            <button type="button" id="hub-tab-flashcards" class="pill-btn active" onclick="setStudyHubTab('flashcards')">🃏 Flashcards</button>
+                            <button type="button" id="hub-tab-bugs" class="pill-btn" onclick="setStudyHubTab('bugs')">🐞 Bug Log</button>
+                            <button type="button" id="hub-tab-doubts" class="pill-btn" onclick="setStudyHubTab('doubts')">❓ Dudas Clase</button>
+                        </div>
+
+                        <!-- FLASHCARDS -->
+                        <div id="hub-view-flashcards">
+                            <div class="form-inline-between">
+                                <div class="filter-pills-row">
+                                    <select id="fc-filter-subject" onchange="renderFlashcards()" class="compact-select" aria-label="Filtrar flashcards por asignatura">
+                                        <option value="all">Todas las asignaturas</option>
+                                    </select>
+                                    <label class="checkbox-inline">
+                                        <input type="checkbox" id="fc-unmastered-only" onchange="renderFlashcards()"> Solo pendientes
+                                    </label>
+                                </div>
+                                <div class="filter-pills-row">
+                                    <span id="fc-deck-stats" class="mono-muted">0/0</span>
+                                    <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-flashcard')">✚ Tarjeta</button>
+                                </div>
+                            </div>
+
+                            <div id="form-add-flashcard" class="collapsible-panel">
+                                <div class="form-grid-2">
+                                    <input type="text" id="fc-new-subj" placeholder="Módulo">
+                                    <input type="text" id="fc-new-q" placeholder="Pregunta / Concepto">
+                                </div>
+                                <div class="form-inline-row mt-6">
+                                    <input type="text" id="fc-new-a" placeholder="Respuesta / Definición">
+                                    <button type="button" class="btn-green" onclick="addFlashcard()">Guardar</button>
+                                </div>
+                            </div>
+
+                            <div id="flashcard-stage" class="flashcard-stage" onclick="flipCurrentFlashcard()"></div>
+
+                            <div class="form-inline-between mt-8">
+                                <button type="button" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Repasar</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="nextFlashcard()">Siguiente ⏭️</button>
+                                <button type="button" class="btn-green btn-sm" onclick="markFlashcardStatus(true)">✅ Dominada</button>
+                                <button type="button" class="btn-icon" onclick="deleteCurrentFlashcard()" title="Eliminar" aria-label="Eliminar tarjeta">🗑️</button>
+                            </div>
+                        </div>
+
+                        <!-- BUG LOG -->
+                        <div id="hub-view-bugs" class="is-hidden">
+                            <div class="form-inline-row">
+                                <input type="text" id="bug-search-input" placeholder="Buscar error o solución..." oninput="renderBugLogs()">
+                                <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-bug')">✚ Bug</button>
+                            </div>
+                            <div id="form-add-bug" class="collapsible-panel">
+                                <div class="form-grid-2">
+                                    <input type="text" id="bug-new-subj" placeholder="Lenguaje / Módulo">
+                                    <input type="text" id="bug-new-error" placeholder="Mensaje de error">
+                                    <input type="text" id="bug-new-cause" placeholder="Causa raíz">
+                                    <input type="text" id="bug-new-fix" placeholder="Solución aplicada">
+                                </div>
+                                <div class="form-inline-end">
+                                    <button type="button" class="btn-green" onclick="addBugLog()">Registrar Bug</button>
+                                </div>
+                            </div>
+                            <div id="bug-log-list" class="scroll-list-md"></div>
+                        </div>
+
+                        <!-- DUDAS -->
+                        <div id="hub-view-doubts" class="is-hidden">
+                            <div class="form-inline-row">
+                                <input type="text" id="doubt-new-subj" placeholder="Módulo" class="w-110">
+                                <input type="text" id="doubt-new-text" placeholder="Escribe la duda para preguntar..." onkeydown="if(event.key==='Enter') addClassDoubt()">
+                                <button type="button" class="btn-green" onclick="addClassDoubt()" aria-label="Añadir duda">✚</button>
+                            </div>
+                            <div id="doubts-list" class="scroll-list-md"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- PLANIFICADOR HASTA EXAMEN + PROYECTOS EN EQUIPO -->
+                <section class="card" id="card-projects">
+                    <div class="card-header">
+                        <span class="card-title-text">🚀 Proyectos &amp; Planificador de Examen</span>
+                        <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-project')">✚ Proyecto</button>
+                    </div>
+                    <div class="card-body">
+                        <div class="planner-box">
+                            <span class="mono-muted">Calculadora de reparto de estudio hasta examen:</span>
+                            <div class="form-inline-row">
+                                <input type="date" id="planner-exam-date" title="Fecha examen" aria-label="Fecha examen">
+                                <input type="number" id="planner-topics-count" value="8" min="1" max="100" title="N.º temas" aria-label="Número de temas">
+                                <input type="number" id="planner-mins-topic" value="45" min="5" max="300" title="Min/tema" aria-label="Minutos por tema">
+                                <button type="button" class="btn-cyan btn-sm" onclick="calculateStudyPlan()">Calcular</button>
+                            </div>
+                            <div id="study-planner-result" class="planner-result-box"></div>
+                        </div>
+
+                        <div id="form-add-project" class="collapsible-panel">
                             <div class="form-grid-2">
-                                <input type="text" id="bug-title" placeholder="Error o excepción">
-                                <input type="text" id="bug-tech" placeholder="Tecnología (Java, SQL, Docker...)">
+                                <input type="text" id="proj-new-name" placeholder="Nombre del proyecto">
+                                <input type="url" id="proj-new-repo" placeholder="URL Repositorio GitHub">
+                                <input type="text" id="proj-new-working" placeholder="Qué funciona ya">
+                                <input type="text" id="proj-new-pending" placeholder="Qué falta / bloqueos">
                             </div>
-                            <textarea id="bug-solution" rows="2" placeholder="Causa raíz y solución aplicada..." class="w-full mt-6"></textarea>
                             <div class="form-inline-end">
-                                <button type="button" class="btn-sm btn-green" onclick="addBugLog()">Guardar bug</button>
+                                <button type="button" class="btn-green" onclick="addTeamProject()">Guardar Proyecto</button>
                             </div>
                         </div>
-                        <div id="buglog-list" class="scroll-list-md mt-6"></div>
-                    </div>
 
-                    <!-- Dudas para Clase -->
-                    <div id="hub-pane-doubts" class="is-hidden">
-                        <div class="form-inline-row mt-4">
-                            <input type="text" id="doubt-subject" placeholder="Asignatura" class="w-110">
-                            <input type="text" id="doubt-text" placeholder="Duda para preguntar en clase...">
-                            <button type="button" class="btn-sm btn-green" onclick="addDoubt()">Añadir</button>
+                        <div id="team-projects-list" class="scroll-list-md"></div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <!-- ==========================================================
+         WORKSPACE 4: DEV & SYSADMIN LAB
+         ========================================================== -->
+    <main id="ws-devlab" class="workspace-view">
+        <div class="grid-2-col">
+            <!-- COLUMNA IZQUIERDA: DEV TOOLBOX MULTIFUNCIÓN -->
+            <div class="ws-column">
+                <section class="card" id="card-dev-toolbox">
+                    <div class="card-header">
+                        <span class="card-title-text">🧰 Dev &amp; SysAdmin Toolbox</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="filter-pills-row">
+                            <button type="button" id="tb-tab-format" class="pill-btn active" onclick="setToolboxTab('format')">JSON / CSV / SQL</button>
+                            <button type="button" id="tb-tab-encode" class="pill-btn" onclick="setToolboxTab('encode')">Base64 / JWT / Hash</button>
+                            <button type="button" id="tb-tab-regex" class="pill-btn" onclick="setToolboxTab('regex')">Regex &amp; Diff</button>
+                            <button type="button" id="tb-tab-net" class="pill-btn" onclick="setToolboxTab('net')">Subredes &amp; Bases</button>
+                            <button type="button" id="tb-tab-sys" class="pill-btn" onclick="setToolboxTab('sys')">Chmod &amp; Cron</button>
+                            <button type="button" id="tb-tab-gen" class="pill-btn" onclick="setToolboxTab('gen')">Generadores</button>
                         </div>
-                        <div id="doubts-list" class="scroll-list-md mt-6"></div>
-                    </div>
-                </div>
-            </section>
 
-            <!-- Planificador de Ritmo de Estudio & Proyectos -->
-            <section class="card" id="card-planner">
-                <div class="card-header">
-                    <span class="card-title-text">Planificador de Examen &amp; Proyectos</span>
-                </div>
-                <div class="card-body">
-                    <div class="planner-box">
-                        <span class="mono-muted">Ritmo diario necesario hasta examen</span>
+                        <!-- TAB 1: JSON/CSV/SQL -->
+                        <div id="tb-view-format" class="tb-pane">
+                            <textarea id="tb-json-input" class="notes-area" placeholder="Pega JSON, CSV o SQL aquí..."></textarea>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="tbFormatJson(false)">Formatear JSON</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="tbFormatJson(true)">Minificar</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="tbJsonToCsv()">JSON → CSV</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="tbCsvToJson()">CSV → JSON</button>
+                                <button type="button" class="btn-green btn-sm" onclick="tbFormatSql()">SQL</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-json-input')" aria-label="Copiar salida">📋</button>
+                            </div>
+                            <div id="tb-json-status" class="tb-status-msg"></div>
+                        </div>
+
+                        <!-- TAB 2: ENCODE/JWT/HASH -->
+                        <div id="tb-view-encode" class="tb-pane is-hidden">
+                            <textarea id="tb-encode-input" class="notes-area" placeholder="Texto, Base64, URL o token JWT..."></textarea>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="tbEncodeAction('b64e')">B64 Enc</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="tbEncodeAction('b64d')">B64 Dec</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="tbEncodeAction('urle')">URL Enc</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="tbEncodeAction('urld')">URL Dec</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="tbDecodeJwt()">Decode JWT</button>
+                                <button type="button" class="btn-green btn-sm" onclick="tbComputeHashes()">SHA-256</button>
+                            </div>
+                            <pre id="tb-encode-output" class="tb-output-pre"></pre>
+                        </div>
+
+                        <!-- TAB 3: REGEX & DIFF -->
+                        <div id="tb-view-regex" class="tb-pane is-hidden">
+                            <div class="form-inline-row">
+                                <input type="text" id="tb-regex-pattern" placeholder="Patrón Regex (ej. \b\d{1,3}(\.\d{1,3}){3}\b)">
+                                <input type="text" id="tb-regex-flags" value="g" class="w-55" aria-label="Flags Regex">
+                                <button type="button" class="btn-cyan btn-sm" onclick="runRegexTester()">Probar</button>
+                            </div>
+                            <textarea id="tb-regex-text" class="notes-area" placeholder="Texto de prueba o Bloque A para Diff..."></textarea>
+                            <div id="tb-regex-result" class="tb-status-msg"></div>
+                            <textarea id="tb-diff-b" class="notes-area" placeholder="Bloque B para comparar diferencias línea a línea..."></textarea>
+                            <button type="button" class="btn-violet btn-sm" onclick="runSimpleDiff()">Comparar Diff A vs B</button>
+                            <pre id="tb-diff-output" class="tb-output-pre"></pre>
+                        </div>
+
+                        <!-- TAB 4: SUBREDES & BASES -->
+                        <div id="tb-view-net" class="tb-pane is-hidden">
+                            <div class="form-inline-row">
+                                <input type="text" id="tb-ip-input" placeholder="192.168.1.50/24">
+                                <button type="button" class="btn-cyan btn-sm" onclick="calculateSubnet()">Calcular Subred</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-subnet-output')" aria-label="Copiar subred">📋</button>
+                            </div>
+                            <pre id="tb-subnet-output" class="tb-output-pre"></pre>
+                            <div class="bases-grid">
+                                <div><label for="base-dec">DEC</label><input type="text" id="base-dec" oninput="convertNumberBase('dec', this.value)"></div>
+                                <div><label for="base-bin">BIN</label><input type="text" id="base-bin" oninput="convertNumberBase('bin', this.value)"></div>
+                                <div><label for="base-hex">HEX</label><input type="text" id="base-hex" oninput="convertNumberBase('hex', this.value)"></div>
+                                <div><label for="base-oct">OCT</label><input type="text" id="base-oct" oninput="convertNumberBase('oct', this.value)"></div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 5: CHMOD & CRON -->
+                        <div id="tb-view-sys" class="tb-pane is-hidden">
+                            <div class="chmod-matrix">
+                                <div class="chmod-group"><strong>User</strong><label><input type="checkbox" id="ch-ur" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-uw" checked onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-ux" checked onchange="updateChmodCalc()"> x</label></div>
+                                <div class="chmod-group"><strong>Group</strong><label><input type="checkbox" id="ch-gr" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-gw" onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-gx" checked onchange="updateChmodCalc()"> x</label></div>
+                                <div class="chmod-group"><strong>Others</strong><label><input type="checkbox" id="ch-or" checked onchange="updateChmodCalc()"> r</label><label><input type="checkbox" id="ch-ow" onchange="updateChmodCalc()"> w</label><label><input type="checkbox" id="ch-ox" checked onchange="updateChmodCalc()"> x</label></div>
+                                <div class="chmod-result-box">
+                                    <div id="chmod-octal" class="stat-val">755</div>
+                                    <div id="chmod-symbolic" class="mono-muted">rwxr-xr-x</div>
+                                    <button type="button" class="btn-cyan btn-sm" onclick="copyChmodCmd()">Copiar</button>
+                                </div>
+                            </div>
+                            <div class="form-inline-row mt-8">
+                                <input type="text" id="cron-expr-input" value="0 3 * * *" oninput="explainCronExpr()" aria-label="Expresión Cron">
+                                <button type="button" class="btn-ghost btn-sm" onclick="explainCronExpr()">Explicar Cron</button>
+                            </div>
+                            <div id="cron-explanation" class="tb-status-msg"></div>
+                        </div>
+
+                        <!-- TAB 6: GENERADORES -->
+                        <div id="tb-view-gen" class="tb-pane is-hidden">
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="generateMockUsers(5)">JSON Usuarios</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="generateUuidsAndDni()">UUID + DNI</button>
+                                <button type="button" class="btn-green btn-sm" onclick="generateSecurePassword()">Password 16</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="loadBoilerplate('dockerfile')">Dockerfile</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="loadBoilerplate('compose')">Compose</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-gen-output')" aria-label="Copiar generado">📋</button>
+                            </div>
+                            <textarea id="tb-gen-output" class="notes-area" placeholder="Salida generada..."></textarea>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- COLUMNA DERECHA: SERVIDORES, SNIPPETS Y ENLACES -->
+            <div class="ws-column">
+                <!-- INVENTARIO DE SERVIDORES & HOMELAB -->
+                <section class="card sensitive-blur" id="card-servers">
+                    <div class="card-header">
+                        <span class="card-title-text">🖥️ Servidores, VMs &amp; Homelab</span>
+                        <div class="card-actions">
+                            <button type="button" class="btn-ghost btn-sm" onclick="exportServersJson()" title="Copiar inventario JSON">📤 JSON</button>
+                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-servers')">✚ Host / VM</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <input type="text" id="srv-search-filter" placeholder="Filtrar host, IP, puerto o ruta..." oninput="renderServers()">
+                        <div id="form-servers" class="collapsible-panel">
+                            <div class="form-grid-2">
+                                <input type="text" id="srv-name" placeholder="Nombre (ej. Homelab Debian)">
+                                <input type="text" id="srv-ip" placeholder="IP / Dominio">
+                                <input type="text" id="srv-port" placeholder="Puerto SSH/Web (ej. 22)">
+                                <input type="text" id="srv-creds" placeholder="Usuario (ej. root)">
+                                <input type="text" id="srv-logs" placeholder="Ruta logs/config (ej. /var/log/nginx)" class="full-span">
+                            </div>
+                            <div class="form-inline-end">
+                                <button type="button" class="btn-green" onclick="addServer()">Guardar Host</button>
+                            </div>
+                        </div>
+                        <ul id="servers-list" class="clean-list scroll-list-md"></ul>
+
+                        <div class="changelog-mini">
+                            <span class="mono-muted">📝 Changelog rápido de infraestructura / scripts:</span>
+                            <div class="form-inline-row">
+                                <input type="text" id="infra-changelog-input" placeholder="Ej: Actualizado Nginx Proxy Manager y reiniciado Docker" onkeydown="if(event.key==='Enter') addInfraChangelog()">
+                                <button type="button" class="btn-cyan btn-sm" onclick="addInfraChangelog()">Anotar</button>
+                            </div>
+                            <div id="infra-changelog-list" class="scroll-list-sm"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SNIPPET & COMMAND VAULT -->
+                <section class="card" id="card-snippets">
+                    <div class="card-header">
+                        <span class="card-title-text">⚡ Snippet &amp; Command Vault</span>
+                        <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-snippet')">✚ Snippet</button>
+                    </div>
+                    <div class="card-body">
                         <div class="form-grid-3">
-                            <input type="date" id="plan-exam-date">
-                            <input type="number" id="plan-total-topics" placeholder="Temas / horas totales" min="1" value="10">
-                            <button type="button" class="btn-sm btn-cyan" onclick="calculateStudyPlan()">Calcular ritmo</button>
+                            <input type="text" id="cli-var-user" value="root" oninput="renderSnippets()" title="{{USER}}" aria-label="Variable USER">
+                            <input type="text" id="cli-var-ip" value="192.168.1.10" oninput="renderSnippets()" title="{{IP}}" aria-label="Variable IP">
+                            <input type="text" id="cli-var-port" value="22" oninput="renderSnippets()" title="{{PORT}}" aria-label="Variable PORT">
                         </div>
-                        <div id="plan-result" class="planner-result-box">Introduce fecha y cantidad de temas/horas.</div>
-                    </div>
+                        <input type="text" id="snippet-search" placeholder="Buscar comando Linux, Docker, Git, SQL..." oninput="renderSnippets()">
 
-                    <div class="form-inline-row">
-                        <input type="text" id="proj-name" placeholder="Proyecto o práctica...">
-                        <input type="text" id="proj-stack" placeholder="Stack (ej: Java, Spring, Docker)" class="w-110">
-                        <input type="url" id="proj-repo" placeholder="URL repo (opcional)" class="w-110">
-                        <button type="button" class="btn-sm btn-green" onclick="addProject()">+ Proyecto</button>
+                        <div id="form-add-snippet" class="collapsible-panel">
+                            <div class="form-grid-2">
+                                <input type="text" id="snip-new-title" placeholder="Descripción">
+                                <input type="text" id="snip-new-cat" placeholder="Categoría (Docker, Linux, Git...)">
+                            </div>
+                            <div class="form-inline-row mt-6">
+                                <input type="text" id="snip-new-cmd" placeholder="Comando (admite {{USER}}, {{IP}}, {{PORT}})">
+                                <button type="button" class="btn-green" onclick="addCustomSnippet()">Guardar</button>
+                            </div>
+                        </div>
+
+                        <div id="snippet-list-container" class="scroll-list-md"></div>
                     </div>
-                    <div id="projects-list" class="scroll-list-sm"></div>
-                </div>
-            </section>
+                </section>
+
+                <!-- ENLACES RÁPIDOS -->
+                <section class="card" id="card-bookmarks">
+                    <div class="card-header">
+                        <span class="card-title-text">🔖 Documentación &amp; Herramientas Web</span>
+                        <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-bookmarks')">✚ Enlace</button>
+                    </div>
+                    <div class="card-body">
+                        <div id="form-bookmarks" class="collapsible-panel">
+                            <div class="form-inline-row">
+                                <input type="text" id="bm-name" placeholder="Nombre">
+                                <input type="url" id="bm-url" placeholder="https://...">
+                                <button type="button" class="btn-green" onclick="addBookmark()">Guardar</button>
+                            </div>
+                        </div>
+                        <ul id="bookmarks-list" class="clean-list scroll-list-sm"></ul>
+                    </div>
+                </section>
+            </div>
         </div>
-    </div>
-</section>
+    </main>
 
-<!-- =========================================================
-     WORKSPACE 4: DEV & SYSADMIN TOOLBOX + LAB
-     ========================================================= -->
-<section id="ws-devlab" class="workspace-view" aria-label="Dev y SysAdmin Toolbox">
-    <div class="grid-2-col">
-        <div class="ws-column">
-            <!-- Dev & SysAdmin Toolbox Multifunción -->
-            <section class="card" id="card-toolbox">
-                <div class="card-header">
-                    <span class="card-title-text">Dev &amp; SysAdmin Toolbox</span>
-                    <select id="toolbox-tool-select" class="compact-select" onchange="switchToolboxTool(this.value)">
-                        <option value="json">JSON Formatter / Validator</option>
-                        <option value="sql">SQL Formatter</option>
-                        <option value="base64">Base64 Encode / Decode</option>
-                        <option value="url">URL Encode / Decode</option>
-                        <option value="jwt">JWT Decoder</option>
-                        <option value="hash">SHA-256 Hash Generator</option>
-                        <option value="regex">Regex Tester</option>
-                        <option value="diff">Text Diff (Línea a línea)</option>
-                        <option value="subnet">Subnet &amp; CIDR Calculator</option>
-                        <option value="bases">Conversor de Bases (DEC/BIN/HEX/OCT)</option>
-                        <option value="chmod">Chmod Calculator</option>
-                        <option value="cron">Cron Expression Explainer</option>
-                        <option value="csvjson">CSV ↔ JSON</option>
-                        <option value="generators">Mock User / UUID &amp; DNI / Password</option>
-                        <option value="docker_gen">Dockerfile &amp; Compose Generator</option>
-                    </select>
-                </div>
-                <div class="card-body">
-                    <!-- JSON -->
-                    <div id="tb-pane-json" class="tb-pane">
-                        <textarea id="tb-json-input" rows="5" placeholder='{"servicio":"api","puerto":8080}'></textarea>
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbFormatJson(2)">Formatear (2sp)</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbFormatJson(0)">Minificar</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-json-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-json-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- SQL -->
-                    <div id="tb-pane-sql" class="tb-pane is-hidden">
-                        <textarea id="tb-sql-input" rows="4" placeholder="select id, nombre from usuarios where activo = 1 order by id desc"></textarea>
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbFormatSql()">Formatear SQL</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-sql-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-sql-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Base64 -->
-                    <div id="tb-pane-base64" class="tb-pane is-hidden">
-                        <textarea id="tb-b64-input" rows="3" placeholder="Texto o cadena Base64..."></textarea>
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbBase64(true)">Codificar</button>
-                            <button type="button" class="btn-sm btn-violet" onclick="tbBase64(false)">Decodificar</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-b64-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-b64-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- URL -->
-                    <div id="tb-pane-url" class="tb-pane is-hidden">
-                        <textarea id="tb-url-input" rows="3" placeholder="Texto o URL para codificar/decodificar..."></textarea>
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbUrlEncode(true)">URL Encode</button>
-                            <button type="button" class="btn-sm btn-violet" onclick="tbUrlEncode(false)">URL Decode</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-url-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-url-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- JWT -->
-                    <div id="tb-pane-jwt" class="tb-pane is-hidden">
-                        <textarea id="tb-jwt-input" rows="3" placeholder="Pega aquí un token JWT (header.payload.signature)..."></textarea>
-                        <button type="button" class="btn-sm btn-cyan" onclick="tbDecodeJwt()">Decodificar JWT</button>
-                        <pre id="tb-jwt-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- SHA-256 -->
-                    <div id="tb-pane-hash" class="tb-pane is-hidden">
-                        <input type="text" id="tb-hash-input" placeholder="Texto para calcular SHA-256...">
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbGenerateSha256()">Generar SHA-256</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-hash-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-hash-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Regex -->
-                    <div id="tb-pane-regex" class="tb-pane is-hidden">
-                        <div class="form-inline-row">
-                            <input type="text" id="tb-regex-pattern" placeholder="Expresión regular (ej: \b\d{1,3}(?:\.\d{1,3}){3}\b)">
-                            <input type="text" id="tb-regex-flags" value="g" class="w-65" placeholder="Flags">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbTestRegex()">Probar</button>
-                        </div>
-                        <textarea id="tb-regex-text" rows="3" placeholder="Texto de prueba..."></textarea>
-                        <pre id="tb-regex-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Diff -->
-                    <div id="tb-pane-diff" class="tb-pane is-hidden">
-                        <div class="form-grid-2">
-                            <textarea id="tb-diff-a" rows="4" placeholder="Texto A / Original"></textarea>
-                            <textarea id="tb-diff-b" rows="4" placeholder="Texto B / Modificado"></textarea>
-                        </div>
-                        <button type="button" class="btn-sm btn-cyan" onclick="tbComputeDiff()">Comparar líneas</button>
-                        <pre id="tb-diff-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Subnet -->
-                    <div id="tb-pane-subnet" class="tb-pane is-hidden">
-                        <div class="form-inline-row">
-                            <input type="text" id="tb-subnet-cidr" placeholder="Ej: 192.168.1.50/24">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbCalcSubnet()">Calcular</button>
-                        </div>
-                        <pre id="tb-subnet-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Bases -->
-                    <div id="tb-pane-bases" class="tb-pane is-hidden">
-                        <div class="bases-grid">
-                            <label>DEC <input type="text" id="base-dec" oninput="convertNumberBase('dec', this.value)"></label>
-                            <label>BIN <input type="text" id="base-bin" oninput="convertNumberBase('bin', this.value)"></label>
-                            <label>HEX <input type="text" id="base-hex" oninput="convertNumberBase('hex', this.value)"></label>
-                            <label>OCT <input type="text" id="base-oct" oninput="convertNumberBase('oct', this.value)"></label>
-                        </div>
-                        <div id="tb-bases-status" class="tb-status-msg"></div>
-                    </div>
-
-                    <!-- Chmod -->
-                    <div id="tb-pane-chmod" class="tb-pane is-hidden">
-                        <div class="chmod-matrix">
-                            <div class="chmod-group">
-                                <strong>Owner</strong>
-                                <label><input type="checkbox" class="chmod-cb" data-val="400" onchange="calcChmod()"> Read (4)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="200" onchange="calcChmod()"> Write (2)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="100" onchange="calcChmod()"> Exec (1)</label>
-                            </div>
-                            <div class="chmod-group">
-                                <strong>Group</strong>
-                                <label><input type="checkbox" class="chmod-cb" data-val="40" onchange="calcChmod()"> Read (4)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="20" onchange="calcChmod()"> Write (2)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="10" onchange="calcChmod()"> Exec (1)</label>
-                            </div>
-                            <div class="chmod-group">
-                                <strong>Public</strong>
-                                <label><input type="checkbox" class="chmod-cb" data-val="4" onchange="calcChmod()"> Read (4)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="2" onchange="calcChmod()"> Write (2)</label>
-                                <label><input type="checkbox" class="chmod-cb" data-val="1" onchange="calcChmod()"> Exec (1)</label>
-                            </div>
-                            <div class="chmod-result-box">
-                                <div id="chmod-octal-val" class="stat-val">000</div>
-                                <div id="chmod-symbolic-val" class="mono-muted">---------</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Cron -->
-                    <div id="tb-pane-cron" class="tb-pane is-hidden">
-                        <div class="form-inline-row">
-                            <input type="text" id="tb-cron-input" value="*/15 8-20 * * 1-5" placeholder="min hora día_mes mes día_semana">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbExplainCron()">Explicar</button>
-                        </div>
-                        <pre id="tb-cron-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- CSV <-> JSON -->
-                    <div id="tb-pane-csvjson" class="tb-pane is-hidden">
-                        <textarea id="tb-csvjson-input" rows="4" placeholder="nombre,rol&#10;Ana,Admin&#10;Luis,Dev"></textarea>
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="tbCsvToJson()">CSV → JSON</button>
-                            <button type="button" class="btn-sm btn-violet" onclick="tbJsonToCsv()">JSON → CSV</button>
-                            <button type="button" class="btn-sm btn-ghost" onclick="tbCopyOutput('tb-csvjson-output')">Copiar</button>
-                        </div>
-                        <pre id="tb-csvjson-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Generadores -->
-                    <div id="tb-pane-generators" class="tb-pane is-hidden">
-                        <div class="form-inline-row">
-                            <button type="button" class="btn-sm btn-cyan" onclick="generateMockUser()">Usuario Mock</button>
-                            <button type="button" class="btn-sm btn-violet" onclick="generateUuidsAndDni()">UUID + DNI prueba</button>
-                            <button type="button" class="btn-sm btn-green" onclick="generateStrongPassword()">Password segura</button>
-                        </div>
-                        <pre id="tb-gen-output" class="tb-output-pre"></pre>
-                    </div>
-
-                    <!-- Docker Generator -->
-                    <div id="tb-pane-docker_gen" class="tb-pane is-hidden">
-                        <div class="form-grid-3">
-                            <select id="docker-stack-type" class="compact-select">
-                                <option value="node">Node.js</option>
-                                <option value="python">Python</option>
-                                <option value="nginx">Nginx Static</option>
-                            </select>
-                            <input type="number" id="docker-port" value="3000" min="1" max="65535" placeholder="Puerto">
-                            <button type="button" class="btn-sm btn-cyan" onclick="generateDockerFiles()">Generar</button>
-                        </div>
-                        <pre id="tb-docker-output" class="tb-output-pre min-h-180"></pre>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Servidores & Changelog Infra -->
-            <section class="card sensitive-blur" id="card-servers">
-                <div class="card-header">
-                    <span class="card-title-text">Servidores &amp; Changelog Lab</span>
-                    <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-server')">+ Servidor</button>
-                </div>
-                <div class="card-body">
-                    <div id="form-server" class="collapsible-panel">
-                        <div class="form-grid-2">
-                            <input type="text" id="srv-name" placeholder="Nombre (ej: Proxmox / VPS)">
-                            <input type="text" id="srv-host" placeholder="IP o dominio">
-                            <input type="text" id="srv-role" placeholder="Rol (Docker, Nginx, DB...)">
-                            <input type="text" id="srv-user" placeholder="Usuario SSH">
-                        </div>
-                        <div class="form-inline-end">
-                            <button type="button" class="btn-sm btn-green" onclick="addServer()">Guardar servidor</button>
-                        </div>
-                    </div>
-
-                    <div id="servers-list" class="scroll-list-sm"></div>
-
-                    <div class="changelog-mini">
-                        <span class="mono-muted">Changelog rápido de infraestructura</span>
-                        <div class="form-inline-row">
-                            <input type="text" id="changelog-input" placeholder="Ej: Actualizado reverse proxy o contenedor...">
-                            <button type="button" class="btn-sm btn-cyan" onclick="addChangelogEntry()">Anotar</button>
-                        </div>
-                        <div id="changelog-list" class="scroll-list-sm"></div>
-                    </div>
-                </div>
-            </section>
-        </div>
-
-        <div class="ws-column">
-            <!-- Snippets CLI con Variables -->
-            <section class="card" id="card-snippets">
-                <div class="card-header">
-                    <span class="card-title-text">Snippets CLI con Variables</span>
-                    <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-snippet')">+ Snippet</button>
-                </div>
-                <div class="card-body">
-                    <div class="form-grid-3">
-                        <input type="text" id="cli-var-user" placeholder="{{USER}}" oninput="renderSnippets()">
-                        <input type="text" id="cli-var-ip" placeholder="{{IP}}" oninput="renderSnippets()">
-                        <input type="text" id="cli-var-port" placeholder="{{PORT}}" oninput="renderSnippets()">
-                    </div>
-
-                    <div id="form-snippet" class="collapsible-panel">
-                        <input type="text" id="snip-title" placeholder="Título del comando" class="w-full">
-                        <input type="text" id="snip-cmd" placeholder="Comando (usa {{USER}}, {{IP}}, {{PORT}})" class="w-full mt-6">
-                        <div class="form-inline-end">
-                            <button type="button" class="btn-sm btn-green" onclick="addSnippet()">Guardar snippet</button>
-                        </div>
-                    </div>
-
-                    <div id="snippets-list" class="scroll-list-md"></div>
-                </div>
-            </section>
-
-            <!-- Enlaces Rápidos -->
-            <section class="card" id="card-bookmarks">
-                <div class="card-header">
-                    <span class="card-title-text">Enlaces Rápidos</span>
-                    <button type="button" class="btn-sm btn-green" onclick="toggleForm('form-bookmark')">+ Enlace</button>
-                </div>
-                <div class="card-body">
-                    <div id="form-bookmark" class="collapsible-panel">
-                        <div class="form-grid-2">
-                            <input type="text" id="bm-title" placeholder="Nombre del recurso">
-                            <input type="url" id="bm-url" placeholder="https://...">
-                        </div>
-                        <div class="form-inline-end">
-                            <button type="button" class="btn-sm btn-green" onclick="addBookmark()">Añadir enlace</button>
-                        </div>
-                    </div>
-
-                    <div id="bookmarks-list" class="scroll-list-md"></div>
-                </div>
-            </section>
-        </div>
-    </div>
-</section>
-
-<!-- =========================================================
-     WORKSPACE 5: FONTS STUDIO & TEMAS VISUALES
-     ========================================================= -->
-<section id="ws-fonts" class="workspace-view" aria-label="Tipografías y Temas">
-    <div class="grid-2-col">
-        <div class="ws-column">
-            <!-- Google Fonts Studio -->
+    <!-- ==========================================================
+         WORKSPACE 5: GOOGLE FONTS & THEME STUDIO
+         ========================================================== -->
+    <main id="ws-fonts" class="workspace-view">
+        <div class="grid-2-col">
+            <!-- GESTOR DINÁMICO DE GOOGLE FONTS -->
             <section class="card">
                 <div class="card-header">
-                    <span class="card-title-text">Google Fonts Studio</span>
-                    <span id="fonts-loaded-count" class="header-badge-muted">0 cargadas</span>
+                    <span class="card-title-text">🔤 Google Fonts Dynamic Studio</span>
                 </div>
                 <div class="card-body">
+                    <p class="mono-muted">Escribe el nombre exacto de cualquier fuente de <strong>Google Fonts</strong> (ej. <code>Space Grotesk</code>, <code>Fira Code</code>, <code>Outfit</code>, <code>Orbitron</code>, <code>Press Start 2P</code>, <code>IBM Plex Mono</code>) para cargarla al instante:</p>
+
                     <div class="form-inline-row">
-                        <input type="text" id="gfont-name-input" placeholder="Nombre de Google Font (ej: Plus Jakarta Sans, Space Grotesk, Fira Code)">
-                        <button type="button" class="btn-sm btn-cyan" onclick="addCustomGoogleFont()">Cargar fuente</button>
+                        <input type="text" id="gf-input-name" placeholder="Nombre de la fuente en Google Fonts..." onkeydown="if(event.key==='Enter') loadGoogleFontByName()">
+                        <button type="button" class="btn-cyan" onclick="loadGoogleFontByName()">⬇️ Cargar Fuente</button>
+                        <button type="button" class="btn-green" onclick="saveGoogleFontFavorite()">⭐ Guardar</button>
                     </div>
 
                     <div class="filter-pills-row">
                         <span class="mono-muted">Sugeridas:</span>
-                        <button type="button" class="pill-btn" onclick="quickLoadFont('Space Grotesk')">Space Grotesk</button>
-                        <button type="button" class="pill-btn" onclick="quickLoadFont('Plus Jakarta Sans')">Plus Jakarta Sans</button>
-                        <button type="button" class="pill-btn" onclick="quickLoadFont('Fira Code')">Fira Code</button>
-                        <button type="button" class="pill-btn" onclick="quickLoadFont('IBM Plex Mono')">IBM Plex Mono</button>
-                        <button type="button" class="pill-btn" onclick="quickLoadFont('Silkscreen')">Silkscreen</button>
-                    </div>
-
-                    <div class="form-grid-2">
-                        <label class="mono-muted">Fuente Interfaz (UI):
-                            <select id="select-font-ui" class="w-full mt-4" onchange="applyFontAssignment('ui', this.value)"></select>
-                        </label>
-                        <label class="mono-muted">Fuente Código / Monospace:
-                            <select id="select-font-mono" class="w-full mt-4" onchange="applyFontAssignment('mono', this.value)"></select>
-                        </label>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('JetBrains Mono')">JetBrains Mono</button>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('Fira Code')">Fira Code</button>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('Space Grotesk')">Space Grotesk</button>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('Outfit')">Outfit</button>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('Orbitron')">Orbitron</button>
+                        <button type="button" class="pill-btn" onclick="quickLoadGoogleFont('IBM Plex Mono')">IBM Plex Mono</button>
                     </div>
 
                     <div class="font-preview-playground">
                         <div class="form-inline-between">
-                            <span class="mono-muted">Vista previa tipográfica</span>
+                            <span id="gf-active-preview-label" class="badge-version">Vista previa: JetBrains Mono</span>
                             <div class="form-inline-row">
-                                <span class="mono-muted">Tamaño: <strong id="font-preview-size-val">16px</strong></span>
-                                <input type="range" id="font-preview-size" min="12" max="28" value="16" oninput="updateFontPreview()">
+                                <label class="mono-muted">Tamaño:
+                                    <input type="range" id="gf-preview-size" min="12" max="36" value="18" oninput="updateFontPlaygroundStyle()">
+                                </label>
                             </div>
                         </div>
-                        <input type="text" id="font-preview-sample" value="DevWorkspace Studio — Desarrollo, apuntes y código limpio 0123" oninput="updateFontPreview()">
-                        <div id="font-preview-ui-box" class="mono-muted">Texto de interfaz de prueba.</div>
-                        <pre id="font-preview-code-box" class="tb-output-pre">const saludar = (nombre) =&gt; `Hola, ${nombre}`;</pre>
+                        <textarea id="gf-preview-sample" class="notes-area min-h-85">DevWorkspace v7.1 — 0123456789 {} [] () =&gt; const x = "Hola Mundo";</textarea>
+                        <div class="filter-pills-row">
+                            <button type="button" class="btn-cyan btn-sm" onclick="applyLoadedFontToUi('sans')">Aplicar a Interfaz (UI)</button>
+                            <button type="button" class="btn-violet btn-sm" onclick="applyLoadedFontToUi('mono')">Aplicar a Código / Terminal</button>
+                            <button type="button" class="btn-green btn-sm" onclick="applyLoadedFontToStudio()">Aplicar en Live Code Studio</button>
+                        </div>
                     </div>
 
                     <div>
-                        <span class="mono-muted">Fuentes cargadas / favoritas:</span>
-                        <div id="fonts-catalog-list" class="scroll-list-sm mt-6"></div>
+                        <span class="mono-muted">⭐ Mis Fuentes Guardadas:</span>
+                        <div id="gf-favorites-list" class="filter-pills-row mt-6"></div>
                     </div>
                 </div>
             </section>
-        </div>
 
-        <div class="ws-column">
-            <!-- Personalización de Tema y Escala UI -->
+            <!-- PERSONALIZACIÓN DE TEMA Y ESCALA UI -->
             <section class="card">
                 <div class="card-header">
-                    <span class="card-title-text">Tema Personalizado &amp; Escala UI</span>
-                    <button type="button" class="btn-sm btn-ghost" onclick="resetCustomTheme()">Restaurar</button>
+                    <span class="card-title-text">🎨 Personalización de Tema &amp; Escala</span>
                 </div>
                 <div class="card-body">
-                    <div class="form-inline-between">
-                        <span class="mono-muted">Escala de interfaz: <strong id="ui-scale-val">100%</strong></span>
-                        <input type="range" id="ui-scale-range" min="85" max="120" step="5" value="100" oninput="setUiScale(this.value)">
+                    <div class="form-grid-2">
+                        <div>
+                            <label class="mono-muted" for="ui-scale-select">Escala Global de Interfaz:</label>
+                            <select id="ui-scale-select" onchange="updateAppearanceSettings()" class="w-full mt-4">
+                                <option value="0.9">90% (Compacta)</option>
+                                <option value="1" selected>100% (Estándar)</option>
+                                <option value="1.08">108% (Amplia)</option>
+                                <option value="1.15">115% (Pantalla Grande)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="mono-muted" for="custom-theme-name">Nombre de Tema Personalizado:</label>
+                            <input type="text" id="custom-theme-name" value="Mi Tema" class="w-full mt-4">
+                        </div>
                     </div>
 
                     <div class="color-pickers-grid">
-                        <label>Fondo <input type="color" id="custom-bg-color" value="#060813" onchange="updateCustomThemeFromPickers()"></label>
-                        <label>Panel <input type="color" id="custom-card-color" value="#0d131f" onchange="updateCustomThemeFromPickers()"></label>
-                        <label>Texto <input type="color" id="custom-text-color" value="#f1f5f9" onchange="updateCustomThemeFromPickers()"></label>
-                        <label>Acento 1 <input type="color" id="custom-cyan-color" value="#38bdf8" onchange="updateCustomThemeFromPickers()"></label>
-                        <label>Acento 2 <input type="color" id="custom-violet-color" value="#a855f7" onchange="updateCustomThemeFromPickers()"></label>
-                        <label>Éxito <input type="color" id="custom-green-color" value="#22c55e" onchange="updateCustomThemeFromPickers()"></label>
+                        <label>Fondo Principal <input type="color" id="cp-bg" value="#060813" oninput="previewCustomThemeColors()"></label>
+                        <label>Fondo Tarjeta <input type="color" id="cp-card" value="#0d131f" oninput="previewCustomThemeColors()"></label>
+                        <label>Bordes <input type="color" id="cp-border" value="#1e293b" oninput="previewCustomThemeColors()"></label>
+                        <label>Texto Principal <input type="color" id="cp-text" value="#f1f5f9" oninput="previewCustomThemeColors()"></label>
+                        <label>Acento Primario <input type="color" id="cp-cyan" value="#38bdf8" oninput="previewCustomThemeColors()"></label>
+                        <label>Acento Secundario <input type="color" id="cp-violet" value="#a855f7" oninput="previewCustomThemeColors()"></label>
                     </div>
 
-                    <div class="form-inline-row">
-                        <button type="button" class="btn-sm btn-cyan" onclick="exportCustomThemeJson()">Exportar Tema JSON</button>
-                        <label class="btn-sm btn-ghost file-btn-label">
-                            Importar Tema <input type="file" id="import-theme-file" accept=".json" class="is-hidden" onchange="importCustomThemeJson(event)">
+                    <div class="filter-pills-row">
+                        <button type="button" class="btn-cyan" onclick="activateCustomTheme()">✨ Activar Tema Personalizado</button>
+                        <button type="button" class="btn-violet btn-sm" onclick="exportCustomThemeJson()">💾 Exportar Tema</button>
+                        <label class="btn-ghost btn-sm file-btn-label">
+                            📂 Importar Tema
+                            <input type="file" accept=".json" class="is-hidden" onchange="importCustomThemeJson(event)">
                         </label>
+                        <button type="button" class="btn-ghost" onclick="resetAppearanceDefaults()">Restaurar Tipografía Base</button>
                     </div>
                 </div>
             </section>
         </div>
-    </div>
-</section>
+    </main>
 
-<!-- =========================================================
-     MODALES
-     ========================================================= -->
-<!-- Modal Horario Semanal -->
-<div id="schedule-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title" onclick="if(event.target === this) closeScheduleModal()">
-    <div class="modal-content schedule-modal-content">
-        <div class="modal-header">
-            <h2 id="schedule-modal-title">Configurar Horario Semanal</h2>
-            <button type="button" class="btn-icon" onclick="closeScheduleModal()" aria-label="Cerrar">✕</button>
-        </div>
-
-        <div class="schedule-add-bar">
-            <select id="sch-day">
-                <option value="1">Lunes</option>
-                <option value="2">Martes</option>
-                <option value="3">Miércoles</option>
-                <option value="4">Jueves</option>
-                <option value="5">Viernes</option>
-            </select>
-            <input type="time" id="sch-start" value="08:15">
-            <input type="time" id="sch-end" value="09:10">
-            <input type="text" id="sch-subject" placeholder="Asignatura">
-            <input type="text" id="sch-room" placeholder="Aula (opcional)" class="w-90">
-            <button type="button" class="btn-sm btn-green" onclick="addScheduleClass()">Añadir</button>
-        </div>
-
-        <div id="schedule-list-editor" class="scroll-list-md"></div>
-
-        <div class="modal-footer-actions">
-            <div class="form-inline-row">
-                <button type="button" class="btn-sm btn-ghost" onclick="exportScheduleJson()">Exportar JSON</button>
-                <label class="btn-sm btn-ghost file-btn-label">
-                    Importar JSON <input type="file" id="import-schedule-file" accept=".json" class="is-hidden" onchange="importScheduleJson(event)">
-                </label>
-                <button type="button" class="btn-sm btn-danger" onclick="clearSchedule()">Vaciar horario</button>
+    <!-- ==========================================================
+         MODALES GLOBALES
+         ========================================================== -->
+    <!-- BUSCADOR GLOBAL (CTRL+K) -->
+    <div id="global-search-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="global-search-title" onclick="if(event.target===this) closeGlobalSearch()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="global-search-title">🔍 Buscador Global (Ctrl + K)</h2>
+                <button type="button" class="btn-icon" onclick="closeGlobalSearch()" aria-label="Cerrar buscador">✖</button>
             </div>
-            <button type="button" class="btn-sm btn-cyan" onclick="closeScheduleModal()">Listo</button>
+            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar tareas, notas, entregas, flashcards, proyectos..." oninput="filterGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
+            <ul id="global-search-results" class="global-search-results" aria-live="polite"></ul>
         </div>
     </div>
-</div>
 
-<!-- Modal Edición Genérica -->
-<div id="edit-item-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" onclick="if(event.target === this) closeEditModal()">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h2 id="edit-modal-title">Editar elemento</h2>
-            <button type="button" class="btn-icon" onclick="closeEditModal()" aria-label="Cerrar">✕</button>
-        </div>
-        <div id="edit-modal-fields" class="auth-input-group"></div>
-        <div class="form-inline-end">
-            <button type="button" class="btn-sm btn-ghost" onclick="closeEditModal()">Cancelar</button>
-            <button type="button" id="edit-modal-save-btn" class="btn-sm btn-green" onclick="saveEditedItem()">Guardar cambios</button>
+    <!-- EDITOR DE HORARIO -->
+    <div id="schedule-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title" onclick="if(event.target===this) closeScheduleModal()">
+        <div class="modal-content schedule-modal-content">
+            <div class="modal-header">
+                <h2 id="schedule-modal-title">📅 Configurar Horario Semanal</h2>
+                <button type="button" class="btn-icon" onclick="closeScheduleModal()" aria-label="Cerrar horario">✖</button>
+            </div>
+            <div class="schedule-add-bar">
+                <select id="sch-add-day" aria-label="Día de la semana">
+                    <option value="1">Lunes</option>
+                    <option value="2">Martes</option>
+                    <option value="3">Miércoles</option>
+                    <option value="4">Jueves</option>
+                    <option value="5">Viernes</option>
+                </select>
+                <input type="time" id="sch-add-start" value="08:30" aria-label="Hora de inicio">
+                <input type="time" id="sch-add-end" value="09:25" aria-label="Hora de fin">
+                <input type="text" id="sch-add-subject" placeholder="Asignatura">
+                <input type="text" id="sch-add-room" placeholder="Aula" class="w-90">
+                <button type="button" class="btn-green" onclick="addScheduleClass()" aria-label="Añadir clase">✚</button>
+            </div>
+            <div id="schedule-list-editor" class="scroll-list-md"></div>
+            <div class="modal-footer-actions">
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-danger btn-sm" onclick="clearSchedule()">Vaciar Horario</button>
+                    <button type="button" class="btn-ghost btn-sm" onclick="exportScheduleJson()">💾 Exportar</button>
+                    <label class="btn-ghost btn-sm file-btn-label">
+                        📂 Importar
+                        <input type="file" accept=".json" class="is-hidden" onchange="importScheduleJson(event)">
+                    </label>
+                </div>
+                <button type="button" class="btn-cyan" onclick="closeScheduleModal()">Listo</button>
+            </div>
         </div>
     </div>
-</div>
 
-<!-- Modal Snapshots y Versiones -->
-<div id="snapshots-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="snapshots-modal-title" onclick="if(event.target === this) closeSnapshotsModal()">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h2 id="snapshots-modal-title">Snapshots &amp; Historial</h2>
-            <button type="button" class="btn-icon" onclick="closeSnapshotsModal()" aria-label="Cerrar">✕</button>
-        </div>
-        <div class="form-inline-between">
-            <input type="text" id="snapshot-label-input" placeholder="Etiqueta del snapshot (ej: Antes de práctica)...">
-            <button type="button" class="btn-sm btn-green" onclick="createManualSnapshot()">Crear snapshot</button>
-        </div>
-        <div id="snapshots-list" class="scroll-list-md"></div>
-    </div>
-</div>
-
-<!-- Modal Búsqueda Global -->
-<div id="global-search-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="global-search-title" onclick="if(event.target === this) closeGlobalSearch()">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h2 id="global-search-title">Búsqueda Rápida</h2>
-            <button type="button" class="btn-icon" onclick="closeGlobalSearch()" aria-label="Cerrar">✕</button>
-        </div>
-        <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar tareas, entregas, notas, snippets, proyectos o acciones..." oninput="runGlobalSearch(this.value)" onkeydown="handleGlobalSearchKeydown(event)">
-        <ul id="global-search-results" class="global-search-results"></ul>
-    </div>
-</div>
-
-<!-- Modal Atajos de Teclado -->
-<div id="shortcuts-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" onclick="if(event.target === this) closeShortcutsModal()">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h2 id="shortcuts-modal-title">Atajos de Teclado</h2>
-            <button type="button" class="btn-icon" onclick="closeShortcutsModal()" aria-label="Cerrar">✕</button>
-        </div>
-        <div class="shortcuts-list-grid">
-            <div><kbd>Ctrl+K</kbd> Búsqueda rápida</div>
-            <div><kbd>Ctrl+N</kbd> Nueva tarea</div>
-            <div><kbd>Ctrl+P</kbd> Iniciar / Pausar Pomodoro</div>
-            <div><kbd>Alt+1..5</kbd> Cambiar workspace</div>
-            <div><kbd>Alt+Z</kbd> Alternar Modo Zen</div>
-            <div><kbd>?</kbd> Ver esta ayuda</div>
-            <div><kbd>Esc</kbd> Cerrar modal / buscador</div>
+    <!-- AUTENTICACIÓN FIREBASE -->
+    <div id="auth-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title" onclick="if(event.target===this) closeAuthModal()">
+        <div class="modal-content auth-modal-content">
+            <div class="modal-header">
+                <h2 id="auth-title">DevWorkspace Cloud</h2>
+                <button type="button" class="btn-icon" onclick="closeAuthModal()" aria-label="Cerrar autenticación">✖</button>
+            </div>
+            <p id="auth-subtitle" class="mono-muted">Inicia sesión para sincronizar tus proyectos, notas y tareas en Firebase.</p>
+            <div class="auth-input-group">
+                <input type="email" id="auth-email" placeholder="Correo electrónico">
+                <input type="password" id="auth-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') handleEmailAuth()">
+            </div>
+            <button type="button" id="auth-main-btn" class="btn-cyan btn-full" onclick="handleEmailAuth()">🔑 Iniciar Sesión</button>
+            <button type="button" class="btn-link-action" onclick="toggleAuthMode()">¿No tienes cuenta? Regístrate aquí</button>
+            <button type="button" class="btn-link-action" onclick="sendPasswordReset()">¿Olvidaste tu contraseña? Enviar enlace</button>
+            <div class="auth-divider"><span>O</span></div>
+            <button type="button" class="btn-ghost btn-full" onclick="continueAsGuest()">⚡ Seguir en Modo Local</button>
         </div>
     </div>
-</div>
 
-<!-- Modal Autenticación Cloud (Firebase) -->
-<div id="auth-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onclick="if(event.target === this) closeAuthModal()">
-    <div class="modal-content auth-modal-content">
-        <div class="modal-header">
-            <h2 id="auth-modal-title">Sincronización en la Nube</h2>
-            <button type="button" class="btn-icon" onclick="closeAuthModal()" aria-label="Cerrar">✕</button>
+    <!-- SNAPSHOTS -->
+    <div id="snapshots-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="snapshots-modal-title" onclick="if(event.target===this) closeSnapshotsModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="snapshots-modal-title">📸 Snapshots &amp; Copias Locales</h2>
+                <button type="button" class="btn-icon" onclick="closeSnapshotsModal()" aria-label="Cerrar snapshots">✖</button>
+            </div>
+            <div id="snapshots-list-container" class="scroll-list-md"></div>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-green" onclick="createManualSnapshot()">✚ Crear Snapshot Ahora</button>
+                <button type="button" class="btn-cyan" onclick="closeSnapshotsModal()">Cerrar</button>
+            </div>
         </div>
-        <p class="mono-muted">Conecta tu cuenta para sincronizar datos entre dispositivos.</p>
-        <div class="auth-input-group">
-            <input type="email" id="auth-email" placeholder="Correo electrónico">
-            <input type="password" id="auth-password" placeholder="Contraseña (mín. 6 caracteres)">
-            <button type="button" id="btn-auth-submit" class="btn-sm btn-cyan" onclick="submitAuthForm()">Iniciar sesión</button>
-            <button type="button" id="btn-auth-toggle-mode" class="btn-link-action" onclick="toggleAuthMode()">¿No tienes cuenta? Regístrate</button>
+    </div>
+
+    <!-- HISTORIAL DE NOTAS -->
+    <div id="note-history-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="note-history-title" onclick="if(event.target===this) closeNoteHistoryModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="note-history-title">🕒 Historial de Versiones de Notas</h2>
+                <button type="button" class="btn-icon" onclick="closeNoteHistoryModal()" aria-label="Cerrar historial">✖</button>
+            </div>
+            <div id="note-history-list" class="scroll-list-md"></div>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-green btn-sm" onclick="saveNoteRevisionManual()">✚ Guardar Versión Actual</button>
+                <button type="button" class="btn-cyan" onclick="closeNoteHistoryModal()">Cerrar</button>
+            </div>
         </div>
-        <div class="auth-divider"><span>O</span></div>
-        <button type="button" class="btn-sm btn-violet" onclick="loginWithGoogle()">Continuar con Google</button>
-        <p id="auth-error-msg" class="console-line-error"></p>
     </div>
-</div>
 
-<!-- Contenedor de Notificaciones Toast -->
-<div id="toast-container" class="toast-container" aria-live="polite"></div>
-
-<!-- =========================================================
-     FOOTER CON BACKUP JSON Y CONTADORES
-     ========================================================= -->
-<footer class="main-footer">
-    <div class="footer-left">
-        <span>DevWorkspace v7.1 Studio</span>
-        <span id="storage-usage">Almacenamiento: 0 KB</span>
-        <span id="connection-status">● Online</span>
+    <!-- MODAL DE EDICIÓN RÁPIDA -->
+    <div id="edit-item-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="edit-item-title" onclick="if(event.target===this) closeEditItemModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="edit-item-title">✏️ Editar Elemento</h2>
+                <button type="button" class="btn-icon" onclick="closeEditItemModal()" aria-label="Cerrar edición">✖</button>
+            </div>
+            <div id="edit-item-fields" class="auth-input-group"></div>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-ghost" onclick="closeEditItemModal()">Cancelar</button>
+                <button type="button" class="btn-green" onclick="saveEditItemModal()">💾 Guardar Cambios</button>
+            </div>
+        </div>
     </div>
-    <div class="footer-right">
-        <button type="button" class="btn-sm btn-ghost" onclick="exportData()">Exportar JSON</button>
-        <label class="btn-sm btn-ghost file-btn-label">
-            Importar JSON <input type="file" id="import-file" accept=".json" class="is-hidden" onchange="importData(event)">
-        </label>
-        <a href="#" class="footer-link-danger" onclick="event.preventDefault(); resetAllData()">Reset</a>
-    </div>
-</footer>
 
-<script type="module" src="./app.js"></script>
+    <!-- RESUMEN DIARIO -->
+    <div id="daily-summary-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="daily-summary-title" onclick="if(event.target===this) closeDailySummaryModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="daily-summary-title">📊 Resumen de Jornada</h2>
+                <button type="button" class="btn-icon" onclick="closeDailySummaryModal()" aria-label="Cerrar resumen">✖</button>
+            </div>
+            <textarea id="daily-summary-output" class="notes-area min-h-180"></textarea>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-cyan" onclick="copyElementValue('daily-summary-output')">📋 Copiar Markdown</button>
+                <button type="button" class="btn-ghost" onclick="closeDailySummaryModal()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ATAJOS DE TECLADO -->
+    <div id="shortcuts-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" onclick="if(event.target===this) closeShortcutsModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="shortcuts-modal-title">⌨️ Atajos de Teclado</h2>
+                <button type="button" class="btn-icon" onclick="closeShortcutsModal()" aria-label="Cerrar atajos">✖</button>
+            </div>
+            <div class="shortcuts-list-grid">
+                <div><kbd>Ctrl + K</kbd> Buscador Global</div>
+                <div><kbd>Ctrl + N</kbd> Nueva Tarea</div>
+                <div><kbd>Ctrl + P</kbd> Iniciar/Parar Pomodoro</div>
+                <div><kbd>Alt + 1..5</kbd> Cambiar Workspace</div>
+                <div><kbd>Alt + Z</kbd> Modo Zen</div>
+                <div><kbd>Esc</kbd> Cerrar Modal Activo</div>
+                <div><kbd>?</kbd> Ver Atajos</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOASTS -->
+    <div id="toast-container" class="toast-container" role="status" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- ==========================================================
+         FOOTER
+         ========================================================== -->
+    <footer class="main-footer">
+        <div class="footer-left">
+            <a href="#" onclick="resetWorkspacePrompt(); return false;" class="footer-link-danger">🧹 Vaciar</a>
+            <a href="#" onclick="exportData(); return false;" class="footer-link-cyan">💾 Exportar JSON</a>
+            <a href="#" onclick="document.getElementById('import-file').click(); return false;" class="footer-link-violet">📂 Importar JSON</a>
+            <input type="file" id="import-file" accept=".json" class="is-hidden" onchange="importData(event)">
+        </div>
+        <div class="footer-right">
+            <span id="storage-quota-badge" class="badge-version">Storage: 0 KB</span>
+            <span>DevWorkspace v7.1 Studio Edition</span>
+        </div>
+    </footer>
+
+    <!-- CONFIGURACIÓN FIREBASE PARA SINCRONIZACIÓN ENTRE ORDENADORES -->
+    <script>
+      window.DEVWORKSPACE_FIREBASE_CONFIG = {
+        apiKey: "AIzaSyAAtZX3Q-64Iu_P20B8Nwd3s_Sdl589lFI",
+        authDomain: "devworkspace-9be90.firebaseapp.com",
+        projectId: "devworkspace-9be90",
+        storageBucket: "devworkspace-9be90.firebasestorage.app",
+        messagingSenderId: "308043648982",
+        appId: "1:308043648982:web:eac9eccc00f3a1ead89e77",
+        measurementId: "G-KEV0S83H0M"
+      };
+    </script>
+    <script type="module" src="app.js"></script>
 </body>
 </html>
