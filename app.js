@@ -1,711 +1,846 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {
-    getAuth,
-    onAuthStateChanged,
-    signInWithEmailAndPassword,
-    createUserWithEmailAndPassword,
-    sendPasswordResetEmail,
-    signOut
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-    getFirestore,
-    doc,
-    getDoc,
-    setDoc,
-    onSnapshot
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
     mergeState,
     createDebouncer,
     getMadridDateKey,
     getMadridClock,
-    calculateSubnet as calcSubnetCore,
+    calculateSubnet,
     getNextRepeatDate,
     normalizeExternalUrl,
     parseBaseValue
-} from "./core.js";
+} from './core.js';
 
 /* ============================================================================
-   1. ESTADO POR DEFECTO Y CONFIGURACIÓN
+   DEVWORKSPACE v7.1 - STUDIO EDITION
+   Arquitectura modular:
+   1. Estado, Persistencia, Snapshots, Undo & Cloud Sync (Firebase)
+   2. Reloj Europe/Madrid, Clima, Horario, Entregas, Tareas & Pomodoro
+   3. Scratchpad Markdown, Live Code Studio (HTML/CSS/JS + Consola + Proyectos)
+   4. Academia (Kanban, Notas Ponderadas, Study Hub, Planificador, Proyectos)
+   5. Dev & SysAdmin Toolbox (15 herramientas + Servidores + Snippets + Links)
+   6. Fonts Studio (Google Fonts dinámicos) & Temas (6 presets + Custom + Escala)
    ============================================================================ */
-const STORAGE_KEY = 'devworkspace_v7_1_state';
-const SNAPSHOTS_KEY = 'devworkspace_v7_1_snapshots';
-const LEGACY_KEYS = ['devworkspace_v7_state', 'devworkspace_v6_state', 'devworkspace_v5_state', 'devworkspace_v4_state'];
-const DEFAULT_SCHEDULE = [
-    { id: 'sch-1', day: 1, start: '08:30', end: '09:25', subject: 'Acceso a Datos', room: 'Aula 12' },
-    { id: 'sch-2', day: 1, start: '09:25', end: '10:20', subject: 'Desarrollo de Interfaces', room: 'Aula 12' },
-    { id: 'sch-3', day: 1, start: '10:20', end: '11:15', subject: 'Programación de Servicios', room: 'Lab 2' },
-    { id: 'sch-4', day: 1, start: '11:45', end: '12:40', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 12' },
-    { id: 'sch-5', day: 1, start: '12:40', end: '13:35', subject: 'Inglés Técnico', room: 'Aula 12' },
-    { id: 'sch-6', day: 1, start: '13:35', end: '14:30', subject: 'Proyecto Intermodular', room: 'Aula 12' },
-    { id: 'sch-7', day: 2, start: '08:30', end: '10:20', subject: 'Acceso a Datos', room: 'Aula 12' },
-    { id: 'sch-8', day: 2, start: '10:20', end: '11:15', subject: 'Programación de Servicios', room: 'Lab 2' },
-    { id: 'sch-9', day: 2, start: '11:45', end: '14:30', subject: 'Desarrollo de Interfaces', room: 'Aula 12' },
-    { id: 'sch-10', day: 3, start: '08:30', end: '10:20', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 12' },
-    { id: 'sch-11', day: 3, start: '10:20', end: '11:15', subject: 'Acceso a Datos', room: 'Aula 12' },
-    { id: 'sch-12', day: 3, start: '11:45', end: '14:30', subject: 'Proyecto Intermodular', room: 'Lab 1' },
-    { id: 'sch-13', day: 4, start: '08:30', end: '11:15', subject: 'Programación de Servicios', room: 'Lab 2' },
-    { id: 'sch-14', day: 4, start: '11:45', end: '13:35', subject: 'Acceso a Datos', room: 'Aula 12' },
-    { id: 'sch-15', day: 4, start: '13:35', end: '14:30', subject: 'Inglés Técnico', room: 'Aula 12' },
-    { id: 'sch-16', day: 5, start: '08:30', end: '11:15', subject: 'Desarrollo de Interfaces', room: 'Aula 12' },
-    { id: 'sch-17', day: 5, start: '11:45', end: '14:30', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 12' }
-];
-const DAY_NAMES = { 1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves', 5: 'Viernes' };
 
-const DEFAULT_SNIPPETS = [
-    { id: 'snp-1', cat: 'Docker', title: 'Estado de contenedores y uso CPU/RAM', cmd: 'docker ps -a && docker stats --no-stream' },
-    { id: 'snp-2', cat: 'Docker', title: 'Levantar stack en segundo plano y ver logs', cmd: 'docker compose up -d && docker compose logs -f --tail=50' },
-    { id: 'snp-3', cat: 'Linux', title: 'Conexión SSH con puerto y usuario variable', cmd: 'ssh -p {{PORT}} {{USER}}@{{IP}}' },
-    { id: 'snp-4', cat: 'Linux', title: 'Puertos escuchando y procesos asociados', cmd: 'ss -tulpn' },
-    { id: 'snp-5', cat: 'Linux', title: 'Espacio en disco por partición y carpeta', cmd: 'df -h && du -sh /* 2>/dev/null | sort -h' },
-    { id: 'snp-6', cat: 'Git', title: 'Historial compacto de ramas y commits', cmd: 'git log --oneline --graph --decorate -n 15' },
-    { id: 'snp-7', cat: 'Git', title: 'Deshacer último commit manteniendo cambios', cmd: 'git reset --soft HEAD~1' },
-    { id: 'snp-8', cat: 'Red', title: 'Test de latencia y resolución DNS', cmd: 'ping -c 4 {{IP}} && nslookup {{IP}}' },
-    { id: 'snp-9', cat: 'SQL', title: 'Listar tablas y tamaño en PostgreSQL / MySQL', cmd: 'SELECT table_name FROM information_schema.tables WHERE table_schema = \'public\';' }
+const STORAGE_KEY = 'devworkspace_v7_1_studio_state';
+const LEGACY_KEYS = [
+    'devworkspace_v7_0_studio_state',
+    'devworkspace_v6_0_state',
+    'devworkspace_v5_1_state',
+    'devworkspace_v5_0_state',
+    'devworkspace_v4_0_state'
 ];
 
-const DEFAULT_STUDIO_PROJECTS = [
-    {
-        id: 'proj-demo-1',
-        title: 'Tarjeta Cyberpunk Interactiva',
-        updatedAt: 'Base v7.1',
-        html: `<div class="card-demo">
-  <span class="tag">DAM · STUDIO</span>
-  <h2>DevWorkspace Live</h2>
-  <p>Edita HTML, CSS y JS y observa el resultado al instante.</p>
-  <button id="btn-pulse" type="button">Probar Evento JS</button>
-  <p id="counter-out" class="out">Clics: 0</p>
-</div>`,
-        css: `body {
-  margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  background: #070b14;
-  color: #f1f5f9;
-  font-family: system-ui, sans-serif;
-}
-.card-demo {
-  background: #0f172a;
-  border: 1px solid #38bdf8;
-  border-radius: 12px;
-  padding: 24px;
-  max-width: 340px;
-  text-align: center;
-  box-shadow: 0 0 25px rgba(56, 189, 248, 0.2);
-}
-.tag {
-  font-size: 11px;
-  background: rgba(168, 85, 247, 0.2);
-  color: #d8b4fe;
-  padding: 3px 8px;
-  border-radius: 999px;
-}
-button {
-  margin-top: 12px;
-  background: #38bdf8;
-  color: #040711;
-  border: none;
-  padding: 8px 14px;
-  border-radius: 6px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.out { color: #4ade80; font-family: monospace; margin-top: 12px; }`,
-        js: `let count = 0;
-const btn = document.getElementById('btn-pulse');
-const out = document.getElementById('counter-out');
-btn?.addEventListener('click', () => {
-  count += 1;
-  out.textContent = 'Clics: ' + count;
-  console.log('Botón pulsado -> total:', count);
-});
-console.log('Live Code Studio listo.');`
-    }
-];
+const DEFAULT_FONT_UI = 'Inter';
+const DEFAULT_FONT_MONO = 'JetBrains Mono';
+const DEFAULT_CUSTOM_THEME = {
+    bg: '#060813',
+    card: '#0d131f',
+    text: '#f1f5f9',
+    cyan: '#38bdf8',
+    violet: '#a855f7',
+    green: '#22c55e'
+};
 
 function createDefaultState() {
     return {
-        activeWorkspace: 'cockpit',
-        theme: 'cyberpunk',
-        density: 'airy',
-        preset: 'default',
-        zenMode: false,
-        presentationMode: false,
-        uiScale: 1,
-        fontSans: "'Inter', system-ui, sans-serif",
-        fontMono: "'JetBrains Mono', monospace",
-        loadedGoogleFonts: ['JetBrains Mono', 'Inter', 'Fira Code', 'Space Grotesk', 'Outfit', 'Orbitron', 'IBM Plex Mono'],
-        activePreviewFont: 'JetBrains Mono',
-        studioPreviewFont: '',
-        customTheme: {
-            name: 'Mi Tema',
-            bg: '#060813',
-            card: '#0d131f',
-            border: '#1e293b',
-            text: '#f1f5f9',
-            cyan: '#38bdf8',
-            violet: '#a855f7'
+        updatedAt: Date.now(),
+        user: {
+            name: 'Invitado',
+            uid: null,
+            email: null,
+            provider: null
         },
-        weatherEnabled: false,
-        weatherCache: null,
-        scheduleViewMode: 'current',
-        schedule: structuredClone(DEFAULT_SCHEDULE),
+        ui: {
+            workspace: 'cockpit',
+            viewProfile: 'default',
+            theme: 'cyberpunk',
+            zenMode: false,
+            presentationMode: false,
+            compactMode: false,
+            uiScale: 100,
+            scheduleViewMode: 'current',
+            customTheme: { ...DEFAULT_CUSTOM_THEME },
+            fonts: {
+                ui: DEFAULT_FONT_UI,
+                mono: DEFAULT_FONT_MONO,
+                loaded: [DEFAULT_FONT_UI, DEFAULT_FONT_MONO, 'Space Grotesk', 'Fira Code'],
+                previewSize: 16,
+                previewSample: 'DevWorkspace Studio — Desarrollo, apuntes y código limpio 0123'
+            }
+        },
+        weather: {
+            useGeo: true,
+            lastFetch: 0,
+            data: null
+        },
+        schedule: [
+            { id: 'sch-1', day: 1, start: '08:15', end: '09:10', subject: 'Programación de Servicios y Procesos', room: 'Aula 204' },
+            { id: 'sch-2', day: 1, start: '09:10', end: '10:05', subject: 'Acceso a Datos', room: 'Aula 204' },
+            { id: 'sch-3', day: 1, start: '10:05', end: '11:00', subject: 'Desarrollo de Interfaces', room: 'Lab 102' },
+            { id: 'sch-4', day: 1, start: '11:30', end: '12:25', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 204' },
+            { id: 'sch-5', day: 2, start: '08:15', end: '10:05', subject: 'Acceso a Datos', room: 'Lab 102' },
+            { id: 'sch-6', day: 2, start: '10:05', end: '11:00', subject: 'Programación Multimedia y Dispositivos Móviles', room: 'Aula 204' },
+            { id: 'sch-7', day: 3, start: '08:15', end: '10:05', subject: 'Desarrollo de Interfaces', room: 'Lab 102' },
+            { id: 'sch-8', day: 4, start: '09:10', end: '11:00', subject: 'Programación de Servicios y Procesos', room: 'Aula 204' },
+            { id: 'sch-9', day: 5, start: '08:15', end: '10:05', subject: 'Sistemas de Gestión Empresarial', room: 'Aula 204' }
+        ],
+        deliveries: [
+            {
+                id: 'deliv-1',
+                title: 'Práctica Sockets y Concurrencia',
+                subject: 'PSP',
+                type: 'practice',
+                datetime: new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 16),
+                alertMins: 60,
+                completed: false
+            },
+            {
+                id: 'deliv-2',
+                title: 'Examen ORM / JPA y Transacciones',
+                subject: 'Acceso a Datos',
+                type: 'exam',
+                datetime: new Date(Date.now() + 96 * 3600 * 1000).toISOString().slice(0, 16),
+                alertMins: 120,
+                completed: false
+            }
+        ],
         tasks: [
-            { id: 't-1', text: 'Repasar sockets y programación concurrente', done: false, priority: 'high', block: 'afternoon', date: '', repeat: '', subtasks: [], completedPomos: 0 },
-            { id: 't-2', text: 'Revisar apuntes de interfaces y componentes', done: false, priority: 'medium', block: 'morning', date: '', repeat: '', subtasks: [], completedPomos: 0 }
+            { id: 't-1', text: 'Repasar hilos y sincronización en Java', done: false, priority: 'high', block: 'morning', repeat: 'none', date: '', subtasks: [], pomodoroCount: 0 },
+            { id: 't-2', text: 'Documentar endpoints de la API en Markdown', done: false, priority: 'normal', block: 'afternoon', repeat: 'none', date: '', subtasks: [], pomodoroCount: 0 }
         ],
         taskFilter: 'all',
         taskBlockFilter: 'all',
-        taskSort: 'created',
-        deliveries: [],
+        taskSort: 'manual',
         deliveriesFilter: 'all',
-        notifiedDeadlines: [],
         pomodoro: {
+            mode: 'focus',
             focusMins: 25,
             breakMins: 5,
             remainingSeconds: 25 * 60,
             running: false,
-            mode: 'focus',
             linkedTaskId: ''
         },
-        audio: {
-            playing: false,
-            type: 'brown',
-            volume: 40
-        },
         stats: {
+            completedPomos: 0,
             focusMinutesToday: 0,
-            totalFocusMinutes: 0,
             streakDays: 1,
-            lastStudyDate: '',
+            lastActiveDate: getMadridDateKey(),
             dailyHistory: {}
         },
         notes: {
             activeTab: 'general',
             tabs: {
-                general: '# Notas Rápidas\n\n- Anota ideas, comandos o recordatorios aquí.',
-                comandos: '# Comandos Frecuentes\n\n```bash\ndocker ps -a\n```',
-                clases: '# Apuntes de Clase\n\n- Resumen del día.'
+                general: '# Notas rápidas\n\n- Recordatorio: revisar entregas y backups.\n- Usa **Preview MD** para ver el formato.',
+                commands: '```bash\ndocker compose ps\ndocker compose logs -f --tail=100\nss -tulpn\n```',
+                classes: '## Apuntes de clase\n\n> Anota aquí ideas clave, esquemas o comandos vistos en sesión.'
             },
-            history: [],
-            sticky: ''
+            sticky: 'Revisar commit y push antes de cerrar sesión.',
+            history: []
         },
         studio: {
             activeTab: 'html',
-            activeProjectId: 'proj-demo-1',
-            projectTitle: DEFAULT_STUDIO_PROJECTS[0].title,
-            html: DEFAULT_STUDIO_PROJECTS[0].html,
-            css: DEFAULT_STUDIO_PROJECTS[0].css,
-            js: DEFAULT_STUDIO_PROJECTS[0].js,
-            projects: structuredClone(DEFAULT_STUDIO_PROJECTS)
+            autoRun: true,
+            editorFont: 'JetBrains Mono',
+            cdnUrl: '',
+            html: '<div class="demo-card">\n  <span class="tag">LIVE STUDIO</span>\n  <h2>DevWorkspace Sandbox</h2>\n  <p>Edita HTML, CSS y JS con vista previa instantánea y consola integrada.</p>\n  <button id="btn-ping" type="button">Probar consola</button>\n</div>',
+            css: 'body {\n  font-family: system-ui, sans-serif;\n  background: #0b1020;\n  color: #f8fafc;\n  display: grid;\n  place-items: center;\n  min-height: 100vh;\n  margin: 0;\n}\n.demo-card {\n  background: #131c31;\n  border: 1px solid #38bdf8;\n  border-radius: 12px;\n  padding: 24px;\n  max-width: 380px;\n  box-shadow: 0 12px 30px rgba(0,0,0,0.45);\n}\n.tag {\n  font-size: 11px;\n  color: #38bdf8;\n  font-weight: 700;\n  letter-spacing: 1px;\n}\nbutton {\n  margin-top: 12px;\n  background: #38bdf8;\n  color: #06101c;\n  border: none;\n  padding: 8px 14px;\n  border-radius: 6px;\n  font-weight: 700;\n  cursor: pointer;\n}',
+            js: 'let clicks = 0;\ndocument.getElementById("btn-ping")?.addEventListener("click", () => {\n  clicks += 1;\n  console.log("Evento disparado #" + clicks, { timestamp: new Date().toLocaleTimeString() });\n});',
+            savedProjects: []
         },
         kanban: [
-            { id: 'kb-1', title: 'Patrones de diseño y arquitectura', subject: 'DI', pomos: 3, priority: 'high', status: 'todo' },
-            { id: 'kb-2', title: 'Mapeo objeto-relacional y consultas', subject: 'AD', pomos: 2, priority: 'medium', status: 'doing' }
+            { id: 'kb-1', title: 'Configurar pool de conexiones JDBC', subject: 'Acceso a Datos', priority: 'high', status: 'todo' },
+            { id: 'kb-2', title: 'Diseñar componentes reutilizables UI', subject: 'Interfaces', priority: 'normal', status: 'doing' },
+            { id: 'kb-3', title: 'Montar entorno Docker local', subject: 'PSP', priority: 'low', status: 'done' }
         ],
-        examCramMode: false,
+        examReviewMode: false,
         gradesSubjects: [
             {
                 id: 'subj-1',
-                name: 'Acceso a Datos',
-                target: 7.0,
-                credits: 6,
+                name: 'Programación y Servicios',
+                target: 7,
                 items: [
-                    { id: 'gr-1', name: 'Práctica Ficheros y XML', grade: 8.5, weight: 40 },
-                    { id: 'gr-2', name: 'Examen ORM', grade: 6.5, weight: 60 }
+                    { id: 'g-1', name: 'Práctica Hilos', grade: 8.5, weight: 40 },
+                    { id: 'g-2', name: 'Examen Parcial', grade: 7.0, weight: 60 }
                 ]
             }
         ],
         studyHub: {
             activeTab: 'flashcards',
-            currentCardIndex: 0,
             flashcards: [
-                { id: 'fc-1', subject: 'PSP', q: '¿Qué diferencia principal hay entre un proceso y un hilo?', a: 'Un proceso tiene espacio de memoria propio; los hilos comparten memoria del mismo proceso.', mastered: false },
-                { id: 'fc-2', subject: 'AD', q: '¿Qué es el lazy loading en un ORM?', a: 'Cargar entidades relacionadas solo cuando se acceden explícitamente desde el código.', mastered: false }
+                { id: 'fc-1', subject: 'PSP', question: '¿Qué diferencia hay entre proceso e hilo?', answer: 'Un proceso tiene espacio de memoria propio; los hilos comparten memoria dentro del mismo proceso.', status: 'review' }
             ],
+            currentCardIndex: 0,
             bugs: [
-                { id: 'bg-1', subject: 'JavaScript', error: 'TypeError: Cannot read properties of null', cause: 'Elemento DOM consultado antes de existir o ID incorrecto', fix: 'Verificar existencia del nodo o ejecutar tras DOMContentLoaded' }
+                { id: 'bug-1', title: 'CORS bloqueado en petición fetch', tech: 'JS / HTTP', solution: 'Verificar cabeceras Access-Control-Allow-Origin o servir ambos orígenes bajo el mismo dominio/proxy.' }
             ],
             doubts: [
-                { id: 'db-1', subject: 'SGE', text: 'Confirmar criterios de evaluación del módulo práctico', resolved: false }
+                { id: 'dbt-1', subject: 'Acceso a Datos', text: '¿Cuándo conviene usar fetch JOIN frente a lazy loading?', resolved: false }
             ]
         },
         projects: [
-            {
-                id: 'prj-1',
-                name: 'DevWorkspace Studio',
-                repo: 'https://github.com',
-                working: 'Cockpit, Live Code Studio, Academia, DevLab y Fuentes dinámicas',
-                pending: 'Pulir detalles de UX y pruebas en distintos navegadores'
-            }
+            { id: 'prj-1', name: 'DevWorkspace Studio', stack: 'HTML · CSS · JS', repo: '' }
         ],
         servers: [
-            { id: 'srv-1', name: 'Homelab Principal', ip: '192.168.1.50', port: '22', creds: 'admin', logs: '/var/log/syslog' }
+            { id: 'srv-1', name: 'Homelab Local', host: '192.168.1.50', role: 'Docker / Proxy', user: 'admin' }
         ],
-        infraChangelog: [
-            { id: 'chg-1', date: 'Base', text: 'Entorno inicial configurado y verificado' }
+        changelog: [
+            { id: 'chg-1', text: 'Inicializado entorno DevWorkspace v7.1 Studio', date: getMadridDateKey() }
         ],
-        cliVars: { user: 'root', ip: '192.168.1.10', port: '22' },
-        customSnippets: [],
+        cliVars: { user: 'admin', ip: '192.168.1.50', port: '8080' },
+        snippets: [
+            { id: 'snp-1', title: 'SSH rápido', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
+            { id: 'snp-2', title: 'Ver puertos en escucha', cmd: 'ss -tulpn | grep {{PORT}}' }
+        ],
         bookmarks: [
-            { id: 'bm-1', name: 'MDN Web Docs', url: 'https://developer.mozilla.org' },
-            { id: 'bm-2', name: 'Google Fonts', url: 'https://fonts.google.com' }
+            { id: 'bm-1', title: 'MDN Web Docs', url: 'https://developer.mozilla.org' },
+            { id: 'bm-2', title: 'GitHub', url: 'https://github.com' }
         ],
-        toolboxTab: 'format',
-        updatedAt: 0
+        snapshots: []
     };
 }
 
 let state = createDefaultState();
-let isAuthRegisterMode = false;
+let editingContext = null;
+let undoStack = [];
+let notifiedDeadlines = new Set();
 let currentUser = null;
 let db = null;
 let auth = null;
 let unsubscribeFirestore = null;
+let isApplyingRemoteState = false;
 let suppressNextCloudSnapshot = false;
-let cloudSyncStatus = 'local'; // 'local' | 'syncing' | 'synced' | 'error'
-let lastCloudSyncAt = null;
-let deferredInstallPrompt = null;
-let swRegistration = null;
-let undoStack = [];
-let editingContext = null;
-let globalSearchMatches = [];
-let selectedSearchIndex = -1;
-let studioLogs = [];
-let isFlashcardFlipped = false;
-let draggedKanbanId = null;
+let authModeRegister = false;
 
-function setCloudSyncStatus(status, errorDetail = '') {
-    cloudSyncStatus = status;
-    if (status === 'synced') lastCloudSyncAt = new Date();
-    renderUserProfile();
-    if (status === 'error' && errorDetail) {
-        console.warn('Cloud sync warning:', errorDetail);
-    }
-}
-
-function formatSyncTimestamp(dateObj) {
-    if (!dateObj) return 'Sin sincronizar aún';
-    return `Sync ${dateObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+function touchState() {
+    state.updatedAt = Date.now();
 }
 
 const persistLocalDebounced = createDebouncer(() => {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        updateStorageBadge();
+        const serialized = JSON.stringify(state);
+        localStorage.setItem(STORAGE_KEY, serialized);
+        updateStorageIndicator(serialized);
     } catch (e) {
-        showToast('Error guardando en localStorage (posible cuota llena)', 'error');
+        console.warn('Error guardando en localStorage:', e);
+        showToast('No se pudo guardar en localStorage (posible límite de espacio)', 'error');
     }
 }, 250);
 
 const syncCloudDebounced = createDebouncer(() => {
-    if (!currentUser || !db) return;
-    pushStateToCloud(false);
-}, 1400);
+    if (currentUser && db && !isApplyingRemoteState) {
+        pushStateToCloud(false);
+    }
+}, 1200);
 
 function saveState(skipCloud = false) {
-    state.updatedAt = Date.now();
+    touchState();
     persistLocalDebounced();
-    if (!skipCloud && currentUser && db) {
-        setCloudSyncStatus('syncing');
+    if (!skipCloud && currentUser && db && !isApplyingRemoteState) {
+        setSyncBadge('sync-saving', 'Guardando...');
         syncCloudDebounced();
     }
 }
 
-async function forceCloudSyncNow() {
-    if (!currentUser || !db) {
-        openAuthModal();
-        return;
-    }
-    persistLocalDebounced.flush();
-    syncCloudDebounced.cancel();
-    await pushStateToCloud(true);
-}
-
-function loadLocalState() {
+function loadState() {
     let raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
         for (const legacyKey of LEGACY_KEYS) {
-            const oldData = localStorage.getItem(legacyKey);
-            if (oldData) {
-                raw = oldData;
+            const legacyRaw = localStorage.getItem(legacyKey);
+            if (legacyRaw) {
+                raw = legacyRaw;
                 break;
             }
         }
     }
+
     const base = createDefaultState();
-    if (!raw) {
-        state = base;
-        return;
-    }
-    try {
-        const parsed = JSON.parse(raw);
-        state = mergeState(base, parsed);
-        if (!Array.isArray(state.schedule) || state.schedule.length === 0) {
-            state.schedule = structuredClone(DEFAULT_SCHEDULE);
+    if (raw) {
+        try {
+            const parsed = JSON.parse(raw);
+            state = mergeState(base, parsed);
+        } catch (e) {
+            console.warn('Error parseando estado guardado, usando por defecto:', e);
+            state = base;
         }
-        if (!Array.isArray(state.studio.projects) || state.studio.projects.length === 0) {
-            state.studio.projects = structuredClone(DEFAULT_STUDIO_PROJECTS);
-        }
-    } catch (e) {
-        console.warn('Error parseando estado local, usando limpio:', e);
+    } else {
         state = base;
     }
+
+    if (!Array.isArray(state.schedule)) state.schedule = [];
+    state.schedule = state.schedule.map((item, idx) => ({
+        id: String(item?.id || `sch-migrated-${idx + 1}`),
+        day: Math.min(7, Math.max(1, parseInt(item?.day, 10) || 1)),
+        start: String(item?.start || '08:00'),
+        end: String(item?.end || '09:00'),
+        subject: String(item?.subject || 'Clase'),
+        room: String(item?.room || '')
+    }));
+
+    if (!state.ui.fonts) state.ui.fonts = { ...base.ui.fonts };
+    if (!Array.isArray(state.ui.fonts.loaded) || !state.ui.fonts.loaded.length) {
+        state.ui.fonts.loaded = [...base.ui.fonts.loaded];
+    }
+    if (!state.ui.customTheme) state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME };
+    if (!state.notes || !state.notes.tabs) state.notes = base.notes;
+    if (!state.studio) state.studio = base.studio;
+    if (!state.studyHub) state.studyHub = base.studyHub;
+
+    checkDailyStreak();
+    updateStorageIndicator();
 }
 
-/* ============================================================================
-   2. UTILIDADES, TOASTS, UNDO Y EDICIÓN GENÉRICA
-   ============================================================================ */
-function escapeHtml(str) {
-    if (typeof str !== 'string') return '';
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+function updateStorageIndicator(serializedOverride = null) {
+    const el = document.getElementById('storage-usage');
+    if (!el) return;
+    const raw = serializedOverride || localStorage.getItem(STORAGE_KEY) || '';
+    const kb = (new Blob([raw]).size / 1024).toFixed(1);
+    el.textContent = `Almacenamiento: ${kb} KB`;
 }
 
-function sanitizeUrl(url) {
-    return normalizeExternalUrl(url);
+function registerUndo(label, undoFn) {
+    undoStack.push({ label, undoFn });
+    if (undoStack.length > 15) undoStack.shift();
 }
 
-function showToast(msg, type = 'info', undoFn = null) {
+function performUndo() {
+    const entry = undoStack.pop();
+    if (!entry) return;
+    entry.undoFn();
+    renderAll();
+    saveState();
+    showToast(`Deshecho: ${entry.label}`, 'info');
+}
+
+function showToast(message, type = 'info', allowUndo = false) {
     const container = document.getElementById('toast-container');
     if (!container) return;
     const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
+    toast.className = `toast ${type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : ''}`;
 
     const span = document.createElement('span');
-    span.textContent = msg;
+    span.textContent = message;
     toast.appendChild(span);
 
-    if (typeof undoFn === 'function') {
-        const undoBtn = document.createElement('button');
-        undoBtn.type = 'button';
-        undoBtn.className = 'btn-cyan btn-sm';
-        undoBtn.textContent = 'Deshacer';
-        undoBtn.onclick = () => {
-            undoFn();
+    if (allowUndo && undoStack.length > 0) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-sm btn-cyan';
+        btn.textContent = 'Deshacer';
+        btn.onclick = () => {
             toast.remove();
+            performUndo();
         };
-        toast.appendChild(undoBtn);
+        toast.appendChild(btn);
     }
 
     container.appendChild(toast);
     setTimeout(() => {
         if (toast.parentElement) toast.remove();
-    }, undoFn ? 6500 : 3400);
+    }, allowUndo ? 6000 : 3400);
 }
 
-function registerUndo(label, restoreFn) {
-    undoStack.push({ label, restoreFn });
-    if (undoStack.length > 15) undoStack.shift();
-    return () => {
-        const entry = undoStack.pop();
-        if (entry && typeof entry.restoreFn === 'function') {
-            entry.restoreFn();
-            showToast(`Deshecho: ${entry.label}`, 'info');
-        }
-    };
-}
-
-function toggleForm(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const isOpen = window.getComputedStyle(el).display !== 'none';
-    el.style.display = isOpen ? 'none' : 'block';
-    if (!isOpen) {
-        const firstInput = el.querySelector('input, select, textarea');
-        if (firstInput) firstInput.focus();
-    }
-}
-
-function copyToClipboard(text, msg = 'Copiado al portapapeles') {
-    if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => showToast(msg, 'success')).catch(() => fallbackCopy(text, msg));
-    } else {
-        fallbackCopy(text, msg);
-    }
-}
-
-function fallbackCopy(text, msg) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-        document.execCommand('copy');
-        showToast(msg, 'success');
-    } catch (_) {
-        showToast('No se pudo copiar', 'error');
-    }
-    ta.remove();
-}
-
-function copyElementValue(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const val = 'value' in el ? el.value : el.textContent;
-    copyToClipboard(val);
-}
-
-function updateStorageBadge() {
-    const badge = document.getElementById('storage-quota-badge');
-    if (!badge) return;
-    try {
-        const bytes = new Blob([localStorage.getItem(STORAGE_KEY) || '']).size;
-        const kb = (bytes / 1024).toFixed(1);
-        badge.textContent = `Storage: ${kb} KB`;
-    } catch (_) {
-        badge.textContent = 'Storage: --';
-    }
-}
-
-function updateConnectionStatus() {
-    const badge = document.getElementById('connection-status');
-    if (!badge) return;
-    const online = navigator.onLine !== false;
-    badge.textContent = online ? '🟢 Online' : '🟡 Offline (caché local)';
-    badge.className = `badge-version ${online ? 'connection-online' : 'connection-offline'}`;
-}
-
+/* ============================================================================
+   SNAPSHOTS MANUALES Y BACKUP JSON
+   ============================================================================ */
 function openSnapshotsModal() {
     renderSnapshotsList();
-    const modal = document.getElementById('snapshots-modal');
-    if (modal) modal.style.display = 'flex';
+    document.getElementById('snapshots-modal').style.display = 'flex';
 }
 
 function closeSnapshotsModal() {
-    const modal = document.getElementById('snapshots-modal');
-    if (modal) modal.style.display = 'none';
-}
-
-function getSnapshots() {
-    try {
-        const raw = localStorage.getItem(SNAPSHOTS_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (_) {
-        return [];
-    }
-}
-
-function saveSnapshots(list) {
-    try {
-        localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(list.slice(0, 12)));
-    } catch (_) {}
+    document.getElementById('snapshots-modal').style.display = 'none';
 }
 
 function createManualSnapshot() {
-    const snaps = getSnapshots();
-    snaps.unshift({
+    const input = document.getElementById('snapshot-label-input');
+    const label = (input.value || '').trim() || `Snapshot ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+    const clone = mergeState(createDefaultState(), state);
+    clone.snapshots = [];
+
+    if (!Array.isArray(state.snapshots)) state.snapshots = [];
+    state.snapshots.unshift({
         id: 'snap-' + Date.now(),
-        date: new Date().toLocaleString('es-ES'),
-        summary: `${state.tasks.length} tareas · ${state.studio.projects.length} proyectos web`,
-        data: structuredClone(state)
+        label,
+        createdAt: new Date().toLocaleString('es-ES'),
+        data: clone
     });
-    saveSnapshots(snaps);
+    if (state.snapshots.length > 12) state.snapshots.pop();
+
+    input.value = '';
+    saveState();
     renderSnapshotsList();
-    showToast('Snapshot local creado', 'success');
+    showToast('Snapshot guardado', 'success');
 }
 
 function restoreSnapshot(id) {
-    const snaps = getSnapshots();
-    const found = snaps.find(s => s.id === id);
-    if (!found || !found.data) return;
-    const prevState = structuredClone(state);
-    state = mergeState(createDefaultState(), found.data);
-    saveState();
+    const snap = (state.snapshots || []).find(s => s.id === id);
+    if (!snap || !snap.data) return;
+    const previousState = mergeState(createDefaultState(), state);
+    const savedSnaps = [...state.snapshots];
+
+    isApplyingRemoteState = true;
+    state = mergeState(createDefaultState(), snap.data);
+    state.snapshots = savedSnaps;
+    isApplyingRemoteState = false;
+
+    registerUndo('restaurar snapshot', () => {
+        const currentSnaps = [...state.snapshots];
+        state = previousState;
+        state.snapshots = currentSnaps;
+    });
+
     renderAll();
+    saveState();
     closeSnapshotsModal();
-    showToast(`Snapshot restaurado (${found.date})`, 'success', registerUndo('restaurar snapshot', () => {
-        state = prevState;
-        saveState();
-        renderAll();
-    }));
+    showToast(`Snapshot "${snap.label}" restaurado`, 'success', true);
 }
 
 function deleteSnapshot(id) {
-    const snaps = getSnapshots().filter(s => s.id !== id);
-    saveSnapshots(snaps);
+    state.snapshots = (state.snapshots || []).filter(s => s.id !== id);
+    saveState();
     renderSnapshotsList();
 }
 
 function renderSnapshotsList() {
-    const box = document.getElementById('snapshots-list-container');
-    if (!box) return;
-    const snaps = getSnapshots();
-    if (snaps.length === 0) {
-        box.innerHTML = '<div class="mono-muted">No hay snapshots guardados todavía.</div>';
+    const list = document.getElementById('snapshots-list');
+    if (!list) return;
+    const snaps = state.snapshots || [];
+    if (!snaps.length) {
+        list.innerHTML = '<div class="mono-muted">No hay snapshots creados todavía.</div>';
         return;
     }
-    box.innerHTML = snaps.map(s => `
-        <div class="hub-item-card">
-            <div class="form-inline-between">
-                <strong>📸 ${escapeHtml(s.date)}</strong>
-                <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="restoreSnapshot('${escapeHtml(s.id)}')">Restaurar</button>
-                    <button type="button" class="btn-icon" onclick="deleteSnapshot('${escapeHtml(s.id)}')" aria-label="Borrar snapshot">🗑️</button>
-                </div>
+    list.innerHTML = snaps.map(s => `
+        <div class="grade-item-row">
+            <div>
+                <strong>${escapeHtml(s.label)}</strong>
+                <div class="mono-muted">${escapeHtml(s.createdAt)}</div>
             </div>
-            <div class="mono-muted">${escapeHtml(s.summary)}</div>
+            <div class="form-inline-row">
+                <button type="button" class="btn-sm btn-cyan" onclick="restoreSnapshot('${escapeHtml(s.id)}')">Restaurar</button>
+                <button type="button" class="btn-sm btn-danger" onclick="deleteSnapshot('${escapeHtml(s.id)}')">✕</button>
+            </div>
         </div>
     `).join('');
 }
 
-/* Modal genérico de edición */
-function openEditItemModal(config) {
-    editingContext = config;
-    const modal = document.getElementById('edit-item-modal');
-    const titleEl = document.getElementById('edit-item-title');
-    const fieldsEl = document.getElementById('edit-item-fields');
-    if (!modal || !titleEl || !fieldsEl) return;
-
-    titleEl.textContent = config.title || '✏️ Editar Elemento';
-    fieldsEl.innerHTML = config.fields.map(f => {
-        if (f.type === 'select') {
-            const opts = f.options.map(o => `<option value="${escapeHtml(o.value)}" ${String(o.value) === String(f.value) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
-            return `<label class="mono-muted">${escapeHtml(f.label)}<select id="edit-field-${escapeHtml(f.key)}" class="w-full mt-4">${opts}</select></label>`;
-        }
-        return `<label class="mono-muted">${escapeHtml(f.label)}<input type="${escapeHtml(f.type || 'text')}" id="edit-field-${escapeHtml(f.key)}" value="${escapeHtml(String(f.value ?? ''))}" class="w-full mt-4"></label>`;
-    }).join('');
-
-    modal.style.display = 'flex';
-    const first = fieldsEl.querySelector('input, select');
-    if (first) first.focus();
-}
-
-function closeEditItemModal() {
-    const modal = document.getElementById('edit-item-modal');
-    if (modal) modal.style.display = 'none';
-    editingContext = null;
-}
-
-function saveEditItemModal() {
-    if (!editingContext || typeof editingContext.onSave !== 'function') return;
-    const values = {};
-    for (const f of editingContext.fields) {
-        const el = document.getElementById(`edit-field-${f.key}`);
-        values[f.key] = el ? el.value : '';
-    }
-    const ok = editingContext.onSave(values);
-    if (ok !== false) {
-        closeEditItemModal();
-    }
-}
-
-/* ============================================================================
-   3. WORKSPACES, PERFILES, TEMAS Y GOOGLE FONTS DINÁMICOS
-   ============================================================================ */
-function switchWorkspace(wsName) {
-    const valid = ['cockpit', 'studio', 'academy', 'devlab', 'fonts'];
-    if (!valid.includes(wsName)) wsName = 'cockpit';
-    state.activeWorkspace = wsName;
-    saveState();
-
-    document.querySelectorAll('.ws-tab').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.ws === wsName);
-    });
-    document.querySelectorAll('.workspace-view').forEach(view => {
-        view.classList.toggle('active', view.id === `ws-${wsName}`);
-    });
-
-    if (wsName === 'studio') {
-        renderStudioSavedProjects();
-        populateStudioFontSelect();
-    } else if (wsName === 'fonts') {
-        renderGoogleFontsFavorites();
-    }
-}
-
-function applyWorkspacePreset(presetName) {
-    state.preset = presetName || 'default';
-    saveState();
-
-    const allCards = document.querySelectorAll('#ws-cockpit .card');
-    allCards.forEach(c => c.classList.remove('hidden-card'));
-
-    if (presetName === 'today') {
-        setTaskFilter('today');
-        document.getElementById('card-deliveries')?.classList.add('hidden-card');
-    } else if (presetName === 'exam') {
-        document.getElementById('card-schedule')?.classList.add('hidden-card');
-        document.getElementById('card-notes')?.classList.add('hidden-card');
-        switchWorkspace('academy');
-    } else if (presetName === 'dev') {
-        switchWorkspace('studio');
-    } else if (presetName === 'sysadmin') {
-        switchWorkspace('devlab');
-    }
-    showToast(`Perfil aplicado: ${presetName}`, 'info');
-}
-
-function applyTheme(themeName) {
-    state.theme = themeName || 'cyberpunk';
-    document.documentElement.setAttribute('data-theme', state.theme);
-    const sel = document.getElementById('theme-select');
-    if (sel) sel.value = state.theme;
-
-    const rootStyle = document.documentElement.style;
-    const customProps = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet'];
-    if (state.theme === 'custom') {
-        previewCustomThemeColors();
-    } else {
-        customProps.forEach(prop => rootStyle.removeProperty(prop));
-    }
-    saveState();
-}
-
-function previewCustomThemeColors() {
-    const ct = state.customTheme;
-    const bg = document.getElementById('cp-bg')?.value || ct.bg;
-    const card = document.getElementById('cp-card')?.value || ct.card;
-    const border = document.getElementById('cp-border')?.value || ct.border;
-    const text = document.getElementById('cp-text')?.value || ct.text;
-    const cyan = document.getElementById('cp-cyan')?.value || ct.cyan;
-    const violet = document.getElementById('cp-violet')?.value || ct.violet;
-
-    state.customTheme = { ...ct, bg, card, border, text, cyan, violet };
-    if (state.theme === 'custom') {
-        const s = document.documentElement.style;
-        s.setProperty('--bg-color', bg);
-        s.setProperty('--card-bg', card);
-        s.setProperty('--card-border', border);
-        s.setProperty('--text-main', text);
-        s.setProperty('--accent-cyan', cyan);
-        s.setProperty('--accent-violet', violet);
-    }
-}
-
-function activateCustomTheme() {
-    state.customTheme.name = document.getElementById('custom-theme-name')?.value.trim() || 'Mi Tema';
-    previewCustomThemeColors();
-    applyTheme('custom');
-    showToast(`Tema "${state.customTheme.name}" activado`, 'success');
-}
-
-function exportCustomThemeJson() {
-    previewCustomThemeColors();
-    const payload = {
-        name: document.getElementById('custom-theme-name')?.value.trim() || state.customTheme.name || 'Mi Tema',
-        theme: state.customTheme,
-        fontSans: state.fontSans,
-        fontMono: state.fontMono,
-        uiScale: state.uiScale
-    };
+function exportData() {
+    const payload = { ...state, exportedAt: new Date().toISOString(), appVersion: '7.1-studio' };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `devworkspace-theme-${Date.now()}.json`;
+    a.download = `devworkspace-v7_1-backup-${getMadridDateKey()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
-    showToast('Tema exportado en JSON', 'success');
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Backup JSON exportado', 'success');
+}
+
+function importData(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        try {
+            const parsed = JSON.parse(e.target.result);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                showToast('Archivo JSON inválido', 'error');
+                return;
+            }
+            const previous = mergeState(createDefaultState(), state);
+            state = mergeState(createDefaultState(), parsed);
+            registerUndo('importar backup JSON', () => {
+                state = previous;
+            });
+            saveState();
+            renderAll();
+            showToast('Backup importado correctamente', 'success', true);
+        } catch (err) {
+            showToast('Error al leer el archivo JSON', 'error');
+        }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+}
+
+function resetAllData() {
+    if (!confirm('¿Reiniciar todos los datos de DevWorkspace v7.1 a los valores por defecto?')) return;
+    const previous = mergeState(createDefaultState(), state);
+    state = createDefaultState();
+    localStorage.removeItem(STORAGE_KEY);
+    registerUndo('reset general', () => {
+        state = previous;
+    });
+    saveState();
+    renderAll();
+    showToast('Datos restablecidos', 'info', true);
+}
+
+/* ============================================================================
+   FIREBASE AUTH + FIRESTORE REALTIME SYNC
+   ============================================================================ */
+async function initFirebaseIfConfigured() {
+    const cfg = window.DEVWORKSPACE_FIREBASE_CONFIG;
+    if (!cfg || !cfg.apiKey || !cfg.projectId) {
+        setSyncBadge('', 'Local');
+        return;
+    }
+
+    try {
+        setSyncBadge('', 'Conectando...');
+        const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
+            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
+            import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js')
+        ]);
+
+        const app = initializeApp(cfg);
+        auth = authMod.getAuth(app);
+        db = fsMod.getFirestore(app);
+
+        window._fbAuth = authMod;
+        window._fbFs = fsMod;
+
+        authMod.onAuthStateChanged(auth, async user => {
+            currentUser = user || null;
+            if (unsubscribeFirestore) {
+                unsubscribeFirestore();
+                unsubscribeFirestore = null;
+            }
+
+            if (user) {
+                state.user.uid = user.uid;
+                state.user.email = user.email || '';
+                if (user.displayName && state.user.name === 'Invitado') {
+                    state.user.name = user.displayName;
+                }
+                document.getElementById('btn-auth-action').textContent = 'Salir';
+                document.getElementById('btn-sync-now').classList.remove('is-hidden');
+                setSyncBadge('', 'Cloud OK');
+                renderUserWidget();
+                await startFirestoreSync(user.uid);
+            } else {
+                state.user.uid = null;
+                document.getElementById('btn-auth-action').textContent = 'Cloud';
+                document.getElementById('btn-sync-now').classList.add('is-hidden');
+                setSyncBadge('', 'Local');
+                renderUserWidget();
+            }
+        });
+    } catch (err) {
+        console.warn('Firebase no inicializado:', err);
+        setSyncBadge('sync-error', 'Local');
+    }
+}
+
+function setSyncBadge(cls, text) {
+    const badge = document.getElementById('sync-status-badge');
+    if (!badge) return;
+    badge.className = `sync-badge ${cls || ''}`.trim();
+    badge.textContent = text;
+}
+
+async function startFirestoreSync(uid) {
+    if (!db || !window._fbFs) return;
+    const { doc, getDoc, setDoc, onSnapshot } = window._fbFs;
+    const docRef = doc(db, 'users', uid, 'workspace', 'state');
+
+    try {
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+            const remoteData = snap.data()?.state;
+            if (remoteData && typeof remoteData === 'object') {
+                const remoteTs = remoteData.updatedAt || 0;
+                const localTs = state.updatedAt || 0;
+                if (remoteTs > localTs) {
+                    isApplyingRemoteState = true;
+                    state = mergeState(createDefaultState(), remoteData);
+                    isApplyingRemoteState = false;
+                    persistLocalDebounced.flush();
+                    renderAll();
+                    showToast('Datos sincronizados desde la nube', 'success');
+                } else if (localTs > remoteTs) {
+                    await pushStateToCloud(true);
+                }
+            }
+        } else {
+            await pushStateToCloud(true);
+        }
+
+        unsubscribeFirestore = onSnapshot(docRef, snapshot => {
+            if (!snapshot.exists() || snapshot.metadata.hasPendingWrites) return;
+            if (suppressNextCloudSnapshot) {
+                suppressNextCloudSnapshot = false;
+                return;
+            }
+            const incoming = snapshot.data()?.state;
+            if (!incoming || typeof incoming !== 'object') return;
+            const incomingTs = incoming.updatedAt || 0;
+            if (incomingTs > (state.updatedAt || 0)) {
+                isApplyingRemoteState = true;
+                state = mergeState(createDefaultState(), incoming);
+                isApplyingRemoteState = false;
+                persistLocalDebounced.flush();
+                renderAll();
+                setSyncBadge('', 'Cloud OK');
+            }
+        }, err => {
+            console.warn('Error en listener Firestore:', err);
+            setSyncBadge('sync-error', 'Sync err');
+        });
+    } catch (err) {
+        console.warn('Error iniciando sincronización Firestore:', err);
+        setSyncBadge('sync-error', 'Sync err');
+    }
+}
+
+async function pushStateToCloud(showFeedback = false) {
+    if (!currentUser || !db || !window._fbFs) return;
+    const { doc, setDoc } = window._fbFs;
+    const docRef = doc(db, 'users', currentUser.uid, 'workspace', 'state');
+    try {
+        setSyncBadge('sync-saving', 'Subiendo...');
+        suppressNextCloudSnapshot = true;
+        const cleanCopy = mergeState(createDefaultState(), state);
+        cleanCopy.snapshots = [];
+        await setDoc(docRef, { state: cleanCopy, updatedAt: state.updatedAt || Date.now() }, { merge: true });
+        setSyncBadge('', 'Cloud OK');
+        if (showFeedback) showToast('Sincronizado con la nube', 'success');
+    } catch (err) {
+        suppressNextCloudSnapshot = false;
+        console.warn('Error subiendo estado:', err);
+        setSyncBadge('sync-error', 'Sync err');
+        if (showFeedback) showToast('Error al sincronizar con la nube', 'error');
+    }
+}
+
+function forceCloudSync() {
+    if (!currentUser) {
+        openAuthModal();
+        return;
+    }
+    pushStateToCloud(true);
+}
+
+function handleAuthButton() {
+    if (!window.DEVWORKSPACE_FIREBASE_CONFIG?.apiKey) {
+        showToast('Configura DEVWORKSPACE_FIREBASE_CONFIG en index.html para usar Cloud Sync', 'info');
+        return;
+    }
+    if (currentUser && auth && window._fbAuth) {
+        window._fbAuth.signOut(auth).then(() => {
+            showToast('Sesión cerrada', 'info');
+        });
+    } else {
+        openAuthModal();
+    }
+}
+
+function openAuthModal() {
+    document.getElementById('auth-error-msg').textContent = '';
+    document.getElementById('auth-modal').style.display = 'flex';
+}
+
+function closeAuthModal() {
+    document.getElementById('auth-modal').style.display = 'none';
+}
+
+function toggleAuthMode() {
+    authModeRegister = !authModeRegister;
+    document.getElementById('btn-auth-submit').textContent = authModeRegister ? 'Crear cuenta' : 'Iniciar sesión';
+    document.getElementById('btn-auth-toggle-mode').textContent = authModeRegister
+        ? '¿Ya tienes cuenta? Inicia sesión'
+        : '¿No tienes cuenta? Regístrate';
+}
+
+async function submitAuthForm() {
+    if (!auth || !window._fbAuth) return;
+    const email = document.getElementById('auth-email').value.trim();
+    const pass = document.getElementById('auth-password').value;
+    const errEl = document.getElementById('auth-error-msg');
+    errEl.textContent = '';
+
+    if (!email || pass.length < 6) {
+        errEl.textContent = 'Introduce un correo válido y contraseña de al menos 6 caracteres.';
+        return;
+    }
+
+    try {
+        const { signInWithEmailAndPassword, createUserWithEmailAndPassword } = window._fbAuth;
+        if (authModeRegister) {
+            await createUserWithEmailAndPassword(auth, email, pass);
+        } else {
+            await signInWithEmailAndPassword(auth, email, pass);
+        }
+        closeAuthModal();
+        showToast('Sesión iniciada', 'success');
+    } catch (e) {
+        errEl.textContent = e.message || 'Error de autenticación';
+    }
+}
+
+async function loginWithGoogle() {
+    if (!auth || !window._fbAuth) return;
+    const errEl = document.getElementById('auth-error-msg');
+    errEl.textContent = '';
+    try {
+        const { GoogleAuthProvider, signInWithPopup } = window._fbAuth;
+        await signInWithPopup(auth, new GoogleAuthProvider());
+        closeAuthModal();
+        showToast('Conectado con Google', 'success');
+    } catch (e) {
+        errEl.textContent = e.message || 'Error con Google Sign-In';
+    }
+}
+
+function editUserName() {
+    const next = prompt('Nombre para tu perfil en DevWorkspace:', state.user.name || 'Invitado');
+    if (next && next.trim()) {
+        state.user.name = next.trim().slice(0, 32);
+        renderUserWidget();
+        saveState();
+    }
+}
+
+function renderUserWidget() {
+    const nameEl = document.getElementById('user-name');
+    if (nameEl) {
+        nameEl.textContent = state.user.name || 'Invitado';
+    }
+}
+
+/* ============================================================================
+   WORKSPACES, PERFILES DE VISTA, TEMAS Y MODOS RÁPIDOS
+   ============================================================================ */
+function switchWorkspace(wsName) {
+    state.ui.workspace = wsName;
+    document.querySelectorAll('.ws-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ws === wsName);
+    });
+    document.querySelectorAll('.workspace-view').forEach(sec => {
+        sec.classList.toggle('active', sec.id === `ws-${wsName}`);
+    });
+    if (wsName === 'studio') {
+        runStudioPreview();
+    } else if (wsName === 'fonts') {
+        renderFontsStudio();
+    } else if (wsName === 'academia') {
+        renderAcademiaAll();
+    } else if (wsName === 'devlab') {
+        renderDevLabAll();
+    }
+    saveState(true);
+}
+
+function applyViewProfile(profileName) {
+    state.ui.viewProfile = profileName;
+    const sel = document.getElementById('view-profile-select');
+    if (sel) sel.value = profileName;
+
+    const map = {
+        default: [],
+        today: ['card-notes'],
+        exam: ['card-notes'],
+        dev: ['card-schedule', 'card-deliveries'],
+        sysadmin: ['card-deliveries', 'card-grades']
+    };
+    const hiddenCards = map[profileName] || [];
+
+    document.querySelectorAll('.card').forEach(card => {
+        card.classList.toggle('hidden-card', hiddenCards.includes(card.id));
+    });
+
+    if (profileName === 'exam') {
+        switchWorkspace('academia');
+        if (!state.examReviewMode) toggleExamReviewMode();
+    } else if (profileName === 'dev') {
+        switchWorkspace('studio');
+    } else if (profileName === 'sysadmin') {
+        switchWorkspace('devlab');
+    }
+    saveState(true);
+}
+
+function applyTheme(themeName) {
+    state.ui.theme = themeName;
+    const sel = document.getElementById('theme-select');
+    if (sel) sel.value = themeName;
+
+    if (themeName === 'custom') {
+        document.documentElement.removeAttribute('data-theme');
+        applyCustomThemeValues(state.ui.customTheme);
+    } else {
+        clearCustomThemeValues();
+        document.documentElement.setAttribute('data-theme', themeName);
+    }
+    saveState(true);
+}
+
+function clearCustomThemeValues() {
+    const root = document.documentElement.style;
+    ['--bg-color', '--card-bg', '--text-main', '--accent-cyan', '--accent-cyan-rgb', '--accent-violet', '--accent-violet-rgb', '--accent-green']
+        .forEach(prop => root.removeProperty(prop));
+}
+
+function hexToRgbTuple(hex) {
+    const clean = String(hex || '').replace('#', '');
+    if (clean.length !== 6) return '56, 189, 248';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if ([r, g, b].some(Number.isNaN)) return '56, 189, 248';
+    return `${r}, ${g}, ${b}`;
+}
+
+function applyCustomThemeValues(ct) {
+    const cfg = { ...DEFAULT_CUSTOM_THEME, ...(ct || {}) };
+    const root = document.documentElement.style;
+    root.setProperty('--bg-color', cfg.bg);
+    root.setProperty('--card-bg', cfg.card);
+    root.setProperty('--text-main', cfg.text);
+    root.setProperty('--accent-cyan', cfg.cyan);
+    root.setProperty('--accent-cyan-rgb', hexToRgbTuple(cfg.cyan));
+    root.setProperty('--accent-violet', cfg.violet);
+    root.setProperty('--accent-violet-rgb', hexToRgbTuple(cfg.violet));
+    root.setProperty('--accent-green', cfg.green);
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('custom-bg-color', cfg.bg);
+    setVal('custom-card-color', cfg.card);
+    setVal('custom-text-color', cfg.text);
+    setVal('custom-cyan-color', cfg.cyan);
+    setVal('custom-violet-color', cfg.violet);
+    setVal('custom-green-color', cfg.green);
+}
+
+function updateCustomThemeFromPickers() {
+    state.ui.customTheme = {
+        bg: document.getElementById('custom-bg-color').value,
+        card: document.getElementById('custom-card-color').value,
+        text: document.getElementById('custom-text-color').value,
+        cyan: document.getElementById('custom-cyan-color').value,
+        violet: document.getElementById('custom-violet-color').value,
+        green: document.getElementById('custom-green-color').value
+    };
+    state.ui.theme = 'custom';
+    document.getElementById('theme-select').value = 'custom';
+    applyCustomThemeValues(state.ui.customTheme);
+    saveState();
+}
+
+function resetCustomTheme() {
+    state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME };
+    applyCustomThemeValues(state.ui.customTheme);
+    saveState();
+    showToast('Colores personalizados restaurados', 'info');
+}
+
+function exportCustomThemeJson() {
+    const blob = new Blob([JSON.stringify(state.ui.customTheme, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'devworkspace-custom-theme.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function importCustomThemeJson(event) {
@@ -715,455 +850,469 @@ function importCustomThemeJson(event) {
     reader.onload = e => {
         try {
             const parsed = JSON.parse(e.target.result);
-            const src = parsed.theme || parsed;
-            if (!src || typeof src !== 'object') throw new Error('Formato inválido');
-            state.customTheme = {
-                ...state.customTheme,
-                name: parsed.name || src.name || 'Tema Importado',
-                bg: src.bg || state.customTheme.bg,
-                card: src.card || state.customTheme.card,
-                border: src.border || state.customTheme.border,
-                text: src.text || state.customTheme.text,
-                cyan: src.cyan || state.customTheme.cyan,
-                violet: src.violet || state.customTheme.violet
-            };
-            if (parsed.fontSans) state.fontSans = parsed.fontSans;
-            if (parsed.fontMono) state.fontMono = parsed.fontMono;
-            if (parsed.uiScale) state.uiScale = Number(parsed.uiScale) || 1;
-            syncAppearanceInputs();
-            applyAppearanceSettings();
+            state.ui.customTheme = { ...DEFAULT_CUSTOM_THEME, ...parsed };
             applyTheme('custom');
             saveState();
-            showToast(`Tema "${state.customTheme.name}" importado`, 'success');
+            showToast('Tema personalizado importado', 'success');
         } catch (_) {
-            showToast('Archivo de tema JSON inválido', 'error');
+            showToast('JSON de tema inválido', 'error');
         }
     };
     reader.readAsText(file);
     event.target.value = '';
 }
 
-function toggleDensityMode() {
-    state.density = state.density === 'compact' ? 'airy' : 'compact';
-    applyDensityMode();
-    saveState();
-}
-
-function applyDensityMode() {
-    const isCompact = state.density === 'compact';
-    document.body.classList.toggle('density-compact', isCompact);
-    const btn = document.getElementById('btn-density-mode');
-    if (btn) btn.textContent = isCompact ? '📐 Compacto' : '📐 Aireado';
+function setUiScale(val) {
+    const num = Math.min(120, Math.max(85, parseInt(val, 10) || 100));
+    state.ui.uiScale = num;
+    document.documentElement.style.setProperty('--ui-scale', (num / 100).toFixed(2));
+    const lbl = document.getElementById('ui-scale-val');
+    if (lbl) lbl.textContent = `${num}%`;
+    const rng = document.getElementById('ui-scale-range');
+    if (rng) rng.value = num;
+    saveState(true);
 }
 
 function toggleZenMode() {
-    state.zenMode = !state.zenMode;
-    applyZenMode();
-    saveState();
-}
-
-function applyZenMode() {
-    document.body.classList.toggle('zen-mode-active', Boolean(state.zenMode));
-    document.getElementById('btn-zen-mode')?.classList.toggle('active', Boolean(state.zenMode));
+    state.ui.zenMode = !state.ui.zenMode;
+    document.body.classList.toggle('zen-mode-active', state.ui.zenMode);
+    document.getElementById('btn-zen-mode')?.classList.toggle('active', state.ui.zenMode);
+    saveState(true);
 }
 
 function togglePresentationMode() {
-    state.presentationMode = !state.presentationMode;
-    applyPresentationMode();
-    saveState();
-    showToast(state.presentationMode ? 'Modo Clase activado (datos sensibles difuminados)' : 'Modo Clase desactivado', 'info');
+    state.ui.presentationMode = !state.ui.presentationMode;
+    document.body.classList.toggle('presentation-mode-active', state.ui.presentationMode);
+    document.getElementById('btn-presentation-mode')?.classList.toggle('active', state.ui.presentationMode);
+    saveState(true);
 }
 
-function applyPresentationMode() {
-    document.body.classList.toggle('presentation-mode-active', Boolean(state.presentationMode));
-    document.getElementById('btn-present-mode')?.classList.toggle('active', Boolean(state.presentationMode));
-}
-
-function updateAppearanceSettings() {
-    const scaleVal = parseFloat(document.getElementById('ui-scale-select')?.value || '1');
-    state.uiScale = Number.isFinite(scaleVal) ? scaleVal : 1;
-    applyAppearanceSettings();
-    saveState();
-}
-
-function applyAppearanceSettings() {
-    document.documentElement.style.setProperty('--ui-scale', String(state.uiScale || 1));
-    document.documentElement.style.setProperty('--font-sans', state.fontSans || "'Inter', sans-serif");
-    document.documentElement.style.setProperty('--font-mono', state.fontMono || "'JetBrains Mono', monospace");
-}
-
-function resetAppearanceDefaults() {
-    state.uiScale = 1;
-    state.fontSans = "'Inter', system-ui, sans-serif";
-    state.fontMono = "'JetBrains Mono', monospace";
-    state.studioPreviewFont = '';
-    syncAppearanceInputs();
-    applyAppearanceSettings();
-    if (state.theme === 'custom') applyTheme('cyberpunk');
-    saveState();
-    showToast('Tipografía y escala restauradas', 'info');
-}
-
-function syncAppearanceInputs() {
-    const scaleEl = document.getElementById('ui-scale-select');
-    if (scaleEl) scaleEl.value = String(state.uiScale || 1);
-    const nameEl = document.getElementById('custom-theme-name');
-    if (nameEl) nameEl.value = state.customTheme.name || 'Mi Tema';
-
-    const map = {
-        'cp-bg': state.customTheme.bg,
-        'cp-card': state.customTheme.card,
-        'cp-border': state.customTheme.border,
-        'cp-text': state.customTheme.text,
-        'cp-cyan': state.customTheme.cyan,
-        'cp-violet': state.customTheme.violet
-    };
-    Object.entries(map).forEach(([id, val]) => {
-        const el = document.getElementById(id);
-        if (el && val) el.value = val;
-    });
-}
-
-/* Google Fonts Dinámicos */
-function rebuildGoogleFontsStylesheet() {
-    const linkEl = document.getElementById('dynamic-google-fonts');
-    if (!linkEl) return;
-    const fonts = Array.from(new Set(state.loadedGoogleFonts || [])).filter(Boolean);
-    if (fonts.length === 0) {
-        linkEl.href = '';
-        return;
-    }
-    const families = fonts.map(f => `family=${encodeURIComponent(f.trim())}:wght@400;500;600;700`).join('&');
-    linkEl.href = `https://fonts.googleapis.com/css2?${families}&display=swap`;
-}
-
-function loadGoogleFontByName(explicitName = null) {
-    const input = document.getElementById('gf-input-name');
-    const fontName = (explicitName ?? input?.value ?? '').trim();
-    if (!fontName) {
-        showToast('Escribe el nombre de una fuente de Google Fonts', 'error');
-        return;
-    }
-    if (!state.loadedGoogleFonts.includes(fontName)) {
-        state.loadedGoogleFonts.push(fontName);
-    }
-    state.activePreviewFont = fontName;
-    if (input && explicitName === null) input.value = fontName;
-    rebuildGoogleFontsStylesheet();
-    updateFontPlaygroundStyle();
-    renderGoogleFontsFavorites();
-    populateStudioFontSelect();
-    saveState();
-    showToast(`Fuente "${fontName}" cargada`, 'success');
-}
-
-function quickLoadGoogleFont(name) {
-    loadGoogleFontByName(name);
-}
-
-function saveGoogleFontFavorite() {
-    const name = (document.getElementById('gf-input-name')?.value || state.activePreviewFont || '').trim();
-    if (!name) return;
-    if (!state.loadedGoogleFonts.includes(name)) state.loadedGoogleFonts.push(name);
-    state.activePreviewFont = name;
-    rebuildGoogleFontsStylesheet();
-    updateFontPlaygroundStyle();
-    renderGoogleFontsFavorites();
-    populateStudioFontSelect();
-    saveState();
-    showToast(`"${name}" guardada en favoritos`, 'success');
-}
-
-function removeGoogleFontFavorite(name) {
-    if (['JetBrains Mono', 'Inter'].includes(name)) {
-        showToast('Las fuentes base se mantienen disponibles', 'info');
-        return;
-    }
-    state.loadedGoogleFonts = state.loadedGoogleFonts.filter(f => f !== name);
-    if (state.activePreviewFont === name) state.activePreviewFont = 'JetBrains Mono';
-    rebuildGoogleFontsStylesheet();
-    updateFontPlaygroundStyle();
-    renderGoogleFontsFavorites();
-    populateStudioFontSelect();
-    saveState();
-}
-
-function updateFontPlaygroundStyle() {
-    const sample = document.getElementById('gf-preview-sample');
-    const label = document.getElementById('gf-active-preview-label');
-    const sizeVal = document.getElementById('gf-preview-size')?.value || '18';
-    const font = state.activePreviewFont || 'JetBrains Mono';
-    if (sample) {
-        sample.style.fontFamily = `'${font}', monospace`;
-        sample.style.fontSize = `${sizeVal}px`;
-    }
-    if (label) label.textContent = `Vista previa: ${font} (${sizeVal}px)`;
-}
-
-function applyLoadedFontToUi(target) {
-    const font = state.activePreviewFont || 'JetBrains Mono';
-    if (target === 'mono') {
-        state.fontMono = `'${font}', monospace`;
-    } else {
-        state.fontSans = `'${font}', sans-serif`;
-    }
-    applyAppearanceSettings();
-    saveState();
-    showToast(`Fuente "${font}" aplicada a ${target === 'mono' ? 'Código' : 'Interfaz'}`, 'success');
-}
-
-function applyLoadedFontToStudio() {
-    const font = state.activePreviewFont || 'JetBrains Mono';
-    state.studioPreviewFont = font;
-    populateStudioFontSelect();
-    if (state.studio.activeTab === 'html' || state.studio.activeTab === 'css' || state.studio.activeTab === 'js') {
-        runStudioPreview();
-    }
-    saveState();
-    showToast(`Fuente "${font}" asignada al Live Code Studio`, 'success');
-}
-
-function renderGoogleFontsFavorites() {
-    const box = document.getElementById('gf-favorites-list');
-    if (!box) return;
-    box.innerHTML = (state.loadedGoogleFonts || []).map(font => `
-        <span class="pill-btn ${font === state.activePreviewFont ? 'active' : ''}" onclick="quickLoadGoogleFont('${escapeHtml(font)}')">
-            ${escapeHtml(font)}
-            ${!['JetBrains Mono', 'Inter'].includes(font) ? `<button type="button" class="btn-icon" onclick="event.stopPropagation(); removeGoogleFontFavorite('${escapeHtml(font)}')" aria-label="Quitar fuente">✕</button>` : ''}
-        </span>
-    `).join('');
+function toggleDensityMode() {
+    state.ui.compactMode = !state.ui.compactMode;
+    document.body.classList.toggle('density-compact', state.ui.compactMode);
+    document.getElementById('btn-density-mode')?.classList.toggle('active', state.ui.compactMode);
+    saveState(true);
 }
 
 /* ============================================================================
-   4. RELOJ MADRID, CLIMA Y HORARIO
+   GOOGLE FONTS STUDIO DINÁMICO
+   ============================================================================ */
+function rebuildGoogleFontsStylesheet() {
+    const linkEl = document.getElementById('google-fonts-dynamic');
+    if (!linkEl) return;
+    const loaded = (state.ui.fonts?.loaded || [])
+        .map(f => String(f || '').trim())
+        .filter(f => f && f !== DEFAULT_FONT_UI && f !== DEFAULT_FONT_MONO && /^[a-zA-Z0-9\s]+$/.test(f));
+
+    if (!loaded.length) {
+        linkEl.href = '';
+        return;
+    }
+    const families = loaded.map(name => `family=${encodeURIComponent(name)}:wght@400;500;600;700`).join('&');
+    linkEl.href = `https://fonts.googleapis.com/css2?${families}&display=swap`;
+}
+
+function applyFontsToDocument() {
+    rebuildGoogleFontsStylesheet();
+    const uiFont = state.ui.fonts?.ui || DEFAULT_FONT_UI;
+    const monoFont = state.ui.fonts?.mono || DEFAULT_FONT_MONO;
+    document.documentElement.style.setProperty('--font-sans', `'${uiFont}', system-ui, sans-serif`);
+    document.documentElement.style.setProperty('--font-mono', `'${monoFont}', monospace`);
+
+    const ind = document.getElementById('active-fonts-indicator');
+    if (ind) ind.textContent = `UI: ${uiFont} · Code: ${monoFont}`;
+}
+
+function loadGoogleFontByName(fontName) {
+    const clean = String(fontName || '').trim().replace(/\s+/g, ' ');
+    if (!clean || !/^[a-zA-Z0-9\s]+$/.test(clean)) return false;
+    if (!state.ui.fonts.loaded.includes(clean)) {
+        state.ui.fonts.loaded.push(clean);
+    }
+    applyFontsToDocument();
+    saveState();
+    return true;
+}
+
+function addCustomGoogleFont() {
+    const input = document.getElementById('gfont-name-input');
+    const name = (input.value || '').trim();
+    if (!name) return;
+    if (!loadGoogleFontByName(name)) {
+        showToast('Nombre de fuente no válido', 'error');
+        return;
+    }
+    input.value = '';
+    renderFontsStudio();
+    showToast(`Fuente "${name}" cargada`, 'success');
+}
+
+function quickLoadFont(name) {
+    loadGoogleFontByName(name);
+    renderFontsStudio();
+    showToast(`Fuente "${name}" lista`, 'success');
+}
+
+function applyFontAssignment(target, fontName) {
+    if (!fontName) return;
+    loadGoogleFontByName(fontName);
+    if (target === 'ui') {
+        state.ui.fonts.ui = fontName;
+    } else {
+        state.ui.fonts.mono = fontName;
+    }
+    applyFontsToDocument();
+    renderFontsStudio();
+    saveState();
+}
+
+function removeLoadedFont(fontName) {
+    if (fontName === DEFAULT_FONT_UI || fontName === DEFAULT_FONT_MONO) return;
+    state.ui.fonts.loaded = state.ui.fonts.loaded.filter(f => f !== fontName);
+    if (state.ui.fonts.ui === fontName) state.ui.fonts.ui = DEFAULT_FONT_UI;
+    if (state.ui.fonts.mono === fontName) state.ui.fonts.mono = DEFAULT_FONT_MONO;
+    applyFontsToDocument();
+    renderFontsStudio();
+    saveState();
+}
+
+function updateFontPreview() {
+    const size = parseInt(document.getElementById('font-preview-size')?.value, 10) || 16;
+    const sample = document.getElementById('font-preview-sample')?.value ?? 'DevWorkspace Studio';
+    state.ui.fonts.previewSize = size;
+    state.ui.fonts.previewSample = sample;
+
+    const sizeLbl = document.getElementById('font-preview-size-val');
+    if (sizeLbl) sizeLbl.textContent = `${size}px`;
+
+    const uiBox = document.getElementById('font-preview-ui-box');
+    const codeBox = document.getElementById('font-preview-code-box');
+    if (uiBox) {
+        uiBox.style.fontFamily = `var(--font-sans)`;
+        uiBox.style.fontSize = `${size}px`;
+        uiBox.textContent = sample;
+    }
+    if (codeBox) {
+        codeBox.style.fontFamily = `var(--font-mono)`;
+        codeBox.style.fontSize = `${Math.max(12, size - 1)}px`;
+    }
+}
+
+function renderFontsStudio() {
+    const loaded = state.ui.fonts?.loaded || [DEFAULT_FONT_UI, DEFAULT_FONT_MONO];
+    const countEl = document.getElementById('fonts-loaded-count');
+    if (countEl) countEl.textContent = `${loaded.length} cargadas`;
+
+    const selUi = document.getElementById('select-font-ui');
+    const selMono = document.getElementById('select-font-mono');
+    const optionsHtml = loaded.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+
+    if (selUi) {
+        selUi.innerHTML = optionsHtml;
+        selUi.value = state.ui.fonts.ui || DEFAULT_FONT_UI;
+    }
+    if (selMono) {
+        selMono.innerHTML = optionsHtml;
+        selMono.value = state.ui.fonts.mono || DEFAULT_FONT_MONO;
+    }
+
+    const sizeInput = document.getElementById('font-preview-size');
+    const sampleInput = document.getElementById('font-preview-sample');
+    if (sizeInput) sizeInput.value = state.ui.fonts.previewSize || 16;
+    if (sampleInput) sampleInput.value = state.ui.fonts.previewSample || 'DevWorkspace Studio';
+    updateFontPreview();
+
+    const listEl = document.getElementById('fonts-catalog-list');
+    if (listEl) {
+        listEl.innerHTML = loaded.map(f => {
+            const isBase = f === DEFAULT_FONT_UI || f === DEFAULT_FONT_MONO;
+            return `
+                <div class="grade-item-row">
+                    <span style="font-family: '${escapeHtml(f)}', sans-serif; font-size: 0.85rem;">${escapeHtml(f)}</span>
+                    <div class="form-inline-row">
+                        <button type="button" class="btn-sm btn-ghost" onclick="applyFontAssignment('ui', '${escapeHtml(f)}')">Usar UI</button>
+                        <button type="button" class="btn-sm btn-ghost" onclick="applyFontAssignment('mono', '${escapeHtml(f)}')">Usar Code</button>
+                        ${!isBase ? `<button type="button" class="btn-sm btn-danger" onclick="removeLoadedFont('${escapeHtml(f)}')">✕</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+}
+
+/* ============================================================================
+   RELOJ EUROPE/MADRID, SINCRONIZACIÓN DE RED & CLIMA
    ============================================================================ */
 let clockOffsetMs = 0;
 
-function getNow() {
+function getEffectiveNow() {
     return new Date(Date.now() + clockOffsetMs);
 }
 
-function updateClockDisplay() {
-    const now = getNow();
+function updateClock() {
+    const now = getEffectiveNow();
     const timeEl = document.getElementById('time');
     const dateEl = document.getElementById('date');
     if (timeEl) {
         timeEl.textContent = now.toLocaleTimeString('es-ES', {
             timeZone: 'Europe/Madrid',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit'
+            hour12: false
         });
     }
     if (dateEl) {
-        dateEl.textContent = now.toLocaleDateString('es-ES', {
+        const formatted = now.toLocaleDateString('es-ES', {
             timeZone: 'Europe/Madrid',
             weekday: 'short',
             day: '2-digit',
-            month: 'short'
+            month: '2-digit',
+            year: 'numeric'
         });
+        const netDot = document.getElementById('net-status');
+        const dotClass = netDot ? netDot.className : 'net-status';
+        dateEl.innerHTML = `${escapeHtml(formatted)} <span id="net-status" class="${escapeHtml(dotClass)}">●</span>`;
     }
+    renderScheduleWidget();
+    renderDeliveries();
 }
 
 async function syncRealTimeNetwork() {
-    const statusEl = document.getElementById('net-status');
-    if (statusEl) statusEl.textContent = '🔄 Sincronizando...';
+    const dot = document.getElementById('net-status');
     try {
         const res = await fetch('https://worldtimeapi.org/api/timezone/Europe/Madrid', { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        if (data.unixtime) {
-            clockOffsetMs = (data.unixtime * 1000) - Date.now();
-            if (statusEl) statusEl.textContent = '🌐 Hora Madrid OK';
-            updateClockDisplay();
-            renderScheduleWidget();
-            return;
+        if (data?.datetime) {
+            const serverMs = new Date(data.datetime).getTime();
+            if (Number.isFinite(serverMs)) {
+                clockOffsetMs = serverMs - Date.now();
+                if (dot) dot.className = 'net-status connection-online';
+                updateClock();
+                showToast('Hora sincronizada con Europe/Madrid', 'success');
+            }
         }
-        throw new Error('Sin unixtime');
     } catch (_) {
-        clockOffsetMs = 0;
-        if (statusEl) statusEl.textContent = '💻 Reloj Local';
-        updateClockDisplay();
+        if (dot) dot.className = 'net-status connection-offline';
     }
 }
 
-function toggleWeatherWidget() {
-    state.weatherEnabled = !state.weatherEnabled;
-    saveState();
-    if (state.weatherEnabled) {
-        fetchWeather();
+function updateConnectionStatus() {
+    const el = document.getElementById('connection-status');
+    if (!el) return;
+    if (navigator.onLine) {
+        el.textContent = '● Online';
+        el.className = 'connection-online';
     } else {
-        const txt = document.getElementById('weather-text');
-        if (txt) txt.textContent = 'Clima: OFF';
+        el.textContent = '● Offline';
+        el.className = 'connection-offline';
     }
 }
 
-async function fetchWeather() {
-    const txt = document.getElementById('weather-text');
-    if (!state.weatherEnabled) {
-        if (txt) txt.textContent = 'Clima: OFF';
+async function fetchWeatherIfNeeded(force = false) {
+    if (!state.weather?.useGeo) return;
+    const now = Date.now();
+    if (!force && state.weather.data && (now - (state.weather.lastFetch || 0)) < 30 * 60 * 1000) {
         return;
     }
-    if (state.weatherCache && (Date.now() - state.weatherCache.ts < 30 * 60 * 1000)) {
-        if (txt) txt.textContent = state.weatherCache.label;
-        return;
-    }
-    if (txt) txt.textContent = 'Cargando...';
 
-    const loadByCoords = async (lat, lon, cityLabel) => {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
-        const res = await fetch(url);
-        const data = await res.json();
-        const temp = data?.current_weather?.temperature;
-        const code = data?.current_weather?.weathercode ?? 0;
-        const icon = code === 0 ? '☀️' : code <= 3 ? '⛅' : code >= 51 ? '🌧️' : '🌡️';
-        const label = `${icon} ${cityLabel}: ${temp}°C`;
-        state.weatherCache = { ts: Date.now(), label };
-        saveState();
-        if (txt) txt.textContent = label;
+    const loadCoords = async (lat, lon) => {
+        try {
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+            const res = await fetch(url);
+            if (!res.ok) return;
+            const json = await res.json();
+            if (json?.current_weather) {
+                state.weather.data = {
+                    temp: Math.round(json.current_weather.temperature),
+                    wind: Math.round(json.current_weather.windspeed)
+                };
+                state.weather.lastFetch = Date.now();
+                saveState(true);
+            }
+        } catch (_) { /* silencioso */ }
     };
 
-    try {
-        if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                pos => loadByCoords(pos.coords.latitude.toFixed(2), pos.coords.longitude.toFixed(2), 'Local').catch(() => loadByCoords(38.68, -6.41, 'Almendralejo')),
-                () => loadByCoords(38.68, -6.41, 'Almendralejo')
-            );
-        } else {
-            await loadByCoords(38.68, -6.41, 'Almendralejo');
-        }
-    } catch (_) {
-        if (txt) txt.textContent = 'Clima N/D';
+    if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+            pos => loadCoords(pos.coords.latitude.toFixed(2), pos.coords.longitude.toFixed(2)),
+            () => loadCoords(38.68, -6.41),
+            { timeout: 4000 }
+        );
+    } else {
+        loadCoords(38.68, -6.41);
     }
 }
 
+/* ============================================================================
+   HORARIO SEMANAL & CLASE ACTUAL
+   ============================================================================ */
+const DAY_NAMES = {
+    1: 'Lunes',
+    2: 'Martes',
+    3: 'Miércoles',
+    4: 'Jueves',
+    5: 'Viernes',
+    6: 'Sábado',
+    7: 'Domingo'
+};
+
 function timeToMinutes(hhmm) {
-    if (!hhmm || !hhmm.includes(':')) return 0;
-    const [h, m] = hhmm.split(':').map(Number);
-    return (h * 60) + (m || 0);
+    const parts = String(hhmm || '').split(':');
+    if (parts.length !== 2) return NaN;
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+        return NaN;
+    }
+    return h * 60 + m;
 }
 
 function toggleScheduleViewMode() {
-    state.scheduleViewMode = state.scheduleViewMode === 'table' ? 'current' : 'table';
-    saveState();
+    state.ui.scheduleViewMode = state.ui.scheduleViewMode === 'table' ? 'current' : 'table';
     renderScheduleWidget();
+    saveState(true);
 }
 
 function renderScheduleWidget() {
-    const container = document.getElementById('schedule-widget');
-    if (!container) return;
+    const box = document.getElementById('schedule-widget');
+    if (!box) return;
 
-    const now = getNow();
-    const { day: currentDay, minutes: currentMins } = getMadridClock(now);
-    const todayClasses = (state.schedule || [])
-        .filter(c => Number(c.day) === currentDay)
-        .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+    const clock = getMadridClock(getEffectiveNow());
+    const todayIdx = clock.day === 0 ? 7 : clock.day;
+    const nowMins = clock.minutes;
+    const items = Array.isArray(state.schedule) ? [...state.schedule] : [];
 
-    if (state.scheduleViewMode === 'table') {
-        const days = [1, 2, 3, 4, 5];
-        const slots = Array.from(new Set((state.schedule || []).map(c => `${c.start}-${c.end}`))).sort();
-        if (slots.length === 0) {
-            container.innerHTML = '<div class="mono-muted">Horario vacío. Haz clic en Configurar.</div>';
+    if (state.ui.scheduleViewMode === 'table') {
+        const sorted = items.sort((a, b) => (a.day - b.day) || (timeToMinutes(a.start) - timeToMinutes(b.start)));
+        if (!sorted.length) {
+            box.innerHTML = '<div class="mono-muted">No hay clases configuradas en el horario.</div>';
             return;
         }
-        let html = '<table class="sch-table"><thead><tr><th>Hora</th>';
-        days.forEach(d => { html += `<th>${DAY_NAMES[d]}</th>`; });
-        html += '</tr></thead><tbody>';
-        slots.forEach(slot => {
-            const [s, e] = slot.split('-');
-            html += `<tr><td>${escapeHtml(s)} - ${escapeHtml(e)}</td>`;
-            days.forEach(d => {
-                const found = (state.schedule || []).find(c => Number(c.day) === d && c.start === s && c.end === e);
-                html += found
-                    ? `<td><strong>${escapeHtml(found.subject)}</strong><br><span class="mono-muted">${escapeHtml(found.room || '')}</span></td>`
-                    : '<td class="mono-muted">—</td>';
-            });
-            html += '</tr>';
-        });
-        html += '</tbody></table>';
-        container.innerHTML = html;
+        box.innerHTML = `
+            <table class="sch-table">
+                <thead>
+                    <tr><th>Día</th><th>Hora</th><th>Asignatura</th><th>Aula</th></tr>
+                </thead>
+                <tbody>
+                    ${sorted.map(c => `
+                        <tr>
+                            <td>${escapeHtml(DAY_NAMES[c.day] || c.day)}</td>
+                            <td>${escapeHtml(c.start)} - ${escapeHtml(c.end)}</td>
+                            <td>${escapeHtml(c.subject)}</td>
+                            <td>${escapeHtml(c.room || '-')}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
         return;
     }
 
-    if (currentDay === 0 || currentDay === 6 || todayClasses.length === 0) {
-        container.innerHTML = `<div class="sch-status">🌴 Sin clases programadas hoy (${now.toLocaleDateString('es-ES', { weekday: 'long' })})</div>
-            <div class="sch-detail">Modo libre o repaso personal. Pulsa "Tabla / Actual" para ver toda la semana.</div>`;
-        return;
-    }
+    const todayClasses = items
+        .filter(c => Number(c.day) === todayIdx)
+        .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
 
-    const activeClass = todayClasses.find(c => {
-        const startM = timeToMinutes(c.start);
-        const endM = timeToMinutes(c.end);
-        return currentMins >= startM && currentMins < endM;
+    const current = todayClasses.find(c => {
+        const s = timeToMinutes(c.start);
+        const e = timeToMinutes(c.end);
+        return Number.isFinite(s) && Number.isFinite(e) && nowMins >= s && nowMins < e;
     });
 
-    if (activeClass) {
-        const startM = timeToMinutes(activeClass.start);
-        const endM = timeToMinutes(activeClass.end);
-        const total = Math.max(1, endM - startM);
-        const elapsed = currentMins - startM;
-        const pct = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-        const leftMins = Math.max(0, endM - currentMins);
-
-        container.innerHTML = `
-            <div class="sch-status">🟢 <strong>${escapeHtml(activeClass.subject)}</strong> <span class="badge-version">${escapeHtml(activeClass.room || 'Aula')}</span></div>
-            <div class="sch-detail">${escapeHtml(activeClass.start)} – ${escapeHtml(activeClass.end)} · Restan <strong>${leftMins} min</strong> (${pct}%)</div>
+    if (current) {
+        const s = timeToMinutes(current.start);
+        const e = timeToMinutes(current.end);
+        const pct = Math.min(100, Math.max(0, Math.round(((nowMins - s) / Math.max(1, e - s)) * 100)));
+        const minsLeft = Math.max(0, e - nowMins);
+        box.innerHTML = `
+            <div class="sch-status">
+                <span class="countdown-badge cd-ok">EN CURSO</span>
+                <strong>${escapeHtml(current.subject)}</strong>
+                ${current.room ? `<span class="mono-muted">(${escapeHtml(current.room)})</span>` : ''}
+            </div>
+            <div class="sch-detail">${escapeHtml(current.start)} – ${escapeHtml(current.end)} · Restan ${minsLeft} min (${pct}%)</div>
             <div class="sch-progress-track"><div class="sch-progress-fill" style="width:${pct}%"></div></div>
         `;
         return;
     }
 
-    const nextClass = todayClasses.find(c => timeToMinutes(c.start) > currentMins);
-    if (nextClass) {
-        const diff = timeToMinutes(nextClass.start) - currentMins;
-        container.innerHTML = `
-            <div class="sch-status">⏳ Próxima: <strong>${escapeHtml(nextClass.subject)}</strong></div>
-            <div class="sch-detail">Empieza a las ${escapeHtml(nextClass.start)} (en ${diff} min) · ${escapeHtml(nextClass.room || '')}</div>
+    const next = todayClasses.find(c => timeToMinutes(c.start) > nowMins);
+    if (next) {
+        const diff = Math.max(0, timeToMinutes(next.start) - nowMins);
+        box.innerHTML = `
+            <div class="sch-status">
+                <span class="countdown-badge cd-warn">PRÓXIMA</span>
+                <strong>${escapeHtml(next.subject)}</strong>
+            </div>
+            <div class="sch-detail">Empieza a las ${escapeHtml(next.start)} (en ${diff} min)${next.room ? ` · ${escapeHtml(next.room)}` : ''}</div>
         `;
     } else {
-        container.innerHTML = `
-            <div class="sch-status">✅ Jornada lectiva de hoy completada</div>
-            <div class="sch-detail">Última clase finalizada a las ${escapeHtml(todayClasses[todayClasses.length - 1].end)}.</div>
+        box.innerHTML = `
+            <div class="sch-status">
+                <span class="mono-muted">Sin más clases programadas hoy (${escapeHtml(DAY_NAMES[todayIdx] || '')}).</span>
+            </div>
+            <div class="sch-detail">Total semanal: ${items.length} bloques</div>
         `;
     }
 }
 
 function openScheduleModal() {
     renderScheduleEditorList();
-    const modal = document.getElementById('schedule-modal');
-    if (modal) modal.style.display = 'flex';
+    document.getElementById('schedule-modal').style.display = 'flex';
 }
 
 function closeScheduleModal() {
-    const modal = document.getElementById('schedule-modal');
-    if (modal) modal.style.display = 'none';
+    document.getElementById('schedule-modal').style.display = 'none';
+}
+
+function renderScheduleEditorList() {
+    const list = document.getElementById('schedule-list-editor');
+    if (!list) return;
+    const sorted = [...(state.schedule || [])].sort((a, b) => (a.day - b.day) || (timeToMinutes(a.start) - timeToMinutes(b.start)));
+    if (!sorted.length) {
+        list.innerHTML = '<div class="mono-muted">No hay clases en el horario.</div>';
+        return;
+    }
+    list.innerHTML = sorted.map(c => {
+        const safeId = escapeHtml(String(c.id));
+        return `
+            <div class="schedule-editor-row">
+                <span class="schedule-editor-info">
+                    <strong>${escapeHtml(DAY_NAMES[c.day] || c.day)}</strong> ${escapeHtml(c.start)}-${escapeHtml(c.end)} · ${escapeHtml(c.subject)} ${c.room ? `[${escapeHtml(c.room)}]` : ''}
+                </span>
+                <span class="schedule-editor-actions">
+                    <button type="button" class="btn-icon" onclick="editScheduleClass('${safeId}')" title="Editar">✎</button>
+                    <button type="button" class="btn-icon" onclick="deleteScheduleClass('${safeId}')" title="Borrar">✕</button>
+                </span>
+            </div>
+        `;
+    }).join('');
 }
 
 function addScheduleClass() {
-    const day = Number(document.getElementById('sch-add-day')?.value || 1);
-    const start = document.getElementById('sch-add-start')?.value || '08:30';
-    const end = document.getElementById('sch-add-end')?.value || '09:25';
-    const subject = document.getElementById('sch-add-subject')?.value.trim() || '';
-    const room = document.getElementById('sch-add-room')?.value.trim() || '';
+    const day = Math.min(7, Math.max(1, parseInt(document.getElementById('sch-day').value, 10) || 1));
+    const start = document.getElementById('sch-start').value.trim();
+    const end = document.getElementById('sch-end').value.trim();
+    const subject = document.getElementById('sch-subject').value.trim();
+    const room = document.getElementById('sch-room').value.trim();
 
     if (!subject) {
-        showToast('Indica el nombre de la asignatura', 'error');
+        showToast('Escribe el nombre de la asignatura', 'error');
         return;
     }
-    if (timeToMinutes(end) <= timeToMinutes(start)) {
-        showToast('La hora de fin debe ser posterior a la de inicio', 'error');
+    if (!Number.isFinite(timeToMinutes(start)) || !Number.isFinite(timeToMinutes(end)) || timeToMinutes(end) <= timeToMinutes(start)) {
+        showToast('Revisa las horas de inicio y fin', 'error');
         return;
     }
 
     state.schedule.push({
-        id: 'sch-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        id: 'sch-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         day,
         start,
         end,
         subject,
         room
     });
-    document.getElementById('sch-add-subject').value = '';
+    document.getElementById('sch-subject').value = '';
+    document.getElementById('sch-room').value = '';
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
@@ -1171,88 +1320,88 @@ function addScheduleClass() {
 }
 
 function editScheduleClass(id) {
-    const item = state.schedule.find(c => c.id === id);
-    if (!item) return;
+    const cleanId = String(id ?? '');
+    const item = (state.schedule || []).find(c => String(c.id) === cleanId);
+    if (!item) {
+        showToast('No se encontró la clase seleccionada', 'error');
+        return;
+    }
+    openEditModal('Editar clase del horario', [
+        {
+            key: 'day',
+            label: 'Día',
+            type: 'select',
+            value: String(item.day),
+            options: [
+                { value: '1', label: 'Lunes' },
+                { value: '2', label: 'Martes' },
+                { value: '3', label: 'Miércoles' },
+                { value: '4', label: 'Jueves' },
+                { value: '5', label: 'Viernes' },
+                { value: '6', label: 'Sábado' },
+                { value: '7', label: 'Domingo' }
+            ]
+        },
+        { key: 'start', label: 'Inicio (HH:MM)', type: 'time', value: item.start },
+        { key: 'end', label: 'Fin (HH:MM)', type: 'time', value: item.end },
+        { key: 'subject', label: 'Asignatura', type: 'text', value: item.subject },
+        { key: 'room', label: 'Aula', type: 'text', value: item.room || '' }
+    ], values => {
+        const nextDay = Math.min(7, Math.max(1, parseInt(values.day, 10) || item.day));
+        const nextStart = String(values.start || '').trim();
+        const nextEnd = String(values.end || '').trim();
+        const nextSubject = String(values.subject || '').trim();
+        const nextRoom = String(values.room || '').trim();
 
-    openEditItemModal({
-        title: '✏️ Editar Asignatura del Horario',
-        fields: [
-            {
-                key: 'day',
-                label: 'Día de la semana',
-                type: 'select',
-                value: String(item.day),
-                options: [1, 2, 3, 4, 5].map(d => ({ value: String(d), label: DAY_NAMES[d] }))
-            },
-            { key: 'start', label: 'Hora de inicio', type: 'time', value: item.start },
-            { key: 'end', label: 'Hora de fin', type: 'time', value: item.end },
-            { key: 'subject', label: 'Asignatura', type: 'text', value: item.subject },
-            { key: 'room', label: 'Aula', type: 'text', value: item.room || '' }
-        ],
-        onSave: values => {
-            const day = Number(values.day);
-            const start = (values.start || '').trim();
-            const end = (values.end || '').trim();
-            const subject = (values.subject || '').trim();
-            const room = (values.room || '').trim();
-
-            if (!subject) {
-                showToast('La asignatura no puede estar vacía', 'error');
-                return false;
-            }
-            if (!start || !end || timeToMinutes(end) <= timeToMinutes(start)) {
-                showToast('La hora de fin debe ser posterior a la de inicio', 'error');
-                return false;
-            }
-
-            const prevItem = { ...item };
-            item.day = [1, 2, 3, 4, 5].includes(day) ? day : item.day;
-            item.start = start;
-            item.end = end;
-            item.subject = subject;
-            item.room = room;
-
-            saveState();
-            renderScheduleEditorList();
-            renderScheduleWidget();
-            showToast('Asignatura actualizada', 'success', registerUndo('editar asignatura', () => {
-                Object.assign(item, prevItem);
-                saveState();
-                renderScheduleEditorList();
-                renderScheduleWidget();
-            }));
-            return true;
+        if (!nextSubject) {
+            showToast('La asignatura no puede quedar vacía', 'error');
+            return false;
         }
+        if (!Number.isFinite(timeToMinutes(nextStart)) || !Number.isFinite(timeToMinutes(nextEnd)) || timeToMinutes(nextEnd) <= timeToMinutes(nextStart)) {
+            showToast('Hora de inicio o fin no válida', 'error');
+            return false;
+        }
+
+        item.day = nextDay;
+        item.start = nextStart;
+        item.end = nextEnd;
+        item.subject = nextSubject;
+        item.room = nextRoom;
+        saveState();
+        renderScheduleEditorList();
+        renderScheduleWidget();
+        showToast('Clase actualizada', 'success');
+        return true;
     });
 }
 
 function deleteScheduleClass(id) {
-    const idx = state.schedule.findIndex(c => c.id === id);
-    if (idx === -1) return;
-    const [removed] = state.schedule.splice(idx, 1);
+    const cleanId = String(id ?? '');
+    const beforeLen = (state.schedule || []).length;
+    const prevList = [...(state.schedule || [])];
+    state.schedule = prevList.filter(c => String(c.id) !== cleanId);
+    if (state.schedule.length === beforeLen) {
+        showToast('No se pudo borrar la clase', 'error');
+        return;
+    }
+    registerUndo('borrar clase del horario', () => {
+        state.schedule = prevList;
+    });
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
-    showToast('Clase eliminada', 'info', registerUndo('eliminar asignatura', () => {
-        state.schedule.splice(idx, 0, removed);
-        saveState();
-        renderScheduleEditorList();
-        renderScheduleWidget();
-    }));
+    showToast('Clase eliminada', 'info', true);
 }
 
 function clearSchedule() {
-    const prevSchedule = structuredClone(state.schedule);
+    if (!confirm('¿Vaciar todo el horario semanal?')) return;
+    const prev = [...state.schedule];
     state.schedule = [];
+    registerUndo('vaciar horario', () => { state.schedule = prev; });
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
-    showToast('Horario vaciado', 'info', registerUndo('vaciar horario', () => {
-        state.schedule = prevSchedule;
-        saveState();
-        renderScheduleEditorList();
-        renderScheduleWidget();
-    }));
+    showToast('Horario vaciado', 'info', true);
 }
 
 function exportScheduleJson() {
@@ -1260,9 +1409,9 @@ function exportScheduleJson() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'horario-devworkspace.json';
+    a.download = 'horario-semanal.json';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function importScheduleJson(event) {
@@ -1271,9 +1420,16 @@ function importScheduleJson(event) {
     const reader = new FileReader();
     reader.onload = e => {
         try {
-            const parsed = JSON.parse(e.target.result);
-            if (!Array.isArray(parsed)) throw new Error('No es array');
-            state.schedule = parsed.filter(c => c && c.subject && c.start && c.end);
+            const arr = JSON.parse(e.target.result);
+            if (!Array.isArray(arr)) throw new Error('Formato inválido');
+            state.schedule = arr.map((c, i) => ({
+                id: String(c.id || `sch-imp-${Date.now()}-${i}`),
+                day: Math.min(7, Math.max(1, parseInt(c.day, 10) || 1)),
+                start: String(c.start || '08:00'),
+                end: String(c.end || '09:00'),
+                subject: String(c.subject || 'Clase'),
+                room: String(c.room || '')
+            }));
             saveState();
             renderScheduleEditorList();
             renderScheduleWidget();
@@ -1285,185 +1441,185 @@ function importScheduleJson(event) {
     reader.readAsText(file);
     event.target.value = '';
 }
-
-function renderScheduleEditorList() {
-    const box = document.getElementById('schedule-list-editor');
-    if (!box) return;
-    const sorted = [...(state.schedule || [])].sort((a, b) => (Number(a.day) - Number(b.day)) || (timeToMinutes(a.start) - timeToMinutes(b.start)));
-    if (sorted.length === 0) {
-        box.innerHTML = '<div class="mono-muted">No hay clases registradas.</div>';
-        return;
-    }
-    box.innerHTML = sorted.map(c => `
-        <div class="grade-item-row">
-            <span><strong>${escapeHtml(DAY_NAMES[c.day] || '')}</strong> ${escapeHtml(c.start)}-${escapeHtml(c.end)} · <strong>${escapeHtml(c.subject)}</strong> <span class="mono-muted">(${escapeHtml(c.room || '-')})</span></span>
-            <div class="filter-pills-row">
-                <button type="button" class="btn-icon" onclick="editScheduleClass('${escapeHtml(c.id)}')" title="Editar asignatura" aria-label="Editar asignatura">✏️</button>
-                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${escapeHtml(c.id)}')" title="Eliminar asignatura" aria-label="Eliminar asignatura">🗑️</button>
-            </div>
-        </div>
-    `).join('');
-}
-
 /* ============================================================================
-   5. ENTREGAS, EXÁMENES Y TAREAS
+   ENTREGAS & EXÁMENES
    ============================================================================ */
 function setDeliveriesFilter(filter) {
     state.deliveriesFilter = filter;
-    saveState();
-    ['all', 'pending', 'soon', 'exam', 'practice'].forEach(f => {
-        document.getElementById(`deliv-filter-${f}`)?.classList.toggle('active', f === filter);
+    document.querySelectorAll('[data-dfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.dfilter === filter);
     });
     renderDeliveries();
+    saveState(true);
 }
 
 function addDelivery() {
-    const title = document.getElementById('deliv-title')?.value.trim() || '';
-    const subject = document.getElementById('deliv-subject')?.value.trim() || 'General';
-    const type = document.getElementById('deliv-type')?.value || 'Práctica';
-    const dt = document.getElementById('deliv-datetime')?.value || '';
-    const alertMins = Number(document.getElementById('deliv-alert-mins')?.value || 0);
+    const title = document.getElementById('deliv-title').value.trim();
+    const subject = document.getElementById('deliv-subject').value.trim();
+    const type = document.getElementById('deliv-type').value;
+    const datetime = document.getElementById('deliv-datetime').value;
+    const alertMins = Math.max(5, Math.min(1440, parseInt(document.getElementById('deliv-alert-mins').value, 10) || 60));
 
-    if (!title || !dt) {
-        showToast('Completa título y fecha/hora de entrega', 'error');
+    if (!title) {
+        showToast('Escribe un título para la entrega o examen', 'error');
+        return;
+    }
+    if (!datetime || !Number.isFinite(new Date(datetime).getTime())) {
+        showToast('Selecciona una fecha y hora válidas', 'error');
         return;
     }
 
     state.deliveries.push({
-        id: 'dlv-' + Date.now(),
+        id: 'deliv-' + Date.now(),
         title,
-        subject,
+        subject: subject || 'General',
         type,
-        datetime: dt,
+        datetime,
         alertMins,
-        done: false
+        completed: false
     });
+
     document.getElementById('deliv-title').value = '';
+    document.getElementById('deliv-subject').value = '';
     document.getElementById('deliv-datetime').value = '';
-    document.getElementById('form-add-delivery').style.display = 'none';
+    toggleForm('form-delivery', false);
     saveState();
     renderDeliveries();
-    showToast('Entrega registrada', 'success');
+    showToast('Entrega añadida', 'success');
 }
 
 function toggleDeliveryDone(id) {
-    const item = state.deliveries.find(d => d.id === id);
-    if (!item) return;
-    item.done = !item.done;
+    const d = (state.deliveries || []).find(item => item.id === id);
+    if (!d) return;
+    d.completed = !d.completed;
     saveState();
     renderDeliveries();
-}
-
-function editDelivery(id) {
-    const item = state.deliveries.find(d => d.id === id);
-    if (!item) return;
-    openEditItemModal({
-        title: '✏️ Editar Entrega / Examen',
-        fields: [
-            { key: 'title', label: 'Título', type: 'text', value: item.title },
-            { key: 'subject', label: 'Módulo', type: 'text', value: item.subject },
-            {
-                key: 'type',
-                label: 'Tipo',
-                type: 'select',
-                value: item.type,
-                options: [
-                    { value: 'Práctica', label: 'Práctica' },
-                    { value: 'Examen', label: 'Examen' },
-                    { value: 'Proyecto', label: 'Proyecto' }
-                ]
-            },
-            { key: 'datetime', label: 'Fecha y hora', type: 'datetime-local', value: item.datetime }
-        ],
-        onSave: vals => {
-            if (!vals.title.trim() || !vals.datetime) {
-                showToast('Título y fecha son obligatorios', 'error');
-                return false;
-            }
-            item.title = vals.title.trim();
-            item.subject = vals.subject.trim() || 'General';
-            item.type = vals.type;
-            item.datetime = vals.datetime;
-            saveState();
-            renderDeliveries();
-            showToast('Entrega actualizada', 'success');
-            return true;
-        }
-    });
 }
 
 function deleteDelivery(id) {
-    const idx = state.deliveries.findIndex(d => d.id === id);
-    if (idx === -1) return;
-    const [removed] = state.deliveries.splice(idx, 1);
+    const prev = [...state.deliveries];
+    state.deliveries = state.deliveries.filter(item => item.id !== id);
+    registerUndo('borrar entrega', () => { state.deliveries = prev; });
     saveState();
     renderDeliveries();
-    showToast('Entrega eliminada', 'info', registerUndo('eliminar entrega', () => {
-        state.deliveries.splice(idx, 0, removed);
-        saveState();
-        renderDeliveries();
-    }));
+    showToast('Entrega eliminada', 'info', true);
 }
 
-function formatCountdown(targetMs) {
-    const diff = targetMs - Date.now();
-    if (diff <= 0) return { label: 'Vencida', cls: 'cd-urgent' };
-    const totalMins = Math.floor(diff / 60000);
-    const hours = Math.floor(totalMins / 60);
-    const days = Math.floor(hours / 24);
-    if (days >= 1) {
-        return { label: `En ${days}d ${hours % 24}h`, cls: days <= 2 ? 'cd-warn' : 'cd-ok' };
-    }
-    return { label: `En ${hours}h ${totalMins % 60}m`, cls: hours < 12 ? 'cd-urgent' : 'cd-warn' };
+function editDelivery(id) {
+    const d = (state.deliveries || []).find(item => item.id === id);
+    if (!d) return;
+    openEditModal('Editar entrega / examen', [
+        { key: 'title', label: 'Título', type: 'text', value: d.title },
+        { key: 'subject', label: 'Asignatura', type: 'text', value: d.subject },
+        {
+            key: 'type',
+            label: 'Tipo',
+            type: 'select',
+            value: d.type,
+            options: [
+                { value: 'practice', label: 'Práctica / Entrega' },
+                { value: 'exam', label: 'Examen' },
+                { value: 'project', label: 'Proyecto' }
+            ]
+        },
+        { key: 'datetime', label: 'Fecha y hora', type: 'datetime-local', value: d.datetime },
+        { key: 'alertMins', label: 'Aviso previo (min)', type: 'number', value: d.alertMins }
+    ], vals => {
+        const nextTitle = (vals.title || '').trim();
+        const nextDt = (vals.datetime || '').trim();
+        if (!nextTitle) {
+            showToast('El título no puede estar vacío', 'error');
+            return false;
+        }
+        if (!nextDt || !Number.isFinite(new Date(nextDt).getTime())) {
+            showToast('Fecha y hora no válidas', 'error');
+            return false;
+        }
+        d.title = nextTitle;
+        d.subject = (vals.subject || '').trim() || 'General';
+        d.type = vals.type || 'practice';
+        d.datetime = nextDt;
+        d.alertMins = Math.max(5, Math.min(1440, parseInt(vals.alertMins, 10) || 60));
+        saveState();
+        renderDeliveries();
+        showToast('Entrega actualizada', 'success');
+        return true;
+    });
 }
 
 function renderDeliveries() {
-    const list = document.getElementById('deliveries-list');
-    if (!list) return;
+    const container = document.getElementById('deliveries-list');
+    if (!container) return;
 
+    const nowMs = getEffectiveNow().getTime();
     const filter = state.deliveriesFilter || 'all';
-    const nowMs = Date.now();
 
     const filtered = (state.deliveries || [])
         .filter(d => {
-            const tMs = new Date(d.datetime).getTime();
-            if (filter === 'pending') return !d.done;
-            if (filter === 'soon') return !d.done && Number.isFinite(tMs) && (tMs - nowMs) <= 48 * 3600 * 1000;
-            if (filter === 'exam') return d.type === 'Examen';
-            if (filter === 'practice') return d.type !== 'Examen';
+            const targetMs = new Date(d.datetime).getTime();
+            const diffHours = Number.isFinite(targetMs) ? (targetMs - nowMs) / 3600000 : Infinity;
+            if (filter === 'pending') return !d.completed;
+            if (filter === 'soon') return !d.completed && diffHours >= 0 && diffHours <= 48;
+            if (filter === 'exam') return d.type === 'exam';
+            if (filter === 'practice') return d.type === 'practice' || d.type === 'project';
             return true;
         })
         .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime());
 
-    if (filtered.length === 0) {
-        list.innerHTML = '<div class="mono-muted">No hay entregas o exámenes en este filtro.</div>';
+    if (!filtered.length) {
+        container.innerHTML = '<div class="mono-muted">No hay entregas o exámenes en este filtro.</div>';
         return;
     }
 
-    list.innerHTML = filtered.map(d => {
-        const tMs = new Date(d.datetime).getTime();
-        const cd = d.done
-            ? { label: 'Completada', cls: 'cd-done' }
-            : (Number.isFinite(tMs) ? formatCountdown(tMs) : { label: 'Fecha N/D', cls: 'cd-ok' });
-        const prettyDate = Number.isFinite(tMs) ? new Date(tMs).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : d.datetime;
+    container.innerHTML = filtered.map(d => {
+        const targetMs = new Date(d.datetime).getTime();
+        const diffMs = Number.isFinite(targetMs) ? targetMs - nowMs : 0;
+        const isOverdue = !d.completed && Number.isFinite(targetMs) && diffMs < 0;
+
+        let badgeClass = 'cd-ok';
+        let badgeText = 'Pendiente';
+
+        if (d.completed) {
+            badgeClass = 'cd-done';
+            badgeText = 'Completado';
+        } else if (!Number.isFinite(targetMs)) {
+            badgeClass = 'cd-warn';
+            badgeText = 'Fecha inválida';
+        } else if (diffMs <= 0) {
+            badgeClass = 'cd-urgent';
+            badgeText = 'Vencido';
+        } else {
+            const totalMins = Math.floor(diffMs / 60000);
+            const days = Math.floor(totalMins / 1440);
+            const hours = Math.floor((totalMins % 1440) / 60);
+            const mins = totalMins % 60;
+            badgeText = days > 0 ? `En ${days}d ${hours}h` : `En ${hours}h ${mins}m`;
+            if (totalMins <= 180) badgeClass = 'cd-urgent';
+            else if (totalMins <= 2880) badgeClass = 'cd-warn';
+        }
+
+        const typeLabel = d.type === 'exam' ? 'EXAMEN' : d.type === 'project' ? 'PROYECTO' : 'PRÁCTICA';
+
         return `
-            <div class="deadline-card-item">
+            <div class="deadline-card-item ${isOverdue ? 'deadline-overdue' : ''}">
                 <div class="deadline-card-top">
-                    <label class="checkbox-inline">
-                        <input type="checkbox" ${d.done ? 'checked' : ''} onchange="toggleDeliveryDone('${escapeHtml(d.id)}')">
-                        <span class="deadline-title" style="${d.done ? 'text-decoration:line-through;opacity:0.65;' : ''}">${escapeHtml(d.title)}</span>
+                    <label class="task-label">
+                        <input type="checkbox" ${d.completed ? 'checked' : ''} onchange="toggleDeliveryDone('${escapeHtml(d.id)}')">
+                        <span class="deadline-title">${escapeHtml(d.title)}</span>
                     </label>
-                    <span class="countdown-badge ${cd.cls}">${escapeHtml(cd.label)}</span>
+                    <span class="countdown-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
                 </div>
                 <div class="form-inline-between">
                     <div class="deadline-meta">
-                        <span>📚 ${escapeHtml(d.subject)}</span>
-                        <span>🏷️ ${escapeHtml(d.type)}</span>
-                        <span>🗓️ ${escapeHtml(prettyDate)}</span>
+                        <span>${escapeHtml(typeLabel)}</span>
+                        <span>·</span>
+                        <span>${escapeHtml(d.subject)}</span>
+                        <span>·</span>
+                        <span>${escapeHtml(String(d.datetime).replace('T', ' '))}</span>
                     </div>
-                    <div class="filter-pills-row">
-                        <button type="button" class="btn-icon" onclick="editDelivery('${escapeHtml(d.id)}')" aria-label="Editar entrega">✏️</button>
-                        <button type="button" class="btn-icon" onclick="deleteDelivery('${escapeHtml(d.id)}')" aria-label="Eliminar entrega">🗑️</button>
+                    <div class="task-actions">
+                        <button type="button" class="btn-icon" onclick="editDelivery('${escapeHtml(d.id)}')" title="Editar">✎</button>
+                        <button type="button" class="btn-icon" onclick="deleteDelivery('${escapeHtml(d.id)}')" title="Borrar">✕</button>
                     </div>
                 </div>
             </div>
@@ -1471,317 +1627,319 @@ function renderDeliveries() {
     }).join('');
 }
 
-async function enableDeadlineNotifications() {
+function requestNotificationPermission() {
     if (!('Notification' in window)) {
         showToast('Este navegador no soporta notificaciones nativas', 'error');
         return;
     }
-    const perm = await Notification.requestPermission();
-    showToast(perm === 'granted' ? 'Avisos nativos activados' : 'Permiso de notificación no concedido', perm === 'granted' ? 'success' : 'info');
+    Notification.requestPermission().then(perm => {
+        updateNotifButtonState();
+        showToast(perm === 'granted' ? 'Alertas de entrega activadas' : 'Permiso de notificación no concedido', perm === 'granted' ? 'success' : 'info');
+    });
+}
+
+function updateNotifButtonState() {
+    const btn = document.getElementById('btn-notif-status');
+    if (!btn || !('Notification' in window)) return;
+    btn.classList.toggle('active', Notification.permission === 'granted');
 }
 
 function checkDeadlineAlerts() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const now = Date.now();
+    const nowMs = getEffectiveNow().getTime();
     (state.deliveries || []).forEach(d => {
-        if (d.done || !d.alertMins) return;
+        if (d.completed || notifiedDeadlines.has(d.id)) return;
         const targetMs = new Date(d.datetime).getTime();
         if (!Number.isFinite(targetMs)) return;
-        const alertAt = targetMs - (Number(d.alertMins) * 60000);
-        const key = `${d.id}_${d.alertMins}`;
-        if (now >= alertAt && now <= targetMs + 60000 && !state.notifiedDeadlines.includes(key)) {
-            state.notifiedDeadlines.push(key);
-            saveState();
+        const diffMins = (targetMs - nowMs) / 60000;
+        const alertWindow = Number(d.alertMins) || 60;
+        if (diffMins > 0 && diffMins <= alertWindow) {
+            notifiedDeadlines.add(d.id);
             try {
-                new Notification(`⏳ Próxima entrega: ${d.title}`, {
-                    body: `${d.subject} (${d.type}) — vence ${new Date(targetMs).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`
+                new Notification(`DevWorkspace: ${d.title}`, {
+                    body: `${d.subject} · vence en ${Math.ceil(diffMins)} min`
                 });
-            } catch (_) {}
+            } catch (_) { /* ignorar si falla en contexto restringido */ }
         }
     });
 }
 
-/* Tareas */
-function getTodayKey() {
-    return getMadridDateKey(getNow());
+/* ============================================================================
+   TAREAS & SUBTAREAS
+   ============================================================================ */
+function setTaskFilter(filter) {
+    state.taskFilter = filter;
+    document.querySelectorAll('[data-tfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tfilter === filter);
+    });
+    renderTasks();
+    saveState(true);
+}
+
+function setTaskBlockFilter(block) {
+    state.taskBlockFilter = block;
+    document.querySelectorAll('[data-bfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.bfilter === block);
+    });
+    renderTasks();
+    saveState(true);
+}
+
+function setTaskSort(sortMode) {
+    state.taskSort = sortMode;
+    renderTasks();
+    saveState(true);
 }
 
 function addTask() {
-    const input = document.getElementById('task-text');
-    const text = input?.value.trim() || '';
+    const input = document.getElementById('new-task-input');
+    const priority = document.getElementById('new-task-priority').value;
+    const block = document.getElementById('new-task-block').value;
+    const repeat = document.getElementById('new-task-repeat').value;
+    const date = document.getElementById('new-task-date').value;
+    const text = (input.value || '').trim();
     if (!text) return;
-    const priority = document.getElementById('task-priority')?.value || 'medium';
-    const block = document.getElementById('task-block')?.value || 'afternoon';
-    const date = document.getElementById('task-date')?.value || '';
-    const repeat = document.getElementById('task-repeat')?.value || '';
 
-    state.tasks.unshift({
+    state.tasks.push({
         id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
         text,
         done: false,
         priority,
         block,
-        date,
         repeat,
+        date,
         subtasks: [],
-        completedPomos: 0
+        pomodoroCount: 0
     });
+
     input.value = '';
     saveState();
     renderTasks();
-    renderStatsAndChart();
     populatePomodoroTaskSelect();
+    renderStatsAndChart();
 }
 
 function toggleTaskDone(id) {
-    const t = state.tasks.find(x => x.id === id);
+    const t = state.tasks.find(item => item.id === id);
     if (!t) return;
-    const wasDone = t.done;
     t.done = !t.done;
-    if (!wasDone && t.done && t.repeat) {
-        const baseDate = t.date || getTodayKey();
-        const nextDate = getNextRepeatDate(baseDate, t.repeat);
-        state.tasks.unshift({
-            id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-            text: t.text,
-            done: false,
-            priority: t.priority,
-            block: t.block,
-            date: nextDate,
-            repeat: t.repeat,
-            subtasks: (t.subtasks || []).map(s => ({ id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), text: s.text, done: false })),
-            completedPomos: 0
-        });
-        showToast(`Tarea repetida programada para ${nextDate}`, 'info');
+
+    if (t.done && t.repeat && t.repeat !== 'none') {
+        try {
+            const baseDate = t.date || getMadridDateKey(getEffectiveNow());
+            const nextDate = getNextRepeatDate(baseDate, t.repeat);
+            state.tasks.push({
+                ...t,
+                id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                done: false,
+                date: nextDate,
+                subtasks: (t.subtasks || []).map(s => ({ ...s, id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), done: false }))
+            });
+            showToast(`Siguiente repetición programada para ${nextDate}`, 'info');
+        } catch (_) { /* ignorar si fecha inválida */ }
     }
+
     saveState();
     renderTasks();
-    renderStatsAndChart();
     populatePomodoroTaskSelect();
+    renderStatsAndChart();
 }
 
-function addTaskSubtask(taskId, inputEl) {
-    const text = (inputEl?.value || '').trim();
-    if (!text) return;
-    const task = state.tasks.find(x => x.id === taskId);
-    if (!task) return;
-    if (!Array.isArray(task.subtasks)) task.subtasks = [];
-    task.subtasks.push({
-        id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-        text,
-        done: false
+function deleteTask(id) {
+    const prev = [...state.tasks];
+    state.tasks = state.tasks.filter(item => item.id !== id);
+    registerUndo('borrar tarea', () => { state.tasks = prev; });
+    saveState();
+    renderTasks();
+    populatePomodoroTaskSelect();
+    renderStatsAndChart();
+    showToast('Tarea eliminada', 'info', true);
+}
+
+function editTask(id) {
+    const t = state.tasks.find(item => item.id === id);
+    if (!t) return;
+    openEditModal('Editar tarea', [
+        { key: 'text', label: 'Descripción', type: 'text', value: t.text },
+        {
+            key: 'priority',
+            label: 'Prioridad',
+            type: 'select',
+            value: t.priority || 'normal',
+            options: [
+                { value: 'high', label: 'Alta' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'low', label: 'Baja' }
+            ]
+        },
+        {
+            key: 'block',
+            label: 'Bloque',
+            type: 'select',
+            value: t.block || 'morning',
+            options: [
+                { value: 'morning', label: 'Mañana' },
+                { value: 'afternoon', label: 'Tarde' },
+                { value: 'night', label: 'Noche' }
+            ]
+        },
+        { key: 'date', label: 'Fecha límite', type: 'date', value: t.date || '' }
+    ], vals => {
+        const nextText = (vals.text || '').trim();
+        if (!nextText) {
+            showToast('La tarea no puede estar vacía', 'error');
+            return false;
+        }
+        t.text = nextText;
+        t.priority = vals.priority || 'normal';
+        t.block = vals.block || 'morning';
+        t.date = vals.date || '';
+        saveState();
+        renderTasks();
+        populatePomodoroTaskSelect();
+        showToast('Tarea actualizada', 'success');
+        return true;
     });
-    inputEl.value = '';
+}
+
+function addSubtask(taskId) {
+    const input = document.getElementById(`subtask-input-${taskId}`);
+    if (!input) return;
+    const text = (input.value || '').trim();
+    if (!text) return;
+    const t = state.tasks.find(item => item.id === taskId);
+    if (!t) return;
+    if (!Array.isArray(t.subtasks)) t.subtasks = [];
+    t.subtasks.push({ id: 'sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), text, done: false });
+    input.value = '';
     saveState();
     renderTasks();
 }
 
-function toggleTaskSubtask(taskId, subtaskId) {
-    const task = state.tasks.find(x => x.id === taskId);
-    if (!task || !Array.isArray(task.subtasks)) return;
-    const sub = task.subtasks.find(s => s.id === subtaskId);
+function toggleSubtask(taskId, subId) {
+    const t = state.tasks.find(item => item.id === taskId);
+    if (!t || !Array.isArray(t.subtasks)) return;
+    const sub = t.subtasks.find(s => s.id === subId);
     if (!sub) return;
     sub.done = !sub.done;
     saveState();
     renderTasks();
 }
 
-function deleteTaskSubtask(taskId, subtaskId) {
-    const task = state.tasks.find(x => x.id === taskId);
-    if (!task || !Array.isArray(task.subtasks)) return;
-    const idx = task.subtasks.findIndex(s => s.id === subtaskId);
-    if (idx === -1) return;
-    const [removed] = task.subtasks.splice(idx, 1);
+function deleteSubtask(taskId, subId) {
+    const t = state.tasks.find(item => item.id === taskId);
+    if (!t || !Array.isArray(t.subtasks)) return;
+    t.subtasks = t.subtasks.filter(s => s.id !== subId);
     saveState();
     renderTasks();
-    showToast('Subtarea eliminada', 'info', registerUndo('eliminar subtarea', () => {
-        if (!Array.isArray(task.subtasks)) task.subtasks = [];
-        task.subtasks.splice(idx, 0, removed);
-        saveState();
-        renderTasks();
-    }));
 }
 
-function editTask(id) {
-    const t = state.tasks.find(x => x.id === id);
-    if (!t) return;
-    openEditItemModal({
-        title: '✏️ Editar Tarea',
-        fields: [
-            { key: 'text', label: 'Descripción', type: 'text', value: t.text },
-            {
-                key: 'priority',
-                label: 'Prioridad',
-                type: 'select',
-                value: t.priority,
-                options: [
-                    { value: 'high', label: '🔴 Alta' },
-                    { value: 'medium', label: '🟠 Media' },
-                    { value: 'low', label: '🔵 Baja' }
-                ]
-            },
-            {
-                key: 'block',
-                label: 'Bloque del día',
-                type: 'select',
-                value: t.block || 'afternoon',
-                options: [
-                    { value: 'morning', label: '🌅 Mañana' },
-                    { value: 'afternoon', label: '☀️ Tarde' },
-                    { value: 'night', label: '🌙 Noche' }
-                ]
-            },
-            { key: 'date', label: 'Fecha objetivo', type: 'date', value: t.date || '' },
-            {
-                key: 'repeat',
-                label: 'Repetición',
-                type: 'select',
-                value: t.repeat || '',
-                options: [
-                    { value: '', label: 'Sin repetición' },
-                    { value: 'daily', label: 'Cada día' },
-                    { value: 'weekly', label: 'Cada semana' },
-                    { value: 'monthly', label: 'Cada mes' }
-                ]
-            }
-        ],
-        onSave: vals => {
-            if (!vals.text.trim()) {
-                showToast('La tarea no puede estar vacía', 'error');
-                return false;
-            }
-            t.text = vals.text.trim();
-            t.priority = vals.priority;
-            t.block = vals.block;
-            t.date = vals.date || '';
-            t.repeat = vals.repeat || '';
-            saveState();
-            renderTasks();
-            renderStatsAndChart();
-            populatePomodoroTaskSelect();
-            showToast('Tarea actualizada', 'success');
-            return true;
-        }
-    });
-}
-
-function deleteTask(id) {
-    const idx = state.tasks.findIndex(x => x.id === id);
-    if (idx === -1) return;
-    const [removed] = state.tasks.splice(idx, 1);
+function clearCompletedTasks() {
+    const prev = [...state.tasks];
+    state.tasks = state.tasks.filter(t => !t.done);
+    registerUndo('limpiar tareas completadas', () => { state.tasks = prev; });
     saveState();
     renderTasks();
-    renderStatsAndChart();
     populatePomodoroTaskSelect();
-    showToast('Tarea eliminada', 'info', registerUndo('eliminar tarea', () => {
-        state.tasks.splice(idx, 0, removed);
-        saveState();
-        renderTasks();
-        renderStatsAndChart();
-        populatePomodoroTaskSelect();
-    }));
+    renderStatsAndChart();
+    showToast('Tareas completadas eliminadas', 'info', true);
 }
 
-function setTaskFilter(f) {
-    state.taskFilter = f;
-    saveState();
-    ['all', 'pending', 'done', 'today', 'overdue'].forEach(key => {
-        document.getElementById(`filter-${key}`)?.classList.toggle('active', key === f);
+function exportTasksMarkdown() {
+    const lines = ['# Tareas DevWorkspace', ''];
+    (state.tasks || []).forEach(t => {
+        lines.push(`- [${t.done ? 'x' : ' '}] ${t.text}${t.date ? ` (${t.date})` : ''}`);
+        (t.subtasks || []).forEach(s => {
+            lines.push(`  - [${s.done ? 'x' : ' '}] ${s.text}`);
+        });
     });
-    renderTasks();
-}
-
-function setTaskBlockFilter(block) {
-    state.taskBlockFilter = block || 'all';
-    saveState();
-    renderTasks();
-}
-
-function setTaskSort(sortBy) {
-    state.taskSort = sortBy;
-    saveState();
-    renderTasks();
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tareas-${getMadridDateKey()}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderTasks() {
-    const ul = document.getElementById('tasks-list');
-    if (!ul) return;
+    const list = document.getElementById('tasks-list');
+    const counter = document.getElementById('tasks-counter');
+    if (!list) return;
 
-    const today = getTodayKey();
-    const prioRank = { high: 0, medium: 1, low: 2 };
-    const blockRank = { morning: 0, afternoon: 1, night: 2 };
-    const blockIcon = { morning: '🌅', afternoon: '☀️', night: '🌙' };
-    const prioIcon = { high: '🔴', medium: '🟠', low: '🔵' };
-    const repeatLabel = { daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual' };
+    const allTasks = state.tasks || [];
+    const doneCount = allTasks.filter(t => t.done).length;
+    if (counter) counter.textContent = `${doneCount}/${allTasks.length}`;
 
-    const items = (state.tasks || [])
-        .filter(t => {
-            if (state.taskFilter === 'pending') return !t.done;
-            if (state.taskFilter === 'done') return t.done;
-            if (state.taskFilter === 'today') return t.date === today;
-            if (state.taskFilter === 'overdue') return !t.done && t.date && t.date < today;
-            return true;
-        })
-        .filter(t => {
-            if (!state.taskBlockFilter || state.taskBlockFilter === 'all') return true;
-            return (t.block || 'afternoon') === state.taskBlockFilter;
-        })
-        .sort((a, b) => {
-            if (state.taskSort === 'priority') return (prioRank[a.priority] ?? 1) - (prioRank[b.priority] ?? 1);
-            if (state.taskSort === 'block') return (blockRank[a.block] ?? 1) - (blockRank[b.block] ?? 1);
-            if (state.taskSort === 'date') return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
-            return 0;
+    const todayKey = getMadridDateKey(getEffectiveNow());
+    const tFilter = state.taskFilter || 'all';
+    const bFilter = state.taskBlockFilter || 'all';
+
+    let filtered = allTasks.filter(t => {
+        if (bFilter !== 'all' && (t.block || 'morning') !== bFilter) return false;
+        if (tFilter === 'pending') return !t.done;
+        if (tFilter === 'done') return Boolean(t.done);
+        if (tFilter === 'today') return t.date === todayKey;
+        if (tFilter === 'overdue') return !t.done && Boolean(t.date) && t.date < todayKey;
+        return true;
+    });
+
+    if (state.taskSort === 'priority') {
+        const rank = { high: 0, normal: 1, low: 2 };
+        filtered = [...filtered].sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
+    } else if (state.taskSort === 'date') {
+        filtered = [...filtered].sort((a, b) => {
+            if (!a.date && !b.date) return 0;
+            if (!a.date) return 1;
+            if (!b.date) return -1;
+            return a.date.localeCompare(b.date);
         });
+    }
 
-    if (items.length === 0) {
-        ul.innerHTML = '<li class="mono-muted">No hay tareas en este filtro.</li>';
+    if (!filtered.length) {
+        list.innerHTML = '<li class="mono-muted">No hay tareas que coincidan con el filtro.</li>';
         return;
     }
 
-    ul.innerHTML = items.map(t => {
-        const subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
-        const doneSubtasks = subtasks.filter(s => s.done).length;
-        const subtaskSummary = subtasks.length > 0
-            ? `<span class="subtask-progress-pill">☑️ ${doneSubtasks}/${subtasks.length}</span>`
-            : '';
-        const repeatBadge = t.repeat
-            ? `<span class="mono-muted task-repeat-badge">🔁 ${escapeHtml(repeatLabel[t.repeat] || t.repeat)}</span>`
-            : '';
-        const pomoBadge = t.completedPomos
-            ? `<span class="mono-muted task-pomo-badge">🍅 ${escapeHtml(String(t.completedPomos))}</span>`
-            : '';
-
-        const subtaskRows = subtasks.map(sub => `
-            <div class="task-subtask-row ${sub.done ? 'subtask-done' : ''}">
-                <label>
-                    <input type="checkbox" ${sub.done ? 'checked' : ''} onchange="toggleTaskSubtask('${escapeHtml(t.id)}', '${escapeHtml(sub.id)}')">
-                    <span>${escapeHtml(sub.text)}</span>
-                </label>
-                <button type="button" class="btn-icon" onclick="deleteTaskSubtask('${escapeHtml(t.id)}', '${escapeHtml(sub.id)}')" aria-label="Eliminar subtarea">🗑️</button>
-            </div>
-        `).join('');
+    list.innerHTML = filtered.map(t => {
+        const subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+        const subsDone = subs.filter(s => s.done).length;
+        const prioBadge = t.priority === 'high'
+            ? '<span class="countdown-badge cd-urgent">ALTA</span>'
+            : t.priority === 'low'
+                ? '<span class="mono-muted">[Baja]</span>'
+                : '';
 
         return `
             <li class="${t.done ? 'task-done' : ''}">
                 <div class="task-main-row">
                     <label class="task-label">
                         <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTaskDone('${escapeHtml(t.id)}')">
-                        <span>${prioIcon[t.priority] || '🟠'} ${blockIcon[t.block] || '☀️'} ${escapeHtml(t.text)}</span>
+                        <span>${escapeHtml(t.text)}</span>
+                        ${prioBadge}
+                        ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
+                        ${t.repeat && t.repeat !== 'none' ? `<span class="task-repeat-badge">↻ ${escapeHtml(t.repeat)}</span>` : ''}
+                        ${t.pomodoroCount ? `<span class="task-pomo-badge">🍅 ${t.pomodoroCount}</span>` : ''}
+                        ${subs.length ? `<span class="subtask-progress-pill">${subsDone}/${subs.length}</span>` : ''}
                     </label>
                     <div class="task-actions">
-                        ${subtaskSummary}
-                        ${pomoBadge}
-                        ${repeatBadge}
-                        ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
-                        <button type="button" class="btn-icon" onclick="editTask('${escapeHtml(t.id)}')" aria-label="Editar tarea">✏️</button>
-                        <button type="button" class="btn-icon" onclick="deleteTask('${escapeHtml(t.id)}')" aria-label="Eliminar tarea">🗑️</button>
+                        <button type="button" class="btn-icon" onclick="editTask('${escapeHtml(t.id)}')" title="Editar">✎</button>
+                        <button type="button" class="btn-icon" onclick="deleteTask('${escapeHtml(t.id)}')" title="Borrar">✕</button>
                     </div>
                 </div>
                 <div class="task-subtasks">
-                    ${subtaskRows}
+                    ${subs.map(s => `
+                        <div class="task-subtask-row ${s.done ? 'subtask-done' : ''}">
+                            <label>
+                                <input type="checkbox" ${s.done ? 'checked' : ''} onchange="toggleSubtask('${escapeHtml(t.id)}', '${escapeHtml(s.id)}')">
+                                <span>${escapeHtml(s.text)}</span>
+                            </label>
+                            <button type="button" class="btn-icon" onclick="deleteSubtask('${escapeHtml(t.id)}', '${escapeHtml(s.id)}')" title="Quitar subtarea">✕</button>
+                        </div>
+                    `).join('')}
                     <div class="task-subtask-add">
-                        <input type="text" placeholder="Añadir subtarea..." onkeydown="if(event.key==='Enter'){event.preventDefault();addTaskSubtask('${escapeHtml(t.id)}',this);}" aria-label="Nueva subtarea">
-                        <button type="button" class="btn-ghost btn-sm" onclick="addTaskSubtask('${escapeHtml(t.id)}',this.previousElementSibling)">+ Subtarea</button>
+                        <input type="text" id="subtask-input-${escapeHtml(t.id)}" placeholder="Añadir subtarea..." onkeydown="if(event.key==='Enter') addSubtask('${escapeHtml(t.id)}')">
+                        <button type="button" class="btn-sm btn-ghost" onclick="addSubtask('${escapeHtml(t.id)}')">+ Sub</button>
                     </div>
                 </div>
             </li>
@@ -1789,872 +1947,836 @@ function renderTasks() {
     }).join('');
 }
 
-function exportTasksMarkdown() {
-    const lines = (state.tasks || []).map(t => `- [${t.done ? 'x' : ' '}] ${t.text}${t.date ? ` (*${t.date}*)` : ''}`);
-    copyToClipboard(lines.join('\n') || '- Sin tareas', 'Tareas copiadas en Markdown');
+/* ============================================================================
+   POMODORO, AUDIO AMBIENTE & ESTADÍSTICAS
+   ============================================================================ */
+let pomoInterval = null;
+let audioCtx = null;
+let ambientNodes = [];
+
+function getModeDurationSeconds(mode) {
+    if (mode === 'break') return (parseInt(state.pomodoro.breakMins, 10) || 5) * 60;
+    if (mode === 'exam_sim') return 50 * 60;
+    return (parseInt(state.pomodoro.focusMins, 10) || 25) * 60;
+}
+
+function setPomodoroMode(mode) {
+    pausePomodoro();
+    state.pomodoro.mode = mode;
+    state.pomodoro.remainingSeconds = getModeDurationSeconds(mode);
+    renderPomodoroDisplay();
+    saveState(true);
+}
+
+function updatePomodoroDurations() {
+    const focusInput = document.getElementById('pomo-focus-time');
+    const breakInput = document.getElementById('pomo-break-time');
+    state.pomodoro.focusMins = Math.max(1, Math.min(180, parseInt(focusInput?.value, 10) || 25));
+    state.pomodoro.breakMins = Math.max(1, Math.min(60, parseInt(breakInput?.value, 10) || 5));
+
+    if (!state.pomodoro.running) {
+        const expectedFull = getModeDurationSeconds(state.pomodoro.mode);
+        const currentRem = Number(state.pomodoro.remainingSeconds) || expectedFull;
+        if (currentRem >= expectedFull || state.pomodoro.mode === 'focus' || state.pomodoro.mode === 'break') {
+            state.pomodoro.remainingSeconds = getModeDurationSeconds(state.pomodoro.mode);
+        }
+    }
+    renderPomodoroDisplay();
+    saveState();
+}
+
+function renderPomodoroDisplay() {
+    const disp = document.getElementById('pomodoro-display');
+    if (!disp) return;
+    const sec = Math.max(0, parseInt(state.pomodoro.remainingSeconds, 10) || 0);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    disp.textContent = `${mm}:${ss}`;
+
+    const modeSel = document.getElementById('pomo-mode-select');
+    if (modeSel) modeSel.value = state.pomodoro.mode || 'focus';
+    const fInput = document.getElementById('pomo-focus-time');
+    if (fInput) fInput.value = state.pomodoro.focusMins || 25;
+    const bInput = document.getElementById('pomo-break-time');
+    if (bInput) bInput.value = state.pomodoro.breakMins || 5;
+}
+
+function startCustomPomodoro() {
+    const sel = document.getElementById('pomo-linked-task');
+    if (sel) state.pomodoro.linkedTaskId = sel.value;
+
+    if (pomoInterval) clearInterval(pomoInterval);
+    state.pomodoro.running = true;
+
+    pomoInterval = setInterval(() => {
+        if ((state.pomodoro.remainingSeconds || 0) > 1) {
+            state.pomodoro.remainingSeconds -= 1;
+            renderPomodoroDisplay();
+        } else {
+            clearInterval(pomoInterval);
+            pomoInterval = null;
+            state.pomodoro.running = false;
+            if (state.pomodoro.mode === 'focus' || state.pomodoro.mode === 'exam_sim') {
+                logCompletedPomodoro(false);
+            } else {
+                state.pomodoro.mode = 'focus';
+                state.pomodoro.remainingSeconds = getModeDurationSeconds('focus');
+                renderPomodoroDisplay();
+                showToast('Descanso terminado. ¡Listo para el siguiente bloque!', 'info');
+            }
+        }
+    }, 1000);
+}
+
+function pausePomodoro() {
+    if (pomoInterval) {
+        clearInterval(pomoInterval);
+        pomoInterval = null;
+    }
+    state.pomodoro.running = false;
+    renderPomodoroDisplay();
+    saveState(true);
+}
+
+function resetPomodoro() {
+    pausePomodoro();
+    state.pomodoro.remainingSeconds = getModeDurationSeconds(state.pomodoro.mode);
+    renderPomodoroDisplay();
+    saveState(true);
+}
+
+function logCompletedPomodoro(manual = false) {
+    const mins = state.pomodoro.mode === 'exam_sim'
+        ? 50
+        : (parseInt(state.pomodoro.focusMins, 10) || 25);
+
+    checkDailyStreak();
+    const todayKey = getMadridDateKey(getEffectiveNow());
+    state.stats.completedPomos = (Number(state.stats.completedPomos) || 0) + 1;
+    state.stats.focusMinutesToday = (Number(state.stats.focusMinutesToday) || 0) + mins;
+    if (!state.stats.dailyHistory || typeof state.stats.dailyHistory !== 'object') {
+        state.stats.dailyHistory = {};
+    }
+    state.stats.dailyHistory[todayKey] = (Number(state.stats.dailyHistory[todayKey]) || 0) + mins;
+
+    const linkedId = state.pomodoro.linkedTaskId || document.getElementById('pomo-linked-task')?.value;
+    if (linkedId) {
+        const task = state.tasks.find(t => t.id === linkedId);
+        if (task) task.pomodoroCount = (Number(task.pomodoroCount) || 0) + 1;
+    }
+
+    if (!manual) {
+        state.pomodoro.mode = 'break';
+        state.pomodoro.remainingSeconds = getModeDurationSeconds('break');
+        renderPomodoroDisplay();
+    }
+
+    saveState();
+    renderTasks();
+    populatePomodoroTaskSelect();
+    renderStatsAndChart();
+    showToast(`Ciclo completado (+${mins} min de foco)`, 'success');
 }
 
 function populatePomodoroTaskSelect() {
     const sel = document.getElementById('pomo-linked-task');
     if (!sel) return;
     const pending = (state.tasks || []).filter(t => !t.done);
-    sel.innerHTML = '<option value="">🎯 Sesión libre</option>' + pending.map(t => `<option value="${escapeHtml(t.id)}" ${state.pomodoro.linkedTaskId === t.id ? 'selected' : ''}>🎯 ${escapeHtml(t.text.slice(0, 36))}</option>`).join('');
+    sel.innerHTML = `<option value="">Sin tarea vinculada</option>` +
+        pending.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.text)}</option>`).join('');
+    sel.value = pending.some(t => t.id === state.pomodoro.linkedTaskId) ? state.pomodoro.linkedTaskId : '';
 }
 
-function setPomodoroLinkedTask(taskId) {
-    state.pomodoro.linkedTaskId = taskId || '';
-    saveState();
-}
-
-/* ============================================================================
-   6. POMODORO, AUDIO AMBIENTE Y ESTADÍSTICAS
-   ============================================================================ */
-let pomoInterval = null;
-let audioCtx = null;
-let audioGain = null;
-let audioSourceNode = null;
-let binauralOscA = null;
-let binauralOscB = null;
-
-function formatSeconds(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-}
-
-function renderPomodoroDisplay() {
-    const el = document.getElementById('pomodoro-display');
-    if (el) el.textContent = formatSeconds(state.pomodoro.remainingSeconds);
-}
-
-function startCustomPomodoro(mode) {
-    const focusInput = Number(document.getElementById('pomo-focus-time')?.value || state.pomodoro.focusMins || 25);
-    const breakInput = Number(document.getElementById('pomo-break-time')?.value || state.pomodoro.breakMins || 5);
-    state.pomodoro.focusMins = Math.max(1, focusInput);
-    state.pomodoro.breakMins = Math.max(1, breakInput);
-    state.pomodoro.mode = mode;
-
-    if (!state.pomodoro.running || state.pomodoro.remainingSeconds <= 0) {
-        if (mode === 'break') {
-            state.pomodoro.remainingSeconds = state.pomodoro.breakMins * 60;
-        } else if (mode === 'exam') {
-            state.pomodoro.remainingSeconds = 60 * 60;
-        } else {
-            state.pomodoro.remainingSeconds = state.pomodoro.focusMins * 60;
-        }
+function checkDailyStreak() {
+    const todayKey = getMadridDateKey(getEffectiveNow());
+    const lastKey = state.stats?.lastActiveDate;
+    if (!lastKey) {
+        state.stats.lastActiveDate = todayKey;
+        state.stats.streakDays = 1;
+        return;
     }
+    if (lastKey === todayKey) return;
 
-    state.pomodoro.running = true;
-    saveState();
-    renderPomodoroDisplay();
+    const todayDate = new Date(`${todayKey}T12:00:00Z`);
+    const lastDate = new Date(`${lastKey}T12:00:00Z`);
+    const diffDays = Math.round((todayDate - lastDate) / 86400000);
 
-    if (pomoInterval) clearInterval(pomoInterval);
-    pomoInterval = setInterval(() => {
-        if (!state.pomodoro.running) return;
-        state.pomodoro.remainingSeconds -= 1;
-        if (state.pomodoro.remainingSeconds <= 0) {
-            state.pomodoro.remainingSeconds = 0;
-            state.pomodoro.running = false;
-            clearInterval(pomoInterval);
-            pomoInterval = null;
-
-            if (state.pomodoro.mode === 'focus' || state.pomodoro.mode === 'exam') {
-                const earnedMins = state.pomodoro.mode === 'exam' ? 60 : state.pomodoro.focusMins;
-                recordFocusMinutes(earnedMins);
-                if (state.pomodoro.linkedTaskId) {
-                    const linked = state.tasks.find(t => t.id === state.pomodoro.linkedTaskId);
-                    if (linked) linked.completedPomos = (linked.completedPomos || 0) + 1;
-                }
-                showToast(`¡Sesión completada! +${earnedMins} min registrados`, 'success');
-            } else {
-                showToast('Descanso finalizado. ¡Listo para otro bloque!', 'info');
-            }
-            saveState();
-            renderStatsAndChart();
-        }
-        renderPomodoroDisplay();
-    }, 1000);
-}
-
-function stopPomodoro() {
-    state.pomodoro.running = false;
-    if (pomoInterval) {
-        clearInterval(pomoInterval);
-        pomoInterval = null;
-    }
-    const focusMins = Math.max(1, Number(document.getElementById('pomo-focus-time')?.value || state.pomodoro.focusMins || 25));
-    state.pomodoro.focusMins = focusMins;
-    state.pomodoro.remainingSeconds = focusMins * 60;
-    saveState();
-    renderPomodoroDisplay();
-}
-
-function recordFocusMinutes(mins) {
-    const add = Math.max(0, Number(mins) || 0);
-    if (add <= 0) return;
-    const today = getTodayKey();
-    state.stats.focusMinutesToday = (state.stats.focusMinutesToday || 0) + add;
-    state.stats.totalFocusMinutes = (state.stats.totalFocusMinutes || 0) + add;
-    state.stats.dailyHistory[today] = (state.stats.dailyHistory[today] || 0) + add;
-
-    if (state.stats.lastStudyDate !== today) {
-        const yesterdayDate = new Date(getNow().getTime() - 86400000);
-        const yesterdayKey = getMadridDateKey(yesterdayDate);
-        state.stats.streakDays = (state.stats.lastStudyDate === yesterdayKey) ? ((state.stats.streakDays || 0) + 1) : 1;
-        state.stats.lastStudyDate = today;
+    if (diffDays === 1) {
+        state.stats.streakDays = (Number(state.stats.streakDays) || 0) + 1;
+        state.stats.lastActiveDate = todayKey;
+    } else if (diffDays > 1) {
+        state.stats.streakDays = 1;
+        state.stats.focusMinutesToday = 0;
+        state.stats.completedPomos = 0;
+        state.stats.lastActiveDate = todayKey;
     }
 }
 
 function renderStatsAndChart() {
-    const today = getTodayKey();
-    const todayMins = state.stats.dailyHistory?.[today] ?? state.stats.focusMinutesToday ?? 0;
-    const totalHours = ((state.stats.totalFocusMinutes || 0) / 60).toFixed(1);
-    const streak = state.stats.streakDays || 0;
-    const totalTasks = state.tasks.length;
-    const doneTasks = state.tasks.filter(t => t.done).length;
-    const ratio = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+    const pomosEl = document.getElementById('stat-pomos-today');
+    const minsEl = document.getElementById('stat-focus-mins');
+    const streakEl = document.getElementById('stat-streak-days');
+    const rateEl = document.getElementById('stat-tasks-rate');
+    const barsBox = document.getElementById('focus-chart-bars');
+    const totalWeekEl = document.getElementById('chart-total-week');
 
-    const elToday = document.getElementById('stat-focus-today');
-    const elTotal = document.getElementById('stat-focus-total');
-    const elStreak = document.getElementById('stat-streak');
-    const elRatio = document.getElementById('stat-ratio');
-    if (elToday) elToday.textContent = `${todayMins}m`;
-    if (elTotal) elTotal.textContent = `${totalHours}h`;
-    if (elStreak) elStreak.textContent = `🔥 ${streak}d`;
-    if (elRatio) elRatio.textContent = `${ratio}%`;
+    if (pomosEl) pomosEl.textContent = String(state.stats.completedPomos || 0);
+    if (minsEl) minsEl.textContent = `${state.stats.focusMinutesToday || 0}m`;
+    if (streakEl) streakEl.textContent = `${state.stats.streakDays || 0}d`;
 
-    const barsBox = document.getElementById('study-bars-container');
-    const sumEl = document.getElementById('chart-week-sum');
+    const totalTasks = (state.tasks || []).length;
+    const doneTasks = (state.tasks || []).filter(t => t.done).length;
+    const pct = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
+    if (rateEl) rateEl.textContent = `${pct}%`;
+
     if (!barsBox) return;
-
+    const history = state.stats.dailyHistory || {};
+    const now = getEffectiveNow();
     const days = [];
-    let weekSum = 0;
     for (let i = 6; i >= 0; i--) {
-        const d = new Date(getNow().getTime() - (i * 86400000));
+        const d = new Date(now.getTime() - i * 86400000);
         const key = getMadridDateKey(d);
-        const mins = Number(state.stats.dailyHistory?.[key] || 0);
-        weekSum += mins;
         const label = d.toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'short' }).slice(0, 2);
-        days.push({ label, mins });
+        days.push({ key, label, mins: Number(history[key]) || 0 });
     }
-    if (sumEl) sumEl.textContent = `${weekSum} min`;
 
-    const maxMins = Math.max(30, ...days.map(x => x.mins));
+    const weekTotal = days.reduce((acc, item) => acc + item.mins, 0);
+    if (totalWeekEl) totalWeekEl.textContent = `${weekTotal}m total`;
+
+    const maxVal = Math.max(25, ...days.map(d => d.mins));
     barsBox.innerHTML = days.map(d => {
-        const pct = Math.max(4, Math.round((d.mins / maxMins) * 100));
+        const hPct = Math.max(4, Math.round((d.mins / maxVal) * 100));
         return `
-            <div class="chart-bar-col" title="${d.mins} min">
-                <div class="chart-bar-fill" style="height:${pct}%"></div>
+            <div class="chart-bar-col" title="${d.key}: ${d.mins} min">
+                <div class="chart-bar-fill" style="height:${hPct}%"></div>
                 <span class="chart-bar-day">${escapeHtml(d.label)}</span>
             </div>
         `;
     }).join('');
 }
 
-/* Generador de Audio Ambiente (Ruido Marrón / Rosa / Lluvia / Binaural) */
-function stopAudioNodes() {
-    try { if (audioSourceNode) audioSourceNode.stop(); } catch (_) {}
-    try { if (binauralOscA) binauralOscA.stop(); } catch (_) {}
-    try { if (binauralOscB) binauralOscB.stop(); } catch (_) {}
-    audioSourceNode = null;
-    binauralOscA = null;
-    binauralOscB = null;
+/* Audio ambiental con Web Audio API */
+function stopAmbientAudio() {
+    ambientNodes.forEach(node => {
+        try { node.stop?.(); } catch (_) { /* ignorar */ }
+        try { node.disconnect?.(); } catch (_) { /* ignorar */ }
+    });
+    ambientNodes = [];
+    document.getElementById('audio-wave')?.classList.remove('audio-playing');
 }
 
-function startAudioNodes() {
-    stopAudioNodes();
+function setAmbientVolume(val) {
+    const vol = Math.max(0, Math.min(1, parseFloat(val) || 0));
+    ambientNodes.forEach(node => {
+        if (node && 'gain' in node && node.gain) {
+            node.gain.value = vol;
+        }
+    });
+}
+
+function changeAmbientSound(mode) {
+    stopAmbientAudio();
+    if (!mode || mode === 'none') return;
+
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return;
-    if (!audioCtx) {
-        audioCtx = new AudioContextClass();
-        audioGain = audioCtx.createGain();
-        audioGain.connect(audioCtx.destination);
-    }
+
+    if (!audioCtx) audioCtx = new AudioContextClass();
     if (audioCtx.state === 'suspended') audioCtx.resume();
 
-    const vol = Math.min(1, Math.max(0.01, (Number(state.audio.volume) || 40) / 100)) * 0.25;
-    audioGain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    const vol = parseFloat(document.getElementById('ambient-volume')?.value || '0.25');
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = vol;
+    masterGain.connect(audioCtx.destination);
+    ambientNodes.push(masterGain);
 
-    const type = state.audio.type || 'brown';
-    if (type === 'binaural-alpha' || type === 'binaural-theta') {
-        const baseFreq = 200;
-        const beat = type === 'binaural-alpha' ? 10 : 6;
-        const merger = audioCtx.createChannelMerger(2);
-        binauralOscA = audioCtx.createOscillator();
-        binauralOscB = audioCtx.createOscillator();
-        binauralOscA.frequency.value = baseFreq;
-        binauralOscB.frequency.value = baseFreq + beat;
-        binauralOscA.connect(merger, 0, 0);
-        binauralOscB.connect(merger, 0, 1);
-        merger.connect(audioGain);
-        binauralOscA.start();
-        binauralOscB.start();
-        return;
-    }
+    if (mode === 'brown' || mode === 'pink' || mode === 'rain') {
+        const bufferSize = audioCtx.sampleRate * 2;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0.0;
+        for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            if (mode === 'brown') {
+                data[i] = (lastOut + (0.02 * white)) / 1.02;
+                lastOut = data[i];
+                data[i] *= 2.5;
+            } else {
+                data[i] = (lastOut + (0.08 * white)) / 1.08;
+                lastOut = data[i];
+                data[i] *= 1.8;
+            }
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
 
-    const bufferSize = audioCtx.sampleRate * 3;
-    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let lastOut = 0;
-    let b0 = 0, b1 = 0, b2 = 0;
-
-    for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        if (type === 'brown') {
-            data[i] = (lastOut + (0.02 * white)) / 1.02;
-            lastOut = data[i];
-            data[i] *= 2.8;
-        } else if (type === 'pink') {
-            b0 = 0.99765 * b0 + white * 0.0990460;
-            b1 = 0.96300 * b1 + white * 0.2965164;
-            b2 = 0.57000 * b2 + white * 1.0526913;
-            data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.12;
+        if (mode === 'rain') {
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 1100;
+            filter.Q.value = 0.7;
+            noise.connect(filter);
+            filter.connect(masterGain);
+            ambientNodes.push(filter);
         } else {
-            data[i] = white * 0.22;
+            noise.connect(masterGain);
         }
+        noise.start();
+        ambientNodes.push(noise);
+    } else if (mode === 'binaural_alpha' || mode === 'binaural_theta') {
+        const beat = mode === 'binaural_alpha' ? 10 : 6;
+        const oscL = audioCtx.createOscillator();
+        const oscR = audioCtx.createOscillator();
+        oscL.type = 'sine';
+        oscR.type = 'sine';
+        oscL.frequency.value = 220;
+        oscR.frequency.value = 220 + beat;
+
+        const gainSub = audioCtx.createGain();
+        gainSub.gain.value = 0.25;
+        oscL.connect(gainSub);
+        oscR.connect(gainSub);
+        gainSub.connect(masterGain);
+
+        oscL.start();
+        oscR.start();
+        ambientNodes.push(oscL, oscR, gainSub);
     }
 
-    const noise = audioCtx.createBufferSource();
-    noise.buffer = buffer;
-    noise.loop = true;
-
-    if (type === 'rain') {
-        const filter = audioCtx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 1100;
-        filter.Q.value = 0.7;
-        noise.connect(filter);
-        filter.connect(audioGain);
-    } else {
-        noise.connect(audioGain);
-    }
-    noise.start();
-    audioSourceNode = noise;
+    document.getElementById('audio-wave')?.classList.add('audio-playing');
 }
-
-function toggleNoiseGenerator() {
-    state.audio.playing = !state.audio.playing;
-    if (state.audio.playing) {
-        startAudioNodes();
-    } else {
-        stopAudioNodes();
-    }
-    updateAudioUi();
-    saveState();
-}
-
-function handleAudioTypeChange() {
-    state.audio.type = document.getElementById('audio-sound-type')?.value || 'brown';
-    if (state.audio.playing) startAudioNodes();
-    saveState();
-}
-
-function updateAudioVolume(val) {
-    state.audio.volume = Number(val) || 40;
-    const lbl = document.getElementById('audio-vol-text');
-    if (lbl) lbl.textContent = `${state.audio.volume}%`;
-    if (audioGain && audioCtx) {
-        audioGain.gain.setValueAtTime((state.audio.volume / 100) * 0.25, audioCtx.currentTime);
-    }
-    saveState();
-}
-
-function updateAudioUi() {
-    const btn = document.getElementById('btn-audio-toggle');
-    const vis = document.getElementById('audio-visualizer');
-    const sel = document.getElementById('audio-sound-type');
-    const slider = document.getElementById('audio-volume');
-    const lbl = document.getElementById('audio-vol-text');
-
-    if (btn) btn.textContent = state.audio.playing ? '⏸ Pausar' : '▶ Audio';
-    if (vis) vis.classList.toggle('audio-playing', Boolean(state.audio.playing));
-    if (sel && state.audio.type) sel.value = state.audio.type;
-    if (slider) slider.value = state.audio.volume ?? 40;
-    if (lbl) lbl.textContent = `${state.audio.volume ?? 40}%`;
-}
-
 /* ============================================================================
-   7. SCRATCHPAD MARKDOWN, HISTORIAL Y STICKY
+   SCRATCHPAD MARKDOWN & STICKY
    ============================================================================ */
-let isScratchpadPreview = false;
+let markdownPreviewActive = false;
 
-function setNotesTab(tabName) {
-    const currentText = document.getElementById('scratchpad')?.value;
-    if (typeof currentText === 'string' && state.notes.activeTab) {
-        state.notes.tabs[state.notes.activeTab] = currentText;
-    }
-    state.notes.activeTab = tabName;
-    ['general', 'comandos', 'clases'].forEach(t => {
-        document.getElementById(`tab-${t}`)?.classList.toggle('active', t === tabName);
+function switchNoteTab(tab) {
+    state.notes.activeTab = tab;
+    document.querySelectorAll('[data-ntab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ntab === tab);
     });
-    const ta = document.getElementById('scratchpad');
-    if (ta) {
-        ta.value = state.notes.tabs[tabName] || '';
-        updateScratchpadMetrics();
-    }
-    if (isScratchpadPreview) renderScratchpadPreview();
+    const area = document.getElementById('notes-input');
+    if (area) area.value = state.notes.tabs[tab] || '';
+    updateNotesMetrics();
+    if (markdownPreviewActive) renderMarkdownPreview();
+    saveState(true);
+}
+
+function handleNotesInput() {
+    const area = document.getElementById('notes-input');
+    const tab = state.notes.activeTab || 'general';
+    state.notes.tabs[tab] = area.value;
+    updateNotesMetrics();
+    if (markdownPreviewActive) renderMarkdownPreview();
     saveState();
 }
 
-function updateScratchpadMetrics() {
-    const ta = document.getElementById('scratchpad');
-    const m = document.getElementById('scratchpad-metrics');
-    if (!ta || !m) return;
-    const text = ta.value || '';
-    const lines = text ? text.split('\n').length : 0;
-    m.textContent = `${lines} líneas • ${text.length} caracteres`;
+function handleStickyInput() {
+    const area = document.getElementById('sticky-note-input');
+    state.notes.sticky = area.value;
+    saveState();
 }
 
-function toggleScratchpadPreview() {
-    isScratchpadPreview = !isScratchpadPreview;
-    const ta = document.getElementById('scratchpad');
-    const prev = document.getElementById('scratchpad-preview');
-    const btn = document.getElementById('btn-notes-preview');
-    if (btn) btn.classList.toggle('active', isScratchpadPreview);
-    if (isScratchpadPreview) {
-        if (ta) ta.classList.add('is-hidden');
-        if (prev) {
-            prev.classList.remove('is-hidden');
-            renderScratchpadPreview();
-        }
-    } else {
-        if (prev) prev.classList.add('is-hidden');
-        if (ta) ta.classList.remove('is-hidden');
-    }
+function clearStickyNote() {
+    const prev = state.notes.sticky;
+    state.notes.sticky = '';
+    const area = document.getElementById('sticky-note-input');
+    if (area) area.value = '';
+    registerUndo('limpiar nota fija', () => {
+        state.notes.sticky = prev;
+        if (area) area.value = prev;
+    });
+    saveState();
+    showToast('Nota fija limpiada', 'info', true);
+}
+
+function updateNotesMetrics() {
+    const area = document.getElementById('notes-input');
+    const metrics = document.getElementById('notes-metrics');
+    if (!area || !metrics) return;
+    const text = area.value || '';
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const lines = text ? text.split('\n').length : 0;
+    metrics.textContent = `${words} palabras · ${lines} líneas · ${text.length} chars`;
+}
+
+function formatNoteSelection(prefix, suffix) {
+    const area = document.getElementById('notes-input');
+    if (!area) return;
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const selected = area.value.slice(start, end) || 'texto';
+    area.value = area.value.slice(0, start) + prefix + selected + suffix + area.value.slice(end);
+    area.focus();
+    area.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
+    handleNotesInput();
+}
+
+function insertNoteTemplate(type) {
+    const area = document.getElementById('notes-input');
+    if (!area) return;
+    const tpl = type === 'checklist'
+        ? '\n- [ ] Punto 1\n- [ ] Punto 2\n- [ ] Punto 3\n'
+        : '\n## Resumen de sesión\n- **Objetivo:** \n- **Claves:** \n- **Siguiente paso:** \n';
+    area.value += tpl;
+    handleNotesInput();
+}
+
+function insertTimestamp() {
+    const area = document.getElementById('notes-input');
+    if (!area) return;
+    const stamp = `[${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}] `;
+    const pos = area.selectionStart ?? area.value.length;
+    area.value = area.value.slice(0, pos) + stamp + area.value.slice(pos);
+    handleNotesInput();
+}
+
+function insertCodeBlock() {
+    const area = document.getElementById('notes-input');
+    if (!area) return;
+    const pos = area.selectionStart ?? area.value.length;
+    const block = '\n```js\n// código\n```\n';
+    area.value = area.value.slice(0, pos) + block + area.value.slice(pos);
+    handleNotesInput();
+}
+
+function replaceInCurrentNote() {
+    const findVal = document.getElementById('note-find-text')?.value || '';
+    const replVal = document.getElementById('note-replace-text')?.value || '';
+    const area = document.getElementById('notes-input');
+    if (!findVal || !area) return;
+    pushNoteHistorySnapshot();
+    const count = area.value.split(findVal).length - 1;
+    area.value = area.value.split(findVal).join(replVal);
+    handleNotesInput();
+    showToast(`Reemplazadas ${count} coincidencias`, 'info');
 }
 
 function renderSimpleMarkdown(mdText) {
-    const lines = String(mdText || '').split('\n');
-    let html = '';
-    let inCode = false;
+    const codeBlocks = [];
+    let safe = escapeHtml(mdText || '');
+
+    safe = safe.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${code}</code></pre>`);
+        return `__CODE_BLOCK_${idx}__`;
+    });
+
+    const lines = safe.split('\n');
+    const out = [];
     let inList = false;
 
-    const inlineFormat = str => escapeHtml(str)
+    for (const line of lines) {
+        if (/^###\s+(.+)$/.test(line)) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(`<h3>${line.replace(/^###\s+/, '')}</h3>`);
+        } else if (/^##\s+(.+)$/.test(line)) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(`<h2>${line.replace(/^##\s+/, '')}</h2>`);
+        } else if (/^#\s+(.+)$/.test(line)) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(`<h1>${line.replace(/^#\s+/, '')}</h1>`);
+        } else if (/^&gt;\s+(.+)$/.test(line)) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(`<blockquote>${line.replace(/^&gt;\s+/, '')}</blockquote>`);
+        } else if (/^[-*]\s+(.+)$/.test(line)) {
+            if (!inList) { out.push('<ul>'); inList = true; }
+            const itemText = line
+                .replace(/^[-*]\s+/, '')
+                .replace(/^\[x\]\s+/i, '☑ ')
+                .replace(/^\[\s\]\s+/, '☐ ');
+            out.push(`<li>${itemText}</li>`);
+        } else {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(line ? `<p>${line}</p>` : '<br>');
+        }
+    }
+    if (inList) out.push('</ul>');
+
+    let html = out.join('');
+    html = html
         .replace(/`([^`]+)`/g, '<code>$1</code>')
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
-    for (const rawLine of lines) {
-        if (rawLine.trim().startsWith('```')) {
-            if (inList) { html += '</ul>'; inList = false; }
-            if (!inCode) {
-                html += '<pre><code>';
-                inCode = true;
-            } else {
-                html += '</code></pre>';
-                inCode = false;
-            }
-            continue;
-        }
-        if (inCode) {
-            html += escapeHtml(rawLine) + '\n';
-            continue;
-        }
-        if (/^###\s+/.test(rawLine)) {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += `<h3>${inlineFormat(rawLine.replace(/^###\s+/, ''))}</h3>`;
-        } else if (/^##\s+/.test(rawLine)) {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += `<h2>${inlineFormat(rawLine.replace(/^##\s+/, ''))}</h2>`;
-        } else if (/^#\s+/.test(rawLine)) {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += `<h1>${inlineFormat(rawLine.replace(/^#\s+/, ''))}</h1>`;
-        } else if (/^>\s+/.test(rawLine)) {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += `<blockquote>${inlineFormat(rawLine.replace(/^>\s+/, ''))}</blockquote>`;
-        } else if (/^[-*]\s+/.test(rawLine.trim())) {
-            if (!inList) { html += '<ul>'; inList = true; }
-            html += `<li>${inlineFormat(rawLine.trim().replace(/^[-*]\s+/, ''))}</li>`;
-        } else if (rawLine.trim() === '') {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += '<br>';
-        } else {
-            if (inList) { html += '</ul>'; inList = false; }
-            html += `<p>${inlineFormat(rawLine)}</p>`;
-        }
-    }
-    if (inCode) html += '</code></pre>';
-    if (inList) html += '</ul>';
+    codeBlocks.forEach((block, i) => {
+        html = html.replace(`__CODE_BLOCK_${i}__`, block);
+    });
     return html;
 }
 
-function renderScratchpadPreview() {
-    const prev = document.getElementById('scratchpad-preview');
-    const ta = document.getElementById('scratchpad');
-    if (prev && ta) prev.innerHTML = renderSimpleMarkdown(ta.value);
+function renderMarkdownPreview() {
+    const box = document.getElementById('notes-markdown-preview');
+    const area = document.getElementById('notes-input');
+    if (!box || !area) return;
+    box.innerHTML = renderSimpleMarkdown(area.value);
 }
 
-function wrapScratchpadSelection(prefix, suffix) {
-    const ta = document.getElementById('scratchpad');
-    if (!ta) return;
-    const start = ta.selectionStart ?? ta.value.length;
-    const end = ta.selectionEnd ?? ta.value.length;
-    const selected = ta.value.slice(start, end) || 'texto';
-    ta.value = ta.value.slice(0, start) + prefix + selected + suffix + ta.value.slice(end);
-    state.notes.tabs[state.notes.activeTab] = ta.value;
-    updateScratchpadMetrics();
-    saveState();
-    ta.focus();
+function toggleMarkdownPreview() {
+    markdownPreviewActive = !markdownPreviewActive;
+    const box = document.getElementById('notes-markdown-preview');
+    const area = document.getElementById('notes-input');
+    const btn = document.getElementById('btn-md-preview');
+    if (box) box.classList.toggle('is-hidden', !markdownPreviewActive);
+    if (area) area.classList.toggle('is-hidden', markdownPreviewActive);
+    if (btn) btn.classList.toggle('active', markdownPreviewActive);
+    if (markdownPreviewActive) renderMarkdownPreview();
 }
 
-function insertNoteTemplate(tpl) {
-    const templates = {
-        clase: '\n## Apuntes de Clase\n- Tema:\n- Conceptos clave:\n- Tareas / Dudas:\n',
-        comando: '\n## Comando\n```bash\n# Descripción\ncomando --flag\n```\n',
-        practica: '\n## Análisis de Práctica\n- Objetivo:\n- Requisitos:\n- Casos de prueba:\n',
-        readme: '\n## Proyecto\n- Descripción:\n- Ejecución:\n- Pendiente:\n'
-    };
-    if (!templates[tpl]) return;
-    const ta = document.getElementById('scratchpad');
-    if (!ta) return;
-    ta.value += templates[tpl];
-    state.notes.tabs[state.notes.activeTab] = ta.value;
-    updateScratchpadMetrics();
-    saveState();
+function pushNoteHistorySnapshot() {
+    const tab = state.notes.activeTab || 'general';
+    const content = state.notes.tabs[tab] || '';
+    if (!Array.isArray(state.notes.history)) state.notes.history = [];
+    state.notes.history.unshift({
+        id: 'nh-' + Date.now(),
+        tab,
+        date: new Date().toLocaleString('es-ES'),
+        content
+    });
+    if (state.notes.history.length > 20) state.notes.history.pop();
 }
 
-function insertNoteTimestamp() {
-    const ta = document.getElementById('scratchpad');
-    if (!ta) return;
-    const stamp = `[${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}] `;
-    ta.value += (ta.value.endsWith('\n') || ta.value === '' ? '' : '\n') + stamp;
-    state.notes.tabs[state.notes.activeTab] = ta.value;
-    updateScratchpadMetrics();
-    saveState();
+function openNoteHistoryModal() {
+    pushNoteHistorySnapshot();
+    const list = state.notes.history || [];
+    openEditModal('Historial de notas (últimas versiones)', [
+        {
+            key: 'revId',
+            label: 'Selecciona versión para restaurar en la pestaña actual',
+            type: 'select',
+            value: list[0]?.id || '',
+            options: list.map(h => ({
+                value: h.id,
+                label: `[${h.tab}] ${h.date} (${h.content.length} chars)`
+            }))
+        }
+    ], vals => {
+        const chosen = list.find(h => h.id === vals.revId);
+        if (!chosen) return true;
+        const tab = state.notes.activeTab || 'general';
+        state.notes.tabs[tab] = chosen.content;
+        const area = document.getElementById('notes-input');
+        if (area) area.value = chosen.content;
+        updateNotesMetrics();
+        if (markdownPreviewActive) renderMarkdownPreview();
+        saveState();
+        showToast('Versión de nota restaurada', 'success');
+        return true;
+    });
 }
 
-function insertNoteCodeBlock() {
-    const ta = document.getElementById('scratchpad');
-    if (!ta) return;
-    ta.value += '\n```text\n\n```\n';
-    state.notes.tabs[state.notes.activeTab] = ta.value;
-    updateScratchpadMetrics();
-    saveState();
+function copyNotes() {
+    const area = document.getElementById('notes-input');
+    if (!area) return;
+    copyTextToClipboard(area.value, 'Nota copiada al portapapeles');
 }
 
-function toggleScratchpadFind() {
-    toggleForm('scratchpad-find-bar');
-}
-
-function replaceInScratchpad(replaceAll) {
-    const findStr = document.getElementById('sp-find-text')?.value || '';
-    const replStr = document.getElementById('sp-replace-text')?.value || '';
-    const ta = document.getElementById('scratchpad');
-    if (!ta || !findStr) return;
-    if (!ta.value.includes(findStr)) {
-        showToast('Texto no encontrado', 'info');
-        return;
-    }
-    ta.value = replaceAll ? ta.value.split(findStr).join(replStr) : ta.value.replace(findStr, replStr);
-    state.notes.tabs[state.notes.activeTab] = ta.value;
-    updateScratchpadMetrics();
-    saveState();
-    showToast('Reemplazo aplicado', 'success');
-}
-
-function toolCopy() {
-    const ta = document.getElementById('scratchpad');
-    if (ta) copyToClipboard(ta.value, 'Nota copiada');
-}
-
-function toolDownload() {
-    const ta = document.getElementById('scratchpad');
-    const content = ta ? ta.value : '';
+function downloadNotes() {
+    const tab = state.notes.activeTab || 'general';
+    const content = state.notes.tabs[tab] || '';
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nota-${state.notes.activeTab || 'general'}.md`;
+    a.download = `nota-${tab}-${getMadridDateKey()}.md`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function openNoteHistoryModal() {
-    renderNoteHistoryList();
-    const m = document.getElementById('note-history-modal');
-    if (m) m.style.display = 'flex';
-}
-
-function closeNoteHistoryModal() {
-    const m = document.getElementById('note-history-modal');
-    if (m) m.style.display = 'none';
-}
-
-function saveNoteRevisionManual() {
-    const ta = document.getElementById('scratchpad');
-    const content = ta ? ta.value : (state.notes.tabs[state.notes.activeTab] || '');
-    if (!Array.isArray(state.notes.history)) state.notes.history = [];
-    state.notes.history.unshift({
-        id: 'rev-' + Date.now(),
-        tab: state.notes.activeTab,
-        date: new Date().toLocaleString('es-ES'),
-        content
-    });
-    state.notes.history = state.notes.history.slice(0, 20);
-    saveState();
-    renderNoteHistoryList();
-    showToast('Versión guardada en historial', 'success');
-}
-
-function restoreNoteRevision(id) {
-    const rev = (state.notes.history || []).find(r => r.id === id);
-    if (!rev) return;
-    setNotesTab(rev.tab || 'general');
-    state.notes.tabs[state.notes.activeTab] = rev.content;
-    const ta = document.getElementById('scratchpad');
-    if (ta) ta.value = rev.content;
-    updateScratchpadMetrics();
-    saveState();
-    closeNoteHistoryModal();
-    showToast('Versión de nota restaurada', 'success');
-}
-
-function renderNoteHistoryList() {
-    const box = document.getElementById('note-history-list');
-    if (!box) return;
-    const list = state.notes.history || [];
-    if (list.length === 0) {
-        box.innerHTML = '<div class="mono-muted">Sin versiones guardadas todavía.</div>';
-        return;
-    }
-    box.innerHTML = list.map(r => `
-        <div class="hub-item-card">
-            <div class="form-inline-between">
-                <strong>🕒 ${escapeHtml(r.date)} · <span class="badge-version">${escapeHtml(r.tab)}</span></strong>
-                <button type="button" class="btn-cyan btn-sm" onclick="restoreNoteRevision('${escapeHtml(r.id)}')">Restaurar</button>
-            </div>
-            <div class="mono-muted">${escapeHtml((r.content || '').slice(0, 110))}...</div>
-        </div>
-    `).join('');
-}
-
-function copyStickyNote() {
-    const el = document.getElementById('sticky-note-input');
-    if (el) copyToClipboard(el.value, 'Sticky copiado');
-}
-
-function clearStickyNote() {
-    const el = document.getElementById('sticky-note-input');
-    if (!el) return;
-    const prev = el.value;
-    el.value = '';
-    state.notes.sticky = '';
-    saveState();
-    showToast('Sticky limpiado', 'info', registerUndo('limpiar sticky', () => {
-        el.value = prev;
-        state.notes.sticky = prev;
-        saveState();
-    }));
-}
 /* ============================================================================
-   8. LIVE CODE STUDIO (HTML / CSS / JS SANDBOX)
+   WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS SANDBOX)
    ============================================================================ */
-let studioAutoRunTimer = null;
-
-function switchStudioEditorTab(tab) {
-    state.studio.activeTab = tab;
-    ['html', 'css', 'js', 'saved'].forEach(t => {
-        document.getElementById(`ed-tab-${t}`)?.classList.toggle('active', t === tab);
-        document.getElementById(`ed-pane-${t}`)?.classList.toggle('active', t === tab);
-    });
-    if (tab === 'saved') {
-        renderStudioSavedProjects();
-    } else {
-        updateStudioEditorMetrics();
+const STUDIO_TEMPLATES = {
+    blank: {
+        html: '<h1>Hola Studio</h1>',
+        css: 'body { font-family: sans-serif; padding: 20px; }',
+        js: 'console.log("Listo");'
+    },
+    card: {
+        html: '<section class="grid">\n  <article class="box"><h3>Tarjeta 1</h3><p>Contenido responsive con CSS Grid.</p></article>\n  <article class="box"><h3>Tarjeta 2</h3><p>Edita estilos en vivo.</p></article>\n</section>',
+        css: 'body { background: #0f172a; color: #f8fafc; font-family: system-ui; padding: 24px; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }\n.box { background: #1e293b; border: 1px solid #38bdf8; border-radius: 10px; padding: 16px; }',
+        js: 'console.info("Grid renderizado");'
+    },
+    canvas: {
+        html: '<canvas id="cv" width="320" height="200"></canvas>',
+        css: 'body { margin: 0; display: grid; place-items: center; min-height: 100vh; background: #050811; }\ncanvas { border: 1px solid #38bdf8; border-radius: 8px; }',
+        js: 'const cv = document.getElementById("cv");\nconst ctx = cv.getContext("2d");\nlet x = 20, dx = 2.5;\nfunction loop() {\n  ctx.fillStyle = "rgba(5,8,17,0.25)";\n  ctx.fillRect(0, 0, cv.width, cv.height);\n  ctx.fillStyle = "#38bdf8";\n  ctx.beginPath();\n  ctx.arc(x, 100, 14, 0, Math.PI * 2);\n  ctx.fill();\n  x += dx;\n  if (x > cv.width - 14 || x < 14) dx = -dx;\n  requestAnimationFrame(loop);\n}\nloop();'
+    },
+    todo_mini: {
+        html: '<div class="app">\n  <h3>Mini Lista</h3>\n  <input id="inp" placeholder="Nuevo ítem...">\n  <button id="add">Añadir</button>\n  <ul id="ul"></ul>\n</div>',
+        css: 'body { font-family: sans-serif; background: #111827; color: #f9fafb; padding: 24px; }\n.app { max-width: 340px; margin: auto; }\ninput, button { padding: 8px; border-radius: 6px; border: 1px solid #374151; }\nbutton { background: #22c55e; color: #000; font-weight: 700; cursor: pointer; }',
+        js: 'const inp = document.getElementById("inp");\nconst ul = document.getElementById("ul");\ndocument.getElementById("add").onclick = () => {\n  if (!inp.value.trim()) return;\n  const li = document.createElement("li");\n  li.textContent = inp.value;\n  ul.appendChild(li);\n  console.log("Añadido:", inp.value);\n  inp.value = "";\n};'
     }
-    saveState();
+};
+
+const runStudioPreviewDebounced = createDebouncer(() => {
+    runStudioPreview();
+}, 450);
+
+function switchStudioTab(tab) {
+    state.studio.activeTab = tab;
+    document.querySelectorAll('[data-stab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.stab === tab);
+    });
+    ['html', 'css', 'js'].forEach(key => {
+        document.getElementById(`editor-wrap-${key}`)?.classList.toggle('active', key === tab);
+    });
+    saveState(true);
 }
 
-function updateStudioEditorMetrics() {
-    const tab = state.studio.activeTab;
-    const map = { html: 'code-html', css: 'code-css', js: 'code-js' };
-    const el = document.getElementById(map[tab]);
-    const label = document.getElementById('studio-editor-metrics');
-    if (!el || !label) return;
-    const lines = el.value ? el.value.split('\n').length : 0;
-    label.textContent = `${lines} líneas · ${el.value.length} chars`;
-}
-
-function scheduleStudioAutoRun() {
+function handleStudioCodeInput() {
     state.studio.html = document.getElementById('code-html')?.value || '';
     state.studio.css = document.getElementById('code-css')?.value || '';
     state.studio.js = document.getElementById('code-js')?.value || '';
-    updateStudioEditorMetrics();
+    state.studio.cdnUrl = document.getElementById('studio-cdn-input')?.value || '';
     saveState();
-
-    const auto = document.getElementById('studio-autorun')?.checked;
-    if (!auto) return;
-    if (studioAutoRunTimer) clearTimeout(studioAutoRunTimer);
-    studioAutoRunTimer = setTimeout(() => runStudioPreview(), 450);
+    if (state.studio.autoRun) {
+        runStudioPreviewDebounced();
+    }
 }
 
-function populateStudioFontSelect() {
-    const sel = document.getElementById('studio-font-select');
-    if (!sel) return;
-    const fonts = state.loadedGoogleFonts || [];
-    sel.innerHTML = '<option value="">🔤 Fuente Preview (Por defecto)</option>' +
-        fonts.map(f => `<option value="${escapeHtml(f)}" ${state.studioPreviewFont === f ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+function handleEditorTab(event, textarea) {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    textarea.value = textarea.value.slice(0, start) + '  ' + textarea.value.slice(end);
+    textarea.selectionStart = textarea.selectionEnd = start + 2;
+    handleStudioCodeInput();
 }
 
-function applyFontToStudioPreview(fontName) {
-    state.studioPreviewFont = fontName || '';
-    saveState();
+function toggleStudioAutoRun(checked) {
+    state.studio.autoRun = Boolean(checked);
+    saveState(true);
+}
+
+function setStudioEditorFont(fontName) {
+    state.studio.editorFont = fontName;
+    document.querySelectorAll('.code-editor-textarea').forEach(el => {
+        el.style.fontFamily = `'${fontName}', monospace`;
+    });
+    saveState(true);
+}
+
+function loadStudioTemplate(key) {
+    const tpl = STUDIO_TEMPLATES[key];
+    if (!tpl) return;
+    state.studio.html = tpl.html;
+    state.studio.css = tpl.css;
+    state.studio.js = tpl.js;
+    syncStudioEditorsFromState();
     runStudioPreview();
+    saveState();
+    document.getElementById('studio-template-select').value = '';
+}
+
+function syncStudioEditorsFromState() {
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+    setVal('code-html', state.studio.html);
+    setVal('code-css', state.studio.css);
+    setVal('code-js', state.studio.js);
+    setVal('studio-cdn-input', state.studio.cdnUrl);
+    const autoCb = document.getElementById('studio-autorun');
+    if (autoCb) autoCb.checked = state.studio.autoRun !== false;
+    const fontSel = document.getElementById('studio-font-select');
+    if (fontSel) fontSel.value = state.studio.editorFont || 'JetBrains Mono';
+    setStudioEditorFont(state.studio.editorFont || 'JetBrains Mono');
+    renderStudioSavedProjects();
 }
 
 function runStudioPreview() {
     const iframe = document.getElementById('studio-preview-iframe');
     if (!iframe) return;
+    clearStudioConsole();
 
-    const htmlCode = document.getElementById('code-html')?.value ?? state.studio.html ?? '';
-    const cssCode = document.getElementById('code-css')?.value ?? state.studio.css ?? '';
-    const jsCode = document.getElementById('code-js')?.value ?? state.studio.js ?? '';
-    const previewFont = state.studioPreviewFont || '';
+    const htmlCode = state.studio.html || '';
+    const cssCode = (state.studio.css || '').replace(/<\/style>/gi, '<\\/style>');
+    const jsCode = (state.studio.js || '').replace(/<\/script>/gi, '<\\/script>');
+    const safeCdn = normalizeExternalUrl(document.getElementById('studio-cdn-input')?.value || state.studio.cdnUrl || '');
+    const cdnTag = safeCdn ? `<script src="${escapeHtml(safeCdn)}"><\/script>` : '';
 
-    const fontLinkTag = previewFont
-        ? `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(previewFont)}:wght@400;600;700&display=swap"><style>body{font-family:'${previewFont.replace(/'/g, '')}',sans-serif;}</style>`
-        : '';
+    const bridgeScript = `
+        <script>
+        (function() {
+            const send = (level, args) => {
+                try {
+                    const text = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+                    parent.postMessage({ source: 'devworkspace-studio', level, text }, '*');
+                } catch (_) {}
+            };
+            ['log', 'warn', 'error', 'info'].forEach(fn => {
+                const orig = console[fn];
+                console[fn] = function(...args) {
+                    send(fn === 'info' ? 'log' : fn, args);
+                    orig.apply(console, args);
+                };
+            });
+            window.onerror = function(msg, src, line) {
+                send('error', [msg + ' (línea ' + line + ')']);
+            };
+        })();
+        <\/script>
+    `;
 
-    const bridgeScript = `<script>
-(function(){
-  const send = (level, args) => {
-    try {
-      const msg = Array.from(args).map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
-      parent.postMessage({ source: 'devworkspace-studio', level, msg }, '*');
-    } catch (_) {}
-  };
-  ['log','warn','error'].forEach(fn => {
-    const orig = console[fn];
-    console[fn] = function(){ send(fn, arguments); orig.apply(console, arguments); };
-  });
-  window.addEventListener('error', e => send('error', [e.message + ' (línea ' + e.lineno + ')']));
-})();
-<\/script>`;
-
-    const srcDoc = `<!DOCTYPE html>
+    iframe.srcdoc = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-${fontLinkTag}
 <style>${cssCode}</style>
-${bridgeScript}
+${cdnTag}
 </head>
 <body>
 ${htmlCode}
+${bridgeScript}
 <script>${jsCode}<\/script>
 </body>
 </html>`;
-
-    iframe.srcdoc = srcDoc;
 }
 
-function appendStudioConsole(level, msg) {
-    studioLogs.push({ level, msg, time: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) });
-    if (studioLogs.length > 80) studioLogs.shift();
-    renderStudioConsole();
-}
-
-function renderStudioConsole() {
+function appendStudioConsole(level, text) {
     const out = document.getElementById('studio-console-output');
-    const count = document.getElementById('studio-console-count');
-    const filter = document.getElementById('studio-console-filter')?.value || 'all';
     if (!out) return;
-
-    const visible = studioLogs.filter(l => filter === 'all' || l.level === filter);
-    if (count) count.textContent = `${visible.length} logs`;
-    out.innerHTML = visible.map(l => `<div class="console-line-${escapeHtml(l.level)}">[${escapeHtml(l.time)}] [${escapeHtml(l.level.toUpperCase())}] ${escapeHtml(l.msg)}</div>`).join('');
+    if (out.children.length > 120) {
+        out.removeChild(out.firstChild);
+    }
+    const line = document.createElement('div');
+    line.className = level === 'error' ? 'console-line-error' : level === 'warn' ? 'console-line-warn' : 'console-line-log';
+    line.textContent = `[${level.toUpperCase()}] ${text}`;
+    out.appendChild(line);
     out.scrollTop = out.scrollHeight;
 }
 
 function clearStudioConsole() {
-    studioLogs = [];
-    renderStudioConsole();
+    const out = document.getElementById('studio-console-output');
+    if (out) out.innerHTML = '';
 }
 
-function setStudioViewport(widthCss) {
+function formatStudioCode() {
+    const tab = state.studio.activeTab || 'html';
+    if (tab === 'css') {
+        const el = document.getElementById('code-css');
+        el.value = el.value
+            .replace(/\s*\{\s*/g, ' {\n  ')
+            .replace(/;\s*/g, ';\n  ')
+            .replace(/\s*\}\s*/g, '\n}\n')
+            .replace(/\n\s*\n/g, '\n')
+            .trim();
+        handleStudioCodeInput();
+        showToast('CSS formateado', 'success');
+    } else if (tab === 'html') {
+        const el = document.getElementById('code-html');
+        el.value = el.value.replace(/>\s*</g, '>\n<').trim();
+        handleStudioCodeInput();
+        showToast('HTML formateado', 'success');
+    } else {
+        const el = document.getElementById('code-js');
+        el.value = el.value
+            .replace(/;\s*(?=[^\n])/g, ';\n')
+            .replace(/\{\s*(?=[^\n])/g, '{\n  ')
+            .replace(/\s*\}/g, '\n}')
+            .trim();
+        handleStudioCodeInput();
+        showToast('JavaScript formateado', 'success');
+    }
+}
+
+function setPreviewViewport(width, btnEl) {
     const iframe = document.getElementById('studio-preview-iframe');
-    if (iframe) iframe.style.width = widthCss;
-    document.getElementById('vp-desktop')?.classList.toggle('active', widthCss === '100%');
-    document.getElementById('vp-tablet')?.classList.toggle('active', widthCss === '768px');
-    document.getElementById('vp-mobile')?.classList.toggle('active', widthCss === '375px');
+    if (iframe) iframe.style.width = width;
+    btnEl?.parentElement?.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btnEl?.classList.add('active');
 }
 
 function toggleStudioFullscreen() {
     document.getElementById('studio-workbench')?.classList.toggle('studio-fullscreen');
 }
 
-function formatStudioCode() {
-    const tab = state.studio.activeTab;
-    if (tab === 'css') {
-        const el = document.getElementById('code-css');
-        if (el) {
-            el.value = el.value.replace(/\s*{\s*/g, ' {\n  ').replace(/;\s*/g, ';\n  ').replace(/\s*}\s*/g, '\n}\n').replace(/\n  \n}/g, '\n}');
-            scheduleStudioAutoRun();
-        }
-    } else if (tab === 'html') {
-        const el = document.getElementById('code-html');
-        if (el) {
-            el.value = el.value.replace(/>\s*</g, '>\n<');
-            scheduleStudioAutoRun();
-        }
-    }
-    showToast('Formato básico aplicado', 'info');
-}
-
-function inspectStudioDomStructure() {
-    const html = document.getElementById('code-html')?.value || '';
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-    const ids = Array.from(doc.querySelectorAll('[id]')).map(el => `#${el.id} (${el.tagName.toLowerCase()})`);
-    const classes = Array.from(new Set(Array.from(doc.querySelectorAll('[class]')).flatMap(el => Array.from(el.classList).map(c => `.${c}`))));
-    appendStudioConsole('log', `DOM IDs: ${ids.join(', ') || 'ninguno'} | Clases: ${classes.join(', ') || 'ninguna'}`);
-}
-
-function loadStudioTemplate(tpl) {
-    const templates = {
-        blank: {
-            title: 'HTML5 Base',
-            html: '<main class="container">\n  <h1>Hola DevWorkspace</h1>\n  <p>Empieza a construir tu interfaz.</p>\n</main>',
-            css: 'body { font-family: system-ui, sans-serif; padding: 2rem; background: #0f172a; color: #f8fafc; }\n.container { max-width: 720px; margin: auto; }',
-            js: 'console.log("Plantilla base cargada");'
-        },
-        cybercard: DEFAULT_STUDIO_PROJECTS[0],
-        flexgrid: {
-            title: 'Layout Flexbox + Grid',
-            html: '<header class="top">Navbar Flex</header>\n<section class="grid">\n  <article class="box">Tarjeta 1</article>\n  <article class="box">Tarjeta 2</article>\n  <article class="box">Tarjeta 3</article>\n</section>',
-            css: 'body { margin: 0; font-family: sans-serif; background: #111827; color: #fff; }\n.top { display: flex; justify-content: space-between; padding: 1rem 2rem; background: #1f2937; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; padding: 1.5rem; }\n.box { background: #1e293b; border: 1px solid #38bdf8; padding: 1.5rem; border-radius: 8px; }',
-            js: ''
-        },
-        domlab: {
-            title: 'Práctica JavaScript DOM',
-            html: '<div class="app">\n  <input id="item-in" placeholder="Nuevo elemento...">\n  <button id="item-add">Añadir</button>\n  <ul id="item-ul"></ul>\n</div>',
-            css: 'body { font-family: sans-serif; padding: 20px; background: #090d16; color: #e2e8f0; }\ninput, button { padding: 8px; border-radius: 6px; border: 1px solid #38bdf8; background: #0f172a; color: #fff; }',
-            js: 'const inp = document.getElementById("item-in");\nconst ul = document.getElementById("item-ul");\ndocument.getElementById("item-add").onclick = () => {\n  if (!inp.value.trim()) return;\n  const li = document.createElement("li");\n  li.textContent = inp.value;\n  ul.appendChild(li);\n  inp.value = "";\n};'
-        }
-    };
-    const chosen = templates[tpl];
-    if (!chosen) return;
-    document.getElementById('studio-project-title').value = chosen.title;
-    document.getElementById('code-html').value = chosen.html;
-    document.getElementById('code-css').value = chosen.css;
-    document.getElementById('code-js').value = chosen.js;
-    scheduleStudioAutoRun();
-    runStudioPreview();
-    showToast(`Plantilla "${chosen.title}" cargada`, 'success');
-}
-
-function injectStudioCdn(cdn) {
-    const snippets = {
-        tailwind: '<script src="https://cdn.tailwindcss.com"><\/script>\n',
-        bootstrap: '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">\n',
-        alpine: '<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"><\/script>\n',
-        chartjs: '<script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>\n'
-    };
-    if (!snippets[cdn]) return;
-    const htmlEl = document.getElementById('code-html');
-    if (htmlEl && !htmlEl.value.includes(snippets[cdn].trim())) {
-        htmlEl.value = snippets[cdn] + htmlEl.value;
-        scheduleStudioAutoRun();
-        runStudioPreview();
-        showToast(`CDN ${cdn} inyectado en HTML`, 'success');
-    }
+function inspectStudioDom() {
+    const lines = (state.studio.html || '').split('\n').length;
+    appendStudioConsole('log', `DOM fuente: ${lines} líneas · ${(state.studio.html || '').length} caracteres`);
 }
 
 function saveStudioProject() {
-    const title = document.getElementById('studio-project-title')?.value.trim() || 'Proyecto Sin Título';
-    const html = document.getElementById('code-html')?.value || '';
-    const css = document.getElementById('code-css')?.value || '';
-    const js = document.getElementById('code-js')?.value || '';
-    const existing = state.studio.projects.find(p => p.title.toLowerCase() === title.toLowerCase());
+    const titleInput = document.getElementById('studio-project-title');
+    const title = (titleInput?.value || '').trim() || `Proyecto ${(state.studio.savedProjects?.length || 0) + 1}`;
+    if (!Array.isArray(state.studio.savedProjects)) state.studio.savedProjects = [];
 
+    const existing = state.studio.savedProjects.find(p => p.title.toLowerCase() === title.toLowerCase());
     if (existing) {
-        existing.html = html;
-        existing.css = css;
-        existing.js = js;
-        existing.updatedAt = new Date().toLocaleString('es-ES');
-        state.studio.activeProjectId = existing.id;
+        existing.html = state.studio.html;
+        existing.css = state.studio.css;
+        existing.js = state.studio.js;
+        existing.updatedAt = new Date().toLocaleDateString('es-ES');
     } else {
-        const newProj = {
-            id: 'proj-' + Date.now(),
+        state.studio.savedProjects.unshift({
+            id: 'sp-' + Date.now(),
             title,
-            updatedAt: new Date().toLocaleString('es-ES'),
-            html,
-            css,
-            js
-        };
-        state.studio.projects.unshift(newProj);
-        state.studio.activeProjectId = newProj.id;
+            html: state.studio.html,
+            css: state.studio.css,
+            js: state.studio.js,
+            updatedAt: new Date().toLocaleDateString('es-ES')
+        });
     }
-    state.studio.projectTitle = title;
     saveState();
     renderStudioSavedProjects();
     showToast(`Proyecto "${title}" guardado`, 'success');
 }
 
+function toggleStudioSavedProjects() {
+    document.getElementById('studio-saved-panel')?.classList.toggle('is-hidden');
+}
+
 function loadStudioSavedProject(id) {
-    const proj = state.studio.projects.find(p => p.id === id);
-    if (!proj) return;
-    state.studio.activeProjectId = proj.id;
-    state.studio.projectTitle = proj.title;
-    document.getElementById('studio-project-title').value = proj.title;
-    document.getElementById('code-html').value = proj.html || '';
-    document.getElementById('code-css').value = proj.css || '';
-    document.getElementById('code-js').value = proj.js || '';
-    switchStudioEditorTab('html');
+    const p = (state.studio.savedProjects || []).find(item => item.id === id);
+    if (!p) return;
+    state.studio.html = p.html;
+    state.studio.css = p.css;
+    state.studio.js = p.js;
+    const titleInput = document.getElementById('studio-project-title');
+    if (titleInput) titleInput.value = p.title;
+    syncStudioEditorsFromState();
     runStudioPreview();
-    showToast(`Cargado: ${proj.title}`, 'info');
+    saveState();
+    showToast(`Cargado: ${p.title}`, 'info');
 }
 
 function deleteStudioSavedProject(id) {
-    const idx = state.studio.projects.findIndex(p => p.id === id);
-    if (idx === -1) return;
-    const [removed] = state.studio.projects.splice(idx, 1);
+    state.studio.savedProjects = (state.studio.savedProjects || []).filter(item => item.id !== id);
     saveState();
     renderStudioSavedProjects();
-    showToast('Proyecto eliminado', 'info', registerUndo('eliminar proyecto web', () => {
-        state.studio.projects.splice(idx, 0, removed);
-        saveState();
-        renderStudioSavedProjects();
-    }));
 }
 
 function renderStudioSavedProjects() {
-    const box = document.getElementById('studio-saved-projects-list');
-    if (!box) return;
-    const list = state.studio.projects || [];
-    if (list.length === 0) {
-        box.innerHTML = '<div class="mono-muted">No hay proyectos guardados todavía.</div>';
+    const countEl = document.getElementById('studio-saved-count');
+    const listEl = document.getElementById('studio-saved-list');
+    const list = state.studio.savedProjects || [];
+    if (countEl) countEl.textContent = String(list.length);
+    if (!listEl) return;
+    if (!list.length) {
+        listEl.innerHTML = '<div class="mono-muted">Aún no has guardado proyectos.</div>';
         return;
     }
-    box.innerHTML = list.map(p => `
-        <div class="hub-item-card">
-            <div class="form-inline-between">
-                <strong>📁 ${escapeHtml(p.title)}</strong>
-                <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="loadStudioSavedProject('${escapeHtml(p.id)}')">Abrir</button>
-                    <button type="button" class="btn-icon" onclick="deleteStudioSavedProject('${escapeHtml(p.id)}')" aria-label="Eliminar proyecto">🗑️</button>
-                </div>
+    listEl.innerHTML = list.map(p => `
+        <div class="grade-item-row">
+            <span><strong>${escapeHtml(p.title)}</strong> <span class="mono-muted">(${escapeHtml(p.updatedAt || '')})</span></span>
+            <div class="form-inline-row">
+                <button type="button" class="btn-sm btn-cyan" onclick="loadStudioSavedProject('${escapeHtml(p.id)}')">Cargar</button>
+                <button type="button" class="btn-sm btn-danger" onclick="deleteStudioSavedProject('${escapeHtml(p.id)}')">✕</button>
             </div>
-            <div class="mono-muted">Actualizado: ${escapeHtml(p.updatedAt || 'Reciente')}</div>
         </div>
     `).join('');
 }
 
-function exportStudioSingleHtml() {
-    const title = document.getElementById('studio-project-title')?.value.trim() || 'proyecto';
-    const html = document.getElementById('code-html')?.value || '';
-    const css = document.getElementById('code-css')?.value || '';
-    const js = document.getElementById('code-js')?.value || '';
-    const full = `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>${escapeHtml(title)}</title>\n<style>\n${css}\n</style>\n</head>\n<body>\n${html}\n<script>\n${js}\n<\/script>\n</body>\n</html>`;
-    const blob = new Blob([full], { type: 'text/html;charset=utf-8' });
+function exportStudioHtmlFile() {
+    const doc = `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="UTF-8">\n<title>Export DevWorkspace</title>\n<style>\n${state.studio.css || ''}\n</style>\n</head>\n<body>\n${state.studio.html || ''}\n<script>\n${state.studio.js || ''}\n<\/script>\n</body>\n</html>`;
+    const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9-_]+/gi, '-')}.html`;
+    a.download = 'studio-export.html';
     a.click();
-    URL.revokeObjectURL(url);
-    showToast('Archivo .html exportado', 'success');
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function importStudioHtmlFile(event) {
@@ -2663,184 +2785,164 @@ function importStudioHtmlFile(event) {
     const reader = new FileReader();
     reader.onload = e => {
         const raw = String(e.target.result || '');
-        const doc = new DOMParser().parseFromString(raw, 'text/html');
-        const styles = Array.from(doc.querySelectorAll('style')).map(s => s.textContent).join('\n');
-        const scripts = Array.from(doc.querySelectorAll('script:not([src])')).map(s => s.textContent).join('\n');
-        doc.querySelectorAll('style, script:not([src])').forEach(el => el.remove());
+        const styleMatch = raw.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+        const scriptMatch = raw.match(/<script[^>]*>([\s\S]*?)<\/script>/i);
+        const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
 
-        document.getElementById('studio-project-title').value = file.name.replace(/\.html?$/i, '');
-        document.getElementById('code-html').value = doc.body ? doc.body.innerHTML.trim() : raw;
-        document.getElementById('code-css').value = styles.trim();
-        document.getElementById('code-js').value = scripts.trim();
-        scheduleStudioAutoRun();
+        state.studio.css = styleMatch ? styleMatch[1].trim() : '';
+        state.studio.js = scriptMatch ? scriptMatch[1].trim() : '';
+        state.studio.html = (bodyMatch ? bodyMatch[1] : raw)
+            .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+            .trim();
+
+        syncStudioEditorsFromState();
         runStudioPreview();
-        showToast(`Archivo "${file.name}" importado`, 'success');
+        saveState();
+        showToast('Archivo HTML importado al Studio', 'success');
     };
     reader.readAsText(file);
     event.target.value = '';
 }
 
 /* ============================================================================
-   9. ACADEMIA: KANBAN, NOTAS PONDERADAS, STUDY HUB Y PLANIFICADOR
+   WORKSPACE 3: ACADEMIA (KANBAN, NOTAS PONDERADAS, STUDY HUB & PLANIFICADOR)
    ============================================================================ */
-function addKanbanTask() {
-    const title = document.getElementById('kanban-new-title')?.value.trim() || '';
-    const subject = document.getElementById('kanban-new-subject')?.value.trim() || 'General';
-    const pomos = Math.max(1, Number(document.getElementById('kanban-new-pomos')?.value || 2));
-    const priority = document.getElementById('kanban-new-prio')?.value || 'medium';
-    if (!title) {
-        showToast('Escribe el título del tema', 'error');
-        return;
-    }
+let draggedKanbanId = null;
+
+function toggleExamReviewMode() {
+    state.examReviewMode = !state.examReviewMode;
+    document.getElementById('btn-exam-review-mode')?.classList.toggle('active', state.examReviewMode);
+    renderKanban();
+    saveState(true);
+}
+
+function addKanbanItem() {
+    const title = document.getElementById('kb-title').value.trim();
+    const subject = document.getElementById('kb-subject').value.trim() || 'General';
+    const priority = document.getElementById('kb-priority').value;
+    if (!title) return;
+
     state.kanban.push({
         id: 'kb-' + Date.now(),
         title,
         subject,
-        pomos,
         priority,
         status: 'todo'
     });
-    document.getElementById('kanban-new-title').value = '';
-    document.getElementById('form-kanban-add').style.display = 'none';
+    document.getElementById('kb-title').value = '';
+    toggleForm('form-kanban', false);
     saveState();
     renderKanban();
 }
 
-function moveKanbanTask(id, nextStatus) {
-    const item = state.kanban.find(k => k.id === id);
+function moveKanbanItem(id, newStatus) {
+    const item = (state.kanban || []).find(k => k.id === id);
     if (!item) return;
-    item.status = nextStatus;
+    item.status = newStatus;
     saveState();
     renderKanban();
 }
 
-function deleteKanbanTask(id) {
-    const idx = state.kanban.findIndex(k => k.id === id);
-    if (idx === -1) return;
-    const [removed] = state.kanban.splice(idx, 1);
-    saveState();
-    renderKanban();
-    showToast('Tema eliminado', 'info', registerUndo('eliminar tema kanban', () => {
-        state.kanban.splice(idx, 0, removed);
-        saveState();
-        renderKanban();
-    }));
-}
-
-function toggleExamCramFilter() {
-    state.examCramMode = !state.examCramMode;
-    document.getElementById('btn-exam-cram-mode')?.classList.toggle('active', state.examCramMode);
+function deleteKanbanItem(id) {
+    state.kanban = (state.kanban || []).filter(k => k.id !== id);
     saveState();
     renderKanban();
 }
 
 function handleKanbanDragStart(event, id) {
     draggedKanbanId = id;
-    event.currentTarget?.classList.add('dragging');
+    event.currentTarget.classList.add('dragging');
 }
 
 function handleKanbanDragEnd(event) {
-    event.currentTarget?.classList.remove('dragging');
-    document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('kanban-drop-hover'));
+    event.currentTarget.classList.remove('dragging');
+    draggedKanbanId = null;
 }
 
-function initKanbanDragAndDrop() {
-    document.querySelectorAll('.kanban-col').forEach(col => {
-        col.addEventListener('dragover', e => {
-            e.preventDefault();
-            col.classList.add('kanban-drop-hover');
-        });
-        col.addEventListener('dragleave', () => col.classList.remove('kanban-drop-hover'));
-        col.addEventListener('drop', e => {
-            e.preventDefault();
-            col.classList.remove('kanban-drop-hover');
-            const targetStatus = col.dataset.kanbanCol;
-            if (draggedKanbanId && targetStatus) {
-                moveKanbanTask(draggedKanbanId, targetStatus);
-                draggedKanbanId = null;
-            }
-        });
-    });
+function handleKanbanDragOver(event) {
+    event.preventDefault();
+    event.currentTarget.classList.add('kanban-drop-hover');
+}
+
+function handleKanbanDragLeave(event) {
+    event.currentTarget.classList.remove('kanban-drop-hover');
+}
+
+function handleKanbanDrop(event, status) {
+    event.preventDefault();
+    event.currentTarget.classList.remove('kanban-drop-hover');
+    if (draggedKanbanId) {
+        moveKanbanItem(draggedKanbanId, status);
+        draggedKanbanId = null;
+    }
 }
 
 function renderKanban() {
     const statuses = ['todo', 'doing', 'done'];
-    const prioBadge = { high: '🔴', medium: '🟠', low: '🔵' };
+    const items = (state.kanban || []).filter(k => !state.examReviewMode || k.priority === 'high');
 
     statuses.forEach(st => {
-        const box = document.getElementById(`kanban-list-${st}`);
-        const countEl = document.getElementById(`kanban-count-${st}`);
-        if (!box) return;
-        const items = (state.kanban || [])
-            .filter(k => k.status === st)
-            .filter(k => !state.examCramMode || k.priority === 'high');
+        const col = document.getElementById(`kb-col-${st}`);
+        const count = document.getElementById(`kb-count-${st}`);
+        const list = items.filter(k => k.status === st);
+        if (count) count.textContent = String(list.length);
+        if (!col) return;
 
-        if (countEl) countEl.textContent = String(items.length);
-        box.innerHTML = items.map(k => `
+        col.innerHTML = list.map(k => `
             <div class="kanban-card" draggable="true" ondragstart="handleKanbanDragStart(event, '${escapeHtml(k.id)}')" ondragend="handleKanbanDragEnd(event)">
                 <div class="kanban-card-header">
                     <span class="kanban-subject-tag">${escapeHtml(k.subject)}</span>
-                    <span>${prioBadge[k.priority] || '🟠'} 🍅${k.pomos}</span>
+                    <button type="button" class="btn-icon" onclick="deleteKanbanItem('${escapeHtml(k.id)}')">✕</button>
                 </div>
                 <div>${escapeHtml(k.title)}</div>
                 <div class="kanban-card-footer">
-                    <div>
-                        ${st !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${escapeHtml(k.id)}', '${st === 'done' ? 'doing' : 'todo'}')" aria-label="Mover atrás">◀</button>` : ''}
-                        ${st !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${escapeHtml(k.id)}', '${st === 'todo' ? 'doing' : 'done'}')" aria-label="Mover adelante">▶</button>` : ''}
+                    <span>${k.priority === 'high' ? '🔥 Examen' : k.priority === 'low' ? 'Baja' : 'Normal'}</span>
+                    <div class="form-inline-row">
+                        ${st !== 'todo' ? `<button type="button" class="btn-sm btn-ghost" onclick="moveKanbanItem('${escapeHtml(k.id)}', '${st === 'done' ? 'doing' : 'todo'}')">◀</button>` : ''}
+                        ${st !== 'done' ? `<button type="button" class="btn-sm btn-ghost" onclick="moveKanbanItem('${escapeHtml(k.id)}', '${st === 'todo' ? 'doing' : 'done'}')">▶</button>` : ''}
                     </div>
-                    <button type="button" class="btn-icon" onclick="deleteKanbanTask('${escapeHtml(k.id)}')" aria-label="Eliminar tema">🗑️</button>
                 </div>
             </div>
         `).join('');
     });
 }
 
-/* Calculadora de Notas Ponderadas */
+/* Notas ponderadas */
 function addGradeSubject() {
-    const name = document.getElementById('new-grade-subj-name')?.value.trim() || '';
-    const target = Number(document.getElementById('new-grade-subj-target')?.value || 5);
-    const credits = Number(document.getElementById('new-grade-subj-credits')?.value || 6);
-    if (!name) {
-        showToast('Indica el nombre de la asignatura', 'error');
-        return;
-    }
+    const name = document.getElementById('grade-subj-name').value.trim();
+    const target = Math.min(10, Math.max(0, parseFloat(document.getElementById('grade-subj-target').value) || 5));
+    if (!name) return;
+
     state.gradesSubjects.push({
         id: 'subj-' + Date.now(),
         name,
-        target: Math.min(10, Math.max(0, target)),
-        credits: Math.max(1, credits),
+        target,
         items: []
     });
-    document.getElementById('new-grade-subj-name').value = '';
-    document.getElementById('form-add-grade-subject').style.display = 'none';
+    document.getElementById('grade-subj-name').value = '';
+    toggleForm('form-grade-subject', false);
     saveState();
     renderGradesSubjects();
 }
 
 function addGradeItem(subjId) {
+    const nameEl = document.getElementById(`g-item-name-${subjId}`);
+    const gradeEl = document.getElementById(`g-item-grade-${subjId}`);
+    const weightEl = document.getElementById(`g-item-weight-${subjId}`);
+    const name = (nameEl?.value || '').trim();
+    const grade = parseFloat(gradeEl?.value);
+    const weight = parseFloat(weightEl?.value);
+
+    if (!name || !Number.isFinite(grade) || grade < 0 || grade > 10 || !Number.isFinite(weight) || weight <= 0 || weight > 100) {
+        showToast('Introduce nombre, nota (0-10) y peso (1-100%) válidos', 'error');
+        return;
+    }
+
     const subj = state.gradesSubjects.find(s => s.id === subjId);
     if (!subj) return;
-    openEditItemModal({
-        title: `✚ Añadir Nota en ${subj.name}`,
-        fields: [
-            { key: 'name', label: 'Concepto (ej. Examen Parcial)', type: 'text', value: '' },
-            { key: 'grade', label: 'Nota (0 - 10)', type: 'number', value: '7.5' },
-            { key: 'weight', label: 'Peso (%)', type: 'number', value: '30' }
-        ],
-        onSave: vals => {
-            const name = vals.name.trim();
-            const grade = Math.min(10, Math.max(0, Number(vals.grade)));
-            const weight = Math.min(100, Math.max(1, Number(vals.weight)));
-            if (!name || !Number.isFinite(grade) || !Number.isFinite(weight)) {
-                showToast('Completa concepto, nota y peso válidos', 'error');
-                return false;
-            }
-            subj.items.push({ id: 'gr-' + Date.now(), name, grade, weight });
-            saveState();
-            renderGradesSubjects();
-            return true;
-        }
-    });
+    subj.items.push({ id: 'gi-' + Date.now(), name, grade, weight });
+    saveState();
+    renderGradesSubjects();
 }
 
 function deleteGradeItem(subjId, itemId) {
@@ -2858,186 +2960,218 @@ function deleteGradeSubject(subjId) {
 }
 
 function renderGradesSubjects() {
-    const box = document.getElementById('grades-subjects-container');
-    const globalBadge = document.getElementById('global-course-avg-badge');
-    if (!box) return;
+    const listEl = document.getElementById('grades-subjects-list');
+    const globalEl = document.getElementById('grades-global-avg');
+    if (!listEl) return;
 
     const subjects = state.gradesSubjects || [];
-    if (subjects.length === 0) {
-        box.innerHTML = '<div class="mono-muted">Añade un módulo para calcular medias ponderadas y nota necesaria.</div>';
-        if (globalBadge) globalBadge.textContent = 'Media: --';
+    if (!subjects.length) {
+        listEl.innerHTML = '<div class="mono-muted">Añade una asignatura para calcular notas ponderadas.</div>';
+        if (globalEl) globalEl.textContent = 'Media: --';
         return;
     }
 
-    let weightedCourseSum = 0;
-    let totalCredits = 0;
+    let sumWeightedAll = 0;
+    let countValid = 0;
 
-    box.innerHTML = subjects.map(s => {
-        const totalWeight = s.items.reduce((acc, i) => acc + Number(i.weight || 0), 0);
-        const earnedPoints = s.items.reduce((acc, i) => acc + (Number(i.grade || 0) * Number(i.weight || 0) / 100), 0);
+    listEl.innerHTML = subjects.map(s => {
+        const items = s.items || [];
+        const totalWeight = items.reduce((acc, it) => acc + (Number(it.weight) || 0), 0);
+        const earnedPoints = items.reduce((acc, it) => acc + ((Number(it.grade) || 0) * (Number(it.weight) || 0) / 100), 0);
         const currentAvg = totalWeight > 0 ? (earnedPoints / (totalWeight / 100)) : 0;
 
         if (totalWeight > 0) {
-            weightedCourseSum += currentAvg * Number(s.credits || 1);
-            totalCredits += Number(s.credits || 1);
+            sumWeightedAll += currentAvg;
+            countValid += 1;
         }
 
         const remainingWeight = Math.max(0, 100 - totalWeight);
-        let simBanner = '';
-        if (remainingWeight > 0) {
-            const needed = ((Number(s.target || 5) - earnedPoints) / (remainingWeight / 100));
-            const neededText = needed <= 0
-                ? '🎯 Objetivo ya alcanzado con las notas actuales.'
-                : needed > 10
-                    ? `⚠️ Necesitarías ${needed.toFixed(2)} en el ${remainingWeight}% restante.`
-                    : `🧮 Necesitas un <strong>${needed.toFixed(2)}</strong> en el ${remainingWeight}% restante para llegar a ${s.target}.`;
-            simBanner = `<div class="grade-needed-banner">${neededText}</div>`;
+        let neededBanner = '';
+        if (totalWeight > 100) {
+            neededBanner = `Aviso: la suma de pesos es ${totalWeight}% (supera el 100%).`;
+        } else if (remainingWeight > 0) {
+            const needed = ((s.target - earnedPoints) / (remainingWeight / 100));
+            neededBanner = needed <= 0
+                ? `Objetivo (${s.target}) ya asegurado con los puntos actuales.`
+                : `Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${s.target}.`;
+        } else {
+            neededBanner = `Evaluación completa (100%). Nota final: ${earnedPoints.toFixed(2)}.`;
         }
 
-        const pass = currentAvg >= Number(s.target || 5);
         return `
             <div class="grade-subject-card">
                 <div class="grade-subj-header">
-                    <strong>${escapeHtml(s.name)} <span class="mono-muted">(${s.credits}h · Obj ${s.target})</span></strong>
-                    <div class="filter-pills-row">
-                        <span class="grade-subj-score ${pass ? 'score-pass' : 'score-fail'}">${currentAvg.toFixed(2)}</span>
-                        <button type="button" class="btn-green btn-sm" onclick="addGradeItem('${escapeHtml(s.id)}')">+ Nota</button>
-                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${escapeHtml(s.id)}')" aria-label="Eliminar módulo">🗑️</button>
+                    <strong>${escapeHtml(s.name)} <span class="mono-muted">(Obj: ${s.target})</span></strong>
+                    <div class="form-inline-row">
+                        <span class="grade-subj-score ${currentAvg >= 5 ? 'score-pass' : 'score-fail'}">${currentAvg.toFixed(2)}</span>
+                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${escapeHtml(s.id)}')">✕</button>
                     </div>
                 </div>
-                <div class="grade-progress-bar-bg"><div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div></div>
-                ${simBanner}
+                <div class="grade-progress-bar-bg">
+                    <div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div>
+                </div>
+                <div class="grade-needed-banner">${escapeHtml(neededBanner)}</div>
                 <div class="grade-items-list">
-                    ${s.items.map(it => `
+                    ${items.map(it => `
                         <div class="grade-item-row">
                             <span>${escapeHtml(it.name)} (${it.weight}%)</span>
-                            <span><strong>${Number(it.grade).toFixed(2)}</strong> <button type="button" class="btn-icon" onclick="deleteGradeItem('${escapeHtml(s.id)}', '${escapeHtml(it.id)}')" aria-label="Borrar nota">✕</button></span>
+                            <div class="form-inline-row">
+                                <strong>${Number(it.grade).toFixed(2)}</strong>
+                                <button type="button" class="btn-icon" onclick="deleteGradeItem('${escapeHtml(s.id)}', '${escapeHtml(it.id)}')">✕</button>
+                            </div>
                         </div>
                     `).join('')}
+                </div>
+                <div class="form-inline-row">
+                    <input type="text" id="g-item-name-${escapeHtml(s.id)}" placeholder="Prueba">
+                    <input type="number" id="g-item-grade-${escapeHtml(s.id)}" placeholder="Nota" step="0.1" min="0" max="10" class="w-65">
+                    <input type="number" id="g-item-weight-${escapeHtml(s.id)}" placeholder="%" min="1" max="100" class="w-65">
+                    <button type="button" class="btn-sm btn-green" onclick="addGradeItem('${escapeHtml(s.id)}')">+</button>
                 </div>
             </div>
         `;
     }).join('');
 
-    if (globalBadge) {
-        const avg = totalCredits > 0 ? (weightedCourseSum / totalCredits).toFixed(2) : '--';
-        globalBadge.textContent = `Media: ${avg}`;
+    if (globalEl) {
+        globalEl.textContent = countValid ? `Media: ${(sumWeightedAll / countValid).toFixed(2)}` : 'Media: --';
     }
 }
 
 /* Study Hub: Flashcards, Bug Log y Dudas */
-function setStudyHubTab(tab) {
+let flashcardFlipped = false;
+
+function switchStudyHubTab(tab) {
     state.studyHub.activeTab = tab;
-    ['flashcards', 'bugs', 'doubts'].forEach(t => {
-        document.getElementById(`hub-tab-${t}`)?.classList.toggle('active', t === tab);
-        document.getElementById(`hub-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
+    document.querySelectorAll('[data-htab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.htab === tab);
     });
-    saveState();
+    ['flashcards', 'bugs', 'doubts'].forEach(k => {
+        document.getElementById(`hub-pane-${k}`)?.classList.toggle('is-hidden', k !== tab);
+    });
+    saveState(true);
 }
 
 function getFilteredFlashcards() {
-    const subjFilter = document.getElementById('fc-filter-subject')?.value || 'all';
-    const unmasteredOnly = document.getElementById('fc-unmastered-only')?.checked || false;
-    return (state.studyHub.flashcards || []).filter(fc => {
-        if (subjFilter !== 'all' && fc.subject !== subjFilter) return false;
-        if (unmasteredOnly && fc.mastered) return false;
-        return true;
-    });
+    const filter = document.getElementById('fc-filter-subject')?.value || 'all';
+    const all = state.studyHub.flashcards || [];
+    return filter === 'all' ? all : all.filter(c => c.subject === filter);
 }
 
 function addFlashcard() {
-    const subject = document.getElementById('fc-new-subj')?.value.trim() || 'General';
-    const q = document.getElementById('fc-new-q')?.value.trim() || '';
-    const a = document.getElementById('fc-new-a')?.value.trim() || '';
-    if (!q || !a) {
-        showToast('Completa pregunta y respuesta', 'error');
-        return;
-    }
-    state.studyHub.flashcards.push({ id: 'fc-' + Date.now(), subject, q, a, mastered: false });
-    document.getElementById('fc-new-q').value = '';
-    document.getElementById('fc-new-a').value = '';
-    document.getElementById('form-add-flashcard').style.display = 'none';
-    isFlashcardFlipped = false;
+    const subject = document.getElementById('fc-subject').value.trim() || 'General';
+    const question = document.getElementById('fc-question').value.trim();
+    const answer = document.getElementById('fc-answer').value.trim();
+    if (!question || !answer) return;
+
+    state.studyHub.flashcards.push({
+        id: 'fc-' + Date.now(),
+        subject,
+        question,
+        answer,
+        status: 'review'
+    });
+    document.getElementById('fc-question').value = '';
+    document.getElementById('fc-answer').value = '';
+    toggleForm('form-flashcard', false);
+    flashcardFlipped = false;
     saveState();
     renderFlashcards();
 }
 
-function flipCurrentFlashcard() {
-    isFlashcardFlipped = !isFlashcardFlipped;
-    renderFlashcards();
+function flipFlashcard() {
+    flashcardFlipped = !flashcardFlipped;
+    const ansEl = document.getElementById('fc-answer-display');
+    if (ansEl) ansEl.classList.toggle('is-hidden', !flashcardFlipped);
 }
 
 function nextFlashcard() {
     const deck = getFilteredFlashcards();
-    if (deck.length === 0) return;
+    if (!deck.length) return;
     state.studyHub.currentCardIndex = ((state.studyHub.currentCardIndex || 0) + 1) % deck.length;
-    isFlashcardFlipped = false;
+    flashcardFlipped = false;
     renderFlashcards();
 }
 
-function markFlashcardStatus(mastered) {
+function prevFlashcard() {
     const deck = getFilteredFlashcards();
-    if (deck.length === 0) return;
+    if (!deck.length) return;
+    state.studyHub.currentCardIndex = ((state.studyHub.currentCardIndex || 0) - 1 + deck.length) % deck.length;
+    flashcardFlipped = false;
+    renderFlashcards();
+}
+
+function markFlashcardStatus(status) {
+    const deck = getFilteredFlashcards();
+    if (!deck.length) return;
     const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
-    deck[idx].mastered = mastered;
-    isFlashcardFlipped = false;
-    state.studyHub.currentCardIndex = idx + 1;
+    deck[idx].status = status;
+    state.studyHub.currentCardIndex = (idx + 1) % deck.length;
+    flashcardFlipped = false;
     saveState();
     renderFlashcards();
 }
 
 function deleteCurrentFlashcard() {
     const deck = getFilteredFlashcards();
-    if (deck.length === 0) return;
+    if (!deck.length) return;
     const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
     const targetId = deck[idx].id;
     state.studyHub.flashcards = state.studyHub.flashcards.filter(c => c.id !== targetId);
-    isFlashcardFlipped = false;
+    const nextDeckLen = Math.max(0, deck.length - 1);
+    state.studyHub.currentCardIndex = nextDeckLen > 0 ? Math.min(idx, nextDeckLen - 1) : 0;
+    flashcardFlipped = false;
     saveState();
     renderFlashcards();
 }
 
 function renderFlashcards() {
-    const stage = document.getElementById('flashcard-stage');
-    const stats = document.getElementById('fc-deck-stats');
-    const subjSel = document.getElementById('fc-filter-subject');
-    if (!stage) return;
-
-    if (subjSel) {
-        const prevVal = subjSel.value;
-        const subjects = Array.from(new Set((state.studyHub.flashcards || []).map(c => c.subject)));
-        subjSel.innerHTML = '<option value="all">Todas las asignaturas</option>' +
-            subjects.map(s => `<option value="${escapeHtml(s)}" ${s === prevVal ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('');
+    const sel = document.getElementById('fc-filter-subject');
+    const prevSelected = sel?.value || 'all';
+    const subjects = [...new Set((state.studyHub.flashcards || []).map(c => c.subject).filter(Boolean))];
+    if (sel) {
+        sel.innerHTML = `<option value="all">Todas las asignaturas</option>` +
+            subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        sel.value = subjects.includes(prevSelected) ? prevSelected : 'all';
     }
 
     const deck = getFilteredFlashcards();
-    const masteredTotal = (state.studyHub.flashcards || []).filter(c => c.mastered).length;
-    if (stats) stats.textContent = `${masteredTotal}/${(state.studyHub.flashcards || []).length} dominadas`;
+    const counter = document.getElementById('fc-counter');
+    const qEl = document.getElementById('fc-question-display');
+    const aEl = document.getElementById('fc-answer-display');
 
-    if (deck.length === 0) {
-        stage.innerHTML = '<div class="fc-hint">No hay tarjetas en este filtro. Añade una nueva con "+ Tarjeta".</div>';
+    if (!deck.length) {
+        if (counter) counter.textContent = '0 / 0';
+        if (qEl) qEl.textContent = 'Sin tarjetas en este filtro';
+        if (aEl) { aEl.textContent = ''; aEl.classList.add('is-hidden'); }
         return;
     }
 
     const idx = (state.studyHub.currentCardIndex || 0) % deck.length;
+    state.studyHub.currentCardIndex = idx;
     const card = deck[idx];
-    stage.innerHTML = isFlashcardFlipped
-        ? `<span class="badge-version">${escapeHtml(card.subject)} · Respuesta (${idx + 1}/${deck.length})</span><div class="fc-answer-text mt-6">${escapeHtml(card.a)}</div><div class="fc-hint mt-6">Clic para volver a la pregunta</div>`
-        : `<span class="badge-version">${escapeHtml(card.subject)} · Pregunta (${idx + 1}/${deck.length})</span><div class="fc-question-text mt-6">${escapeHtml(card.q)}</div><div class="fc-hint mt-6">Clic para voltear</div>`;
-}
-
-function addBugLog() {
-    const subject = document.getElementById('bug-new-subj')?.value.trim() || 'General';
-    const error = document.getElementById('bug-new-error')?.value.trim() || '';
-    const cause = document.getElementById('bug-new-cause')?.value.trim() || '';
-    const fix = document.getElementById('bug-new-fix')?.value.trim() || '';
-    if (!error) {
-        showToast('Describe el mensaje de error', 'error');
-        return;
+    if (counter) counter.textContent = `${idx + 1} / ${deck.length} · [${card.subject}] · ${card.status === 'mastered' ? 'Dominada' : 'Repasar'}`;
+    if (qEl) qEl.textContent = card.question;
+    if (aEl) {
+        aEl.textContent = card.answer;
+        aEl.classList.toggle('is-hidden', !flashcardFlipped);
     }
-    state.studyHub.bugs.unshift({ id: 'bg-' + Date.now(), subject, error, cause, fix });
-    ['bug-new-error', 'bug-new-cause', 'bug-new-fix'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    document.getElementById('form-add-bug').style.display = 'none';
+}
+/* Bug Log & Dudas */
+function addBugLog() {
+    const title = document.getElementById('bug-title').value.trim();
+    const tech = document.getElementById('bug-tech').value.trim() || 'General';
+    const solution = document.getElementById('bug-solution').value.trim();
+    if (!title) return;
+
+    state.studyHub.bugs.unshift({
+        id: 'bug-' + Date.now(),
+        title,
+        tech,
+        solution
+    });
+    document.getElementById('bug-title').value = '';
+    document.getElementById('bug-solution').value = '';
+    toggleForm('form-buglog', false);
     saveState();
     renderBugLogs();
 }
@@ -3049,414 +3183,522 @@ function deleteBugLog(id) {
 }
 
 function renderBugLogs() {
-    const box = document.getElementById('bug-log-list');
-    if (!box) return;
-    const q = (document.getElementById('bug-search-input')?.value || '').toLowerCase();
-    const list = (state.studyHub.bugs || []).filter(b =>
-        !q || b.subject.toLowerCase().includes(q) || b.error.toLowerCase().includes(q) || b.fix.toLowerCase().includes(q)
-    );
-    if (list.length === 0) {
-        box.innerHTML = '<div class="mono-muted">Sin errores registrados.</div>';
+    const list = document.getElementById('buglog-list');
+    if (!list) return;
+    const bugs = state.studyHub.bugs || [];
+    if (!bugs.length) {
+        list.innerHTML = '<div class="mono-muted">Sin errores registrados.</div>';
         return;
     }
-    box.innerHTML = list.map(b => `
+    list.innerHTML = bugs.map(b => `
         <div class="hub-item-card">
             <div class="form-inline-between">
-                <strong>🐞 [${escapeHtml(b.subject)}] ${escapeHtml(b.error)}</strong>
-                <button type="button" class="btn-icon" onclick="deleteBugLog('${escapeHtml(b.id)}')" aria-label="Eliminar bug">🗑️</button>
+                <strong>${escapeHtml(b.title)} <span class="kanban-subject-tag">${escapeHtml(b.tech)}</span></strong>
+                <button type="button" class="btn-icon" onclick="deleteBugLog('${escapeHtml(b.id)}')">✕</button>
             </div>
-            <div class="mono-muted">Causa: ${escapeHtml(b.cause || '-')}</div>
-            <div>✅ Solución: ${escapeHtml(b.fix || '-')}</div>
+            <div class="mono-muted">${escapeHtml(b.solution || 'Pendiente de documentar solución')}</div>
         </div>
     `).join('');
 }
 
-function addClassDoubt() {
-    const subject = document.getElementById('doubt-new-subj')?.value.trim() || 'Clase';
-    const text = document.getElementById('doubt-new-text')?.value.trim() || '';
+function addDoubt() {
+    const subject = document.getElementById('doubt-subject').value.trim() || 'General';
+    const text = document.getElementById('doubt-text').value.trim();
     if (!text) return;
-    state.studyHub.doubts.unshift({ id: 'db-' + Date.now(), subject, text, resolved: false });
-    document.getElementById('doubt-new-text').value = '';
+
+    state.studyHub.doubts.unshift({
+        id: 'dbt-' + Date.now(),
+        subject,
+        text,
+        resolved: false
+    });
+    document.getElementById('doubt-text').value = '';
     saveState();
-    renderClassDoubts();
+    renderDoubts();
 }
 
 function toggleDoubtResolved(id) {
-    const d = state.studyHub.doubts.find(x => x.id === id);
+    const d = (state.studyHub.doubts || []).find(item => item.id === id);
     if (!d) return;
     d.resolved = !d.resolved;
     saveState();
-    renderClassDoubts();
+    renderDoubts();
 }
 
-function deleteClassDoubt(id) {
-    state.studyHub.doubts = state.studyHub.doubts.filter(x => x.id !== id);
+function deleteDoubt(id) {
+    state.studyHub.doubts = state.studyHub.doubts.filter(item => item.id !== id);
     saveState();
-    renderClassDoubts();
+    renderDoubts();
 }
 
-function renderClassDoubts() {
-    const box = document.getElementById('doubts-list');
-    if (!box) return;
-    const list = state.studyHub.doubts || [];
-    if (list.length === 0) {
-        box.innerHTML = '<div class="mono-muted">Sin dudas pendientes.</div>';
+function renderDoubts() {
+    const list = document.getElementById('doubts-list');
+    if (!list) return;
+    const doubts = state.studyHub.doubts || [];
+    if (!doubts.length) {
+        list.innerHTML = '<div class="mono-muted">No hay dudas pendientes.</div>';
         return;
     }
-    box.innerHTML = list.map(d => `
-        <div class="grade-item-row">
-            <label class="checkbox-inline">
+    list.innerHTML = doubts.map(d => `
+        <div class="grade-item-row ${d.resolved ? 'task-done' : ''}">
+            <label class="task-label">
                 <input type="checkbox" ${d.resolved ? 'checked' : ''} onchange="toggleDoubtResolved('${escapeHtml(d.id)}')">
-                <span style="${d.resolved ? 'text-decoration:line-through;opacity:0.6;' : ''}"><strong>[${escapeHtml(d.subject)}]</strong> ${escapeHtml(d.text)}</span>
+                <span><strong>[${escapeHtml(d.subject)}]</strong> ${escapeHtml(d.text)}</span>
             </label>
-            <button type="button" class="btn-icon" onclick="deleteClassDoubt('${escapeHtml(d.id)}')" aria-label="Eliminar duda">🗑️</button>
+            <button type="button" class="btn-icon" onclick="deleteDoubt('${escapeHtml(d.id)}')">✕</button>
         </div>
     `).join('');
 }
 
-function exportStudyHubMarkdown() {
-    const fcs = (state.studyHub.flashcards || []).map(c => `- **${c.subject}**: ${c.q} → *${c.a}*`).join('\n');
-    const bugs = (state.studyHub.bugs || []).map(b => `- **[${b.subject}] ${b.error}**: ${b.fix}`).join('\n');
-    const doubts = (state.studyHub.doubts || []).map(d => `- [${d.resolved ? 'x' : ' '}] [${d.subject}] ${d.text}`).join('\n');
-    copyToClipboard(`# Study Hub\n\n## Flashcards\n${fcs}\n\n## Bug Log\n${bugs}\n\n## Dudas\n${doubts}`, 'Study Hub copiado en Markdown');
-}
-
-/* Planificador de Examen & Proyectos */
+/* Planificador & Proyectos */
 function calculateStudyPlan() {
-    const dateVal = document.getElementById('planner-exam-date')?.value || '';
-    const topics = Math.max(1, Number(document.getElementById('planner-topics-count')?.value || 8));
-    const minsPerTopic = Math.max(5, Number(document.getElementById('planner-mins-topic')?.value || 45));
-    const out = document.getElementById('study-planner-result');
+    const dateVal = document.getElementById('plan-exam-date')?.value;
+    const total = parseFloat(document.getElementById('plan-total-topics')?.value);
+    const out = document.getElementById('plan-result');
     if (!out) return;
 
-    if (!dateVal) {
-        out.textContent = 'Selecciona la fecha del examen.';
+    if (!dateVal || !Number.isFinite(total) || total <= 0) {
+        out.textContent = 'Introduce una fecha futura y una cantidad válida.';
         return;
     }
-    const target = new Date(`${dateVal}T09:00:00`);
-    const daysLeft = Math.max(1, Math.ceil((target.getTime() - Date.now()) / 86400000));
-    const totalMins = topics * minsPerTopic;
-    const minsDay = Math.ceil(totalMins / daysLeft);
-    const pomosDay = Math.ceil(minsDay / (state.pomodoro.focusMins || 25));
 
-    out.innerHTML = `Quedan <strong>${daysLeft} días</strong> · Total: <strong>${(totalMins / 60).toFixed(1)}h</strong> → Ritmo recomendado: <strong>${minsDay} min/día</strong> (~${pomosDay} Pomodoros/día).`;
+    const todayKey = getMadridDateKey(getEffectiveNow());
+    const todayMs = new Date(`${todayKey}T12:00:00Z`).getTime();
+    const examMs = new Date(`${dateVal}T12:00:00Z`).getTime();
+    const diffDays = Math.round((examMs - todayMs) / 86400000);
+
+    if (diffDays <= 0) {
+        out.textContent = diffDays === 0
+            ? `El examen es hoy: repasa los ${total} bloques clave.`
+            : 'La fecha seleccionada ya ha pasado.';
+        return;
+    }
+
+    const perDay = (total / diffDays).toFixed(2);
+    out.textContent = `Quedan ${diffDays} días · Ritmo recomendado: ${perDay} temas/horas al día.`;
 }
 
-function addTeamProject() {
-    const name = document.getElementById('proj-new-name')?.value.trim() || '';
-    const repo = sanitizeUrl(document.getElementById('proj-new-repo')?.value || '');
-    const working = document.getElementById('proj-new-working')?.value.trim() || '';
-    const pending = document.getElementById('proj-new-pending')?.value.trim() || '';
-    if (!name) {
-        showToast('Indica el nombre del proyecto', 'error');
-        return;
-    }
-    state.projects.unshift({ id: 'prj-' + Date.now(), name, repo, working, pending });
-    ['proj-new-name', 'proj-new-repo', 'proj-new-working', 'proj-new-pending'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    document.getElementById('form-add-project').style.display = 'none';
+function addProject() {
+    const name = document.getElementById('proj-name').value.trim();
+    const stack = document.getElementById('proj-stack').value.trim() || 'General';
+    const repo = normalizeExternalUrl(document.getElementById('proj-repo').value);
+    if (!name) return;
+
+    state.projects.unshift({
+        id: 'prj-' + Date.now(),
+        name,
+        stack,
+        repo
+    });
+    document.getElementById('proj-name').value = '';
+    document.getElementById('proj-stack').value = '';
+    document.getElementById('proj-repo').value = '';
     saveState();
-    renderTeamProjects();
+    renderProjects();
 }
 
-function deleteTeamProject(id) {
+function deleteProject(id) {
     state.projects = state.projects.filter(p => p.id !== id);
     saveState();
-    renderTeamProjects();
+    renderProjects();
 }
 
-function renderTeamProjects() {
-    const box = document.getElementById('team-projects-list');
-    if (!box) return;
-    const list = state.projects || [];
-    if (list.length === 0) {
-        box.innerHTML = '<div class="mono-muted">Sin proyectos registrados.</div>';
+function renderProjects() {
+    const list = document.getElementById('projects-list');
+    if (!list) return;
+    const projects = state.projects || [];
+    if (!projects.length) {
+        list.innerHTML = '<div class="mono-muted">No hay proyectos registrados.</div>';
         return;
     }
-    box.innerHTML = list.map(p => `
-        <div class="hub-item-card">
-            <div class="form-inline-between">
-                <strong>🚀 ${escapeHtml(p.name)}</strong>
-                <div class="filter-pills-row">
-                    ${p.repo ? `<a href="${escapeHtml(p.repo)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">Repo ↗</a>` : ''}
-                    <button type="button" class="btn-icon" onclick="deleteTeamProject('${escapeHtml(p.id)}')" aria-label="Eliminar proyecto">🗑️</button>
+    list.innerHTML = projects.map(p => {
+        const safeUrl = normalizeExternalUrl(p.repo);
+        return `
+            <div class="grade-item-row">
+                <div>
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <span class="mono-muted">· ${escapeHtml(p.stack)}</span>
+                    ${safeUrl ? ` · <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">Repo</a>` : ''}
                 </div>
+                <button type="button" class="btn-icon" onclick="deleteProject('${escapeHtml(p.id)}')">✕</button>
             </div>
-            <div class="mono-muted">✅ Hecho: ${escapeHtml(p.working || '-')}</div>
-            <div class="mono-muted">⏳ Pendiente: ${escapeHtml(p.pending || '-')}</div>
-        </div>
-    `).join('');
+        `;
+    }).join('');
+}
+
+function renderAcademiaAll() {
+    renderKanban();
+    renderGradesSubjects();
+    switchStudyHubTab(state.studyHub?.activeTab || 'flashcards');
+    renderFlashcards();
+    renderBugLogs();
+    renderDoubts();
+    renderProjects();
 }
 
 /* ============================================================================
-   10. DEV & SYSADMIN TOOLBOX, SERVIDORES, SNIPPETS Y ENLACES
+   WORKSPACE 4: DEV & SYSADMIN TOOLBOX, SERVIDORES, SNIPPETS & ENLACES
    ============================================================================ */
-function setToolboxTab(tab) {
-    state.toolboxTab = tab;
-    ['format', 'encode', 'regex', 'net', 'sys', 'gen'].forEach(t => {
-        document.getElementById(`tb-tab-${t}`)?.classList.toggle('active', t === tab);
-        document.getElementById(`tb-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
-    });
-    saveState();
+function switchToolboxTool(toolKey) {
+    document.querySelectorAll('.tb-pane').forEach(p => p.classList.add('is-hidden'));
+    document.getElementById(`tb-pane-${toolKey}`)?.classList.remove('is-hidden');
 }
 
-function tbFormatJson(minify) {
-    const ta = document.getElementById('tb-json-input');
-    const st = document.getElementById('tb-json-status');
-    if (!ta) return;
+function tbCopyOutput(elementId) {
+    const text = document.getElementById(elementId)?.textContent || '';
+    if (!text) return;
+    copyTextToClipboard(text, 'Resultado copiado');
+}
+
+function tbFormatJson(indent) {
+    const raw = document.getElementById('tb-json-input')?.value || '';
+    const out = document.getElementById('tb-json-output');
+    if (!out) return;
     try {
-        const parsed = JSON.parse(ta.value);
-        ta.value = minify ? JSON.stringify(parsed) : JSON.stringify(parsed, null, 2);
-        if (st) st.textContent = minify ? '✅ JSON minificado' : '✅ JSON formateado';
+        const obj = JSON.parse(raw);
+        out.textContent = JSON.stringify(obj, null, indent);
     } catch (e) {
-        if (st) st.textContent = `❌ JSON inválido: ${e.message}`;
+        out.textContent = `Error JSON: ${e.message}`;
     }
-}
-
-function tbJsonToCsv() {
-    const ta = document.getElementById('tb-json-input');
-    const st = document.getElementById('tb-json-status');
-    if (!ta) return;
-    try {
-        const arr = JSON.parse(ta.value);
-        if (!Array.isArray(arr) || arr.length === 0) throw new Error('Debe ser un array de objetos');
-        const headers = Array.from(new Set(arr.flatMap(o => Object.keys(o))));
-        const rows = [headers.join(','), ...arr.map(o => headers.map(h => JSON.stringify(o[h] ?? '')).join(','))];
-        ta.value = rows.join('\n');
-        if (st) st.textContent = '✅ Convertido a CSV';
-    } catch (e) {
-        if (st) st.textContent = `❌ Error: ${e.message}`;
-    }
-}
-
-function tbCsvToJson() {
-    const ta = document.getElementById('tb-json-input');
-    const st = document.getElementById('tb-json-status');
-    if (!ta) return;
-    const lines = ta.value.trim().split('\n').filter(Boolean);
-    if (lines.length < 2) {
-        if (st) st.textContent = '❌ Se requiere cabecera y al menos 1 fila';
-        return;
-    }
-    const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-    const data = lines.slice(1).map(line => {
-        const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-        return Object.fromEntries(headers.map((h, i) => [h, cols[i] ?? '']));
-    });
-    ta.value = JSON.stringify(data, null, 2);
-    if (st) st.textContent = '✅ Convertido a JSON';
 }
 
 function tbFormatSql() {
-    const ta = document.getElementById('tb-json-input');
-    const st = document.getElementById('tb-json-status');
-    if (!ta) return;
-    const keywords = ['SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT JOIN', 'INNER JOIN', 'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM'];
-    let sql = ta.value.replace(/\s+/g, ' ').trim();
+    const raw = document.getElementById('tb-sql-input')?.value || '';
+    const out = document.getElementById('tb-sql-output');
+    if (!out) return;
+    const keywords = ['SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'JOIN', 'ON', 'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM'];
+    let formatted = raw.trim().replace(/\s+/g, ' ');
     keywords.forEach(kw => {
-        sql = sql.replace(new RegExp(`\\b${kw}\\b`, 'gi'), `\n${kw}`);
+        const re = new RegExp(`\\b${kw}\\b`, 'gi');
+        formatted = formatted.replace(re, `\n${kw}`);
     });
-    ta.value = sql.trim();
-    if (st) st.textContent = '✅ SQL estructurado';
+    out.textContent = formatted.trim();
 }
 
-function tbEncodeAction(action) {
-    const inp = document.getElementById('tb-encode-input')?.value || '';
-    const out = document.getElementById('tb-encode-output');
+function tbBase64(encode) {
+    const raw = document.getElementById('tb-b64-input')?.value || '';
+    const out = document.getElementById('tb-b64-output');
     if (!out) return;
     try {
-        if (action === 'b64e') {
-            out.textContent = btoa(unescape(encodeURIComponent(inp)));
-        } else if (action === 'b64d') {
-            out.textContent = decodeURIComponent(escape(atob(inp.trim())));
-        } else if (action === 'urle') {
-            out.textContent = encodeURIComponent(inp);
-        } else if (action === 'urld') {
-            out.textContent = decodeURIComponent(inp);
+        if (encode) {
+            const bytes = new TextEncoder().encode(raw);
+            let bin = '';
+            bytes.forEach(b => { bin += String.fromCharCode(b); });
+            out.textContent = btoa(bin);
+        } else {
+            const bin = atob(raw.trim());
+            const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+            out.textContent = new TextDecoder().decode(bytes);
         }
     } catch (e) {
-        out.textContent = `❌ Error: ${e.message}`;
+        out.textContent = `Error Base64: ${e.message}`;
     }
+}
+
+function tbUrlEncode(encode) {
+    const raw = document.getElementById('tb-url-input')?.value || '';
+    const out = document.getElementById('tb-url-output');
+    if (!out) return;
+    try {
+        out.textContent = encode ? encodeURIComponent(raw) : decodeURIComponent(raw);
+    } catch (e) {
+        out.textContent = `Error URL: ${e.message}`;
+    }
+}
+
+function decodeBase64UrlJson(segment) {
+    const b64 = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const bin = atob(b64 + pad);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 function tbDecodeJwt() {
-    const token = (document.getElementById('tb-encode-input')?.value || '').trim();
-    const out = document.getElementById('tb-encode-output');
+    const raw = (document.getElementById('tb-jwt-input')?.value || '').trim();
+    const out = document.getElementById('tb-jwt-output');
+    if (!out) return;
+    const parts = raw.split('.');
+    if (parts.length < 2) {
+        out.textContent = 'Token JWT inválido (debe contener header.payload.signature).';
+        return;
+    }
+    try {
+        const header = decodeBase64UrlJson(parts[0]);
+        const payload = decodeBase64UrlJson(parts[1]);
+        out.textContent = `HEADER:\n${JSON.stringify(header, null, 2)}\n\nPAYLOAD:\n${JSON.stringify(payload, null, 2)}`;
+    } catch (e) {
+        out.textContent = `No se pudo decodificar el JWT: ${e.message}`;
+    }
+}
+
+async function tbGenerateSha256() {
+    const raw = document.getElementById('tb-hash-input')?.value || '';
+    const out = document.getElementById('tb-hash-output');
+    if (!out) return;
+    if (!crypto?.subtle) {
+        out.textContent = 'Web Crypto API requiere contexto seguro (HTTPS o localhost).';
+        return;
+    }
+    const data = new TextEncoder().encode(raw);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    out.textContent = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function tbTestRegex() {
+    const pattern = document.getElementById('tb-regex-pattern')?.value || '';
+    const flags = document.getElementById('tb-regex-flags')?.value || '';
+    const text = document.getElementById('tb-regex-text')?.value || '';
+    const out = document.getElementById('tb-regex-output');
     if (!out) return;
     try {
-        const parts = token.split('.');
-        if (parts.length < 2) throw new Error('Token JWT inválido');
-        const decodePart = str => JSON.parse(atob(str.replace(/-/g, '+').replace(/_/g, '/')));
-        out.textContent = JSON.stringify({ header: decodePart(parts[0]), payload: decodePart(parts[1]) }, null, 2);
+        const re = new RegExp(pattern, flags);
+        const matches = flags.includes('g') ? [...text.matchAll(re)].map(m => m[0]) : (text.match(re) ? [text.match(re)[0]] : []);
+        out.textContent = matches.length
+            ? `Coincidencias (${matches.length}):\n${matches.join('\n')}`
+            : 'Sin coincidencias.';
     } catch (e) {
-        out.textContent = `❌ ${e.message}`;
+        out.textContent = `Regex inválida: ${e.message}`;
     }
 }
 
-async function tbComputeHashes() {
-    const text = document.getElementById('tb-encode-input')?.value || '';
-    const out = document.getElementById('tb-encode-output');
-    if (!out || !crypto?.subtle) return;
-    const data = new TextEncoder().encode(text);
-    const hashBuf = await crypto.subtle.digest('SHA-256', data);
-    const hex = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-    out.textContent = `SHA-256:\n${hex}`;
-}
-
-function runRegexTester() {
-    const pattern = document.getElementById('tb-regex-pattern')?.value || '';
-    const flags = document.getElementById('tb-regex-flags')?.value || 'g';
-    const text = document.getElementById('tb-regex-text')?.value || '';
-    const resEl = document.getElementById('tb-regex-result');
-    if (!resEl) return;
-    try {
-        const rx = new RegExp(pattern, flags);
-        const matches = text.match(rx) || [];
-        resEl.textContent = `Coincidencias (${matches.length}): ${matches.slice(0, 20).join(' | ') || 'ninguna'}`;
-    } catch (e) {
-        resEl.textContent = `❌ Regex inválido: ${e.message}`;
-    }
-}
-
-function runSimpleDiff() {
-    const a = (document.getElementById('tb-regex-text')?.value || '').split('\n');
-    const b = (document.getElementById('tb-diff-b')?.value || '').split('\n');
+function tbComputeDiff() {
+    const aLines = (document.getElementById('tb-diff-a')?.value || '').split('\n');
+    const bLines = (document.getElementById('tb-diff-b')?.value || '').split('\n');
     const out = document.getElementById('tb-diff-output');
     if (!out) return;
-    const maxLen = Math.max(a.length, b.length);
-    const lines = [];
+    const maxLen = Math.max(aLines.length, bLines.length);
+    const result = [];
     for (let i = 0; i < maxLen; i++) {
-        if (a[i] === b[i]) {
-            lines.push(`  ${a[i] ?? ''}`);
+        const a = aLines[i];
+        const b = bLines[i];
+        if (a === b) {
+            result.push(`  ${a ?? ''}`);
         } else {
-            if (a[i] !== undefined) lines.push(`- ${a[i]}`);
-            if (b[i] !== undefined) lines.push(`+ ${b[i]}`);
+            if (a !== undefined) result.push(`- ${a}`);
+            if (b !== undefined) result.push(`+ ${b}`);
         }
     }
-    out.textContent = lines.join('\n');
+    out.textContent = result.join('\n');
 }
 
-function calculateSubnet() {
-    const raw = document.getElementById('tb-ip-input')?.value || '192.168.1.50/24';
+function tbCalcSubnet() {
+    const raw = document.getElementById('tb-subnet-cidr')?.value || '';
     const out = document.getElementById('tb-subnet-output');
     if (!out) return;
     try {
-        const res = calcSubnetCore(raw);
-        out.textContent = `Red: ${res.network}/${res.cidr}\nMáscara: ${res.mask}\nBroadcast: ${res.broadcast}\nRango útil: ${res.firstHost} - ${res.lastHost}\nHosts útiles: ${res.hosts}`;
+        const info = calculateSubnet(raw);
+        out.textContent = [
+            `Red:        ${info.network}/${info.cidr}`,
+            `Máscara:    ${info.mask}`,
+            `Broadcast:  ${info.broadcast}`,
+            `Primer IP:  ${info.firstHost}`,
+            `Última IP:  ${info.lastHost}`,
+            `Hosts:      ${info.hosts}${info.roleNote ? ` (${info.roleNote})` : ''}`
+        ].join('\n');
     } catch (e) {
-        out.textContent = `❌ ${e.message}`;
+        out.textContent = e.message;
     }
 }
 
 function convertNumberBase(sourceBase, rawVal) {
+    const statusEl = document.getElementById('tb-bases-status');
     const parsed = parseBaseValue(sourceBase, rawVal);
-    const ids = { dec: 'base-dec', bin: 'base-bin', hex: 'base-hex', oct: 'base-oct' };
-    if (!parsed.valid) return;
+    const ids = ['dec', 'bin', 'hex', 'oct'];
+
+    if (!parsed.valid) {
+        if (statusEl) statusEl.textContent = `Valor inválido en base ${sourceBase.toUpperCase()}`;
+        return;
+    }
+    if (statusEl) statusEl.textContent = '';
+
     if (parsed.value === null) {
-        Object.entries(ids).forEach(([k, id]) => {
-            if (k !== sourceBase) {
-                const el = document.getElementById(id);
+        ids.forEach(b => {
+            if (b !== sourceBase) {
+                const el = document.getElementById(`base-${b}`);
                 if (el) el.value = '';
             }
         });
         return;
     }
-    const n = parsed.value;
-    if (sourceBase !== 'dec') document.getElementById('base-dec').value = n.toString(10);
-    if (sourceBase !== 'bin') document.getElementById('base-bin').value = n.toString(2);
-    if (sourceBase !== 'hex') document.getElementById('base-hex').value = n.toString(16).toUpperCase();
-    if (sourceBase !== 'oct') document.getElementById('base-oct').value = n.toString(8);
+
+    const num = parsed.value;
+    const map = {
+        dec: num.toString(10),
+        bin: num.toString(2),
+        hex: num.toString(16).toUpperCase(),
+        oct: num.toString(8)
+    };
+    ids.forEach(b => {
+        if (b !== sourceBase) {
+            const el = document.getElementById(`base-${b}`);
+            if (el) el.value = map[b];
+        }
+    });
 }
 
-function updateChmodCalc() {
-    const bit = id => (document.getElementById(id)?.checked ? 1 : 0);
-    const u = bit('ch-ur') * 4 + bit('ch-uw') * 2 + bit('ch-ux');
-    const g = bit('ch-gr') * 4 + bit('ch-gw') * 2 + bit('ch-gx');
-    const o = bit('ch-or') * 4 + bit('ch-ow') * 2 + bit('ch-ox');
-    const sym = ['ur', 'uw', 'ux', 'gr', 'gw', 'gx', 'or', 'ow', 'ox']
-        .map((k, idx) => (bit(`ch-${k}`) ? 'rwx'[idx % 3] : '-'))
-        .join('');
-    const octEl = document.getElementById('chmod-octal');
-    const symEl = document.getElementById('chmod-symbolic');
-    if (octEl) octEl.textContent = `${u}${g}${o}`;
-    if (symEl) symEl.textContent = sym;
+function calcChmod() {
+    let o = 0;
+    let g = 0;
+    let p = 0;
+    document.querySelectorAll('.chmod-cb:checked').forEach(cb => {
+        const v = parseInt(cb.dataset.val, 10) || 0;
+        if (v >= 100) o += v / 100;
+        else if (v >= 10) g += v / 10;
+        else p += v;
+    });
+    const toSym = d => `${d & 4 ? 'r' : '-'}${d & 2 ? 'w' : '-'}${d & 1 ? 'x' : '-'}`;
+    const octEl = document.getElementById('chmod-octal-val');
+    const symEl = document.getElementById('chmod-symbolic-val');
+    if (octEl) octEl.textContent = `${o}${g}${p}`;
+    if (symEl) symEl.textContent = `${toSym(o)}${toSym(g)}${toSym(p)}`;
 }
 
-function copyChmodCmd() {
-    const oct = document.getElementById('chmod-octal')?.textContent || '755';
-    copyToClipboard(`chmod ${oct} archivo`, `Copiado: chmod ${oct} archivo`);
-}
-
-function explainCronExpr() {
-    const expr = (document.getElementById('cron-expr-input')?.value || '').trim();
-    const out = document.getElementById('cron-explanation');
+function tbExplainCron() {
+    const raw = (document.getElementById('tb-cron-input')?.value || '').trim();
+    const out = document.getElementById('tb-cron-output');
     if (!out) return;
-    const parts = expr.split(/\s+/);
+    const parts = raw.split(/\s+/);
     if (parts.length !== 5) {
-        out.textContent = 'Formato estándar: minuto hora día-mes mes día-semana (5 campos).';
+        out.textContent = 'Formato cron estándar requerido: 5 campos (min hora día_mes mes día_semana).';
         return;
     }
-    out.textContent = `Minuto: ${parts[0]} | Hora: ${parts[1]} | Día mes: ${parts[2]} | Mes: ${parts[3]} | Día semana: ${parts[4]}`;
+    const labels = ['Minuto (0-59)', 'Hora (0-23)', 'Día del mes (1-31)', 'Mes (1-12)', 'Día semana (0-6)'];
+    out.textContent = parts.map((val, i) => `${labels[i]}: ${val === '*' ? 'Cada unidad (*)' : val}`).join('\n');
 }
 
-function generateMockUsers(count) {
-    const names = ['Marcos', 'Lucía', 'Carlos', 'Elena', 'David', 'Sofía'];
-    const roles = ['admin', 'developer', 'operator', 'auditor'];
-    const users = Array.from({ length: count }, (_, idx) => {
-        const name = names[idx % names.length];
-        return {
-            id: idx + 1,
-            username: `${name.toLowerCase()}${10 + idx}`,
-            email: `${name.toLowerCase()}${idx + 1}@devworkspace.local`,
-            role: roles[idx % roles.length],
-            active: true
-        };
+function parseCsvLine(line) {
+    const cols = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i += 1;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === ',' && !inQuotes) {
+            cols.push(current.trim());
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    cols.push(current.trim());
+    return cols;
+}
+
+function tbCsvToJson() {
+    const raw = (document.getElementById('tb-csvjson-input')?.value || '').trim();
+    const out = document.getElementById('tb-csvjson-output');
+    if (!out || !raw) return;
+    const lines = raw.split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) {
+        out.textContent = 'Se requiere cabecera y al menos una fila CSV.';
+        return;
+    }
+    const headers = parseCsvLine(lines[0]);
+    const rows = lines.slice(1).map(line => {
+        const vals = parseCsvLine(line);
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h || `col_${idx}`] = vals[idx] ?? ''; });
+        return obj;
     });
+    out.textContent = JSON.stringify(rows, null, 2);
+}
+
+function tbJsonToCsv() {
+    const raw = (document.getElementById('tb-csvjson-input')?.value || '').trim();
+    const out = document.getElementById('tb-csvjson-output');
+    if (!out || !raw) return;
+    try {
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr) || !arr.length) throw new Error('Debe ser un array JSON no vacío');
+        const headers = [...new Set(arr.flatMap(item => Object.keys(item || {})))];
+        const escapeCsv = val => {
+            const s = String(val ?? '');
+            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const lines = [
+            headers.map(escapeCsv).join(','),
+            ...arr.map(row => headers.map(h => escapeCsv(row?.[h])).join(','))
+        ];
+        out.textContent = lines.join('\n');
+    } catch (e) {
+        out.textContent = `Error JSON → CSV: ${e.message}`;
+    }
+}
+
+function generateMockUser() {
+    const names = ['Laura', 'Carlos', 'Marta', 'Diego', 'Elena', 'Javier'];
+    const surnames = ['Gómez', 'Navarro', 'Ruiz', 'Ortega', 'Molina', 'Castro'];
+    const name = names[Math.floor(Math.random() * names.length)];
+    const surname = surnames[Math.floor(Math.random() * surnames.length)];
+    const user = `${name.toLowerCase()}.${surname.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')}${Math.floor(10 + Math.random() * 89)}`;
     const out = document.getElementById('tb-gen-output');
-    if (out) out.value = JSON.stringify(users, null, 2);
+    if (out) {
+        out.textContent = JSON.stringify({
+            nombre: `${name} ${surname}`,
+            username: user,
+            email: `${user}@devlab.local`,
+            rol: 'developer'
+        }, null, 2);
+    }
 }
 
 function generateUuidsAndDni() {
-    const uuids = Array.from({ length: 3 }, () => crypto.randomUUID ? crypto.randomUUID() : `uuid-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const uuid = crypto?.randomUUID
+        ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15);
+            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+    const num = Math.floor(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 89999999));
     const letters = 'TRWAGMYFPDXBNJZSQVHLCKE';
-    const num = Math.floor(10000000 + Math.random() * 89999999);
     const dni = `${num}${letters[num % 23]}`;
     const out = document.getElementById('tb-gen-output');
-    if (out) out.value = `UUIDs:\n${uuids.join('\n')}\n\nDNI Prueba (España): ${dni}`;
+    if (out) out.textContent = `UUID v4: ${uuid}\nDNI test: ${dni}`;
 }
 
-function generateSecurePassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-';
-    const arr = new Uint32Array(16);
+function generateStrongPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-+=';
+    const arr = new Uint32Array(18);
     crypto.getRandomValues(arr);
-    const pwd = Array.from(arr, n => chars[n % chars.length]).join('');
+    const pwd = [...arr].map(n => chars[n % chars.length]).join('');
     const out = document.getElementById('tb-gen-output');
-    if (out) out.value = pwd;
+    if (out) out.textContent = `Password (18 chars): ${pwd}`;
 }
 
-function loadBoilerplate(type) {
-    const out = document.getElementById('tb-gen-output');
+function generateDockerFiles() {
+    const stack = document.getElementById('docker-stack-type')?.value || 'node';
+    const port = Math.min(65535, Math.max(1, parseInt(document.getElementById('docker-port')?.value, 10) || 3000));
+    const out = document.getElementById('tb-docker-output');
     if (!out) return;
-    if (type === 'dockerfile') {
-        out.value = 'FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --only=production\nCOPY . .\nEXPOSE 3000\nCMD ["node", "index.js"]';
-    } else if (type === 'compose') {
-        out.value = 'services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n    ports:\n      - "8080:80"\n    volumes:\n      - ./html:/usr/share/nginx/html:ro';
-    }
+
+    const dockerfiles = {
+        node: `FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --only=production\nCOPY . .\nEXPOSE ${port}\nCMD ["node", "index.js"]`,
+        python: `FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nEXPOSE ${port}\nCMD ["python", "app.py"]`,
+        nginx: `FROM nginx:alpine\nCOPY ./dist /usr/share/nginx/html\nEXPOSE 80\nCMD ["nginx", "-g", "daemon off;"]`
+    };
+
+    const compose = `services:\n  app:\n    build: .\n    restart: unless-stopped\n    ports:\n      - "${port}:${stack === 'nginx' ? 80 : port}"`;
+    out.textContent = `# Dockerfile\n${dockerfiles[stack]}\n\n# docker-compose.yml\n${compose}`;
 }
 
-/* Servidores, Snippets y Enlaces */
+/* Servidores, Changelog, Snippets y Enlaces */
 function addServer() {
-    const name = document.getElementById('srv-name')?.value.trim() || '';
-    const ip = document.getElementById('srv-ip')?.value.trim() || '';
-    const port = document.getElementById('srv-port')?.value.trim() || '22';
-    const creds = document.getElementById('srv-creds')?.value.trim() || 'root';
-    const logs = document.getElementById('srv-logs')?.value.trim() || '';
-    if (!name || !ip) {
-        showToast('Nombre e IP/Dominio son obligatorios', 'error');
-        return;
-    }
-    state.servers.unshift({ id: 'srv-' + Date.now(), name, ip, port, creds, logs });
-    ['srv-name', 'srv-ip', 'srv-port', 'srv-creds', 'srv-logs'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    document.getElementById('form-servers').style.display = 'none';
+    const name = document.getElementById('srv-name').value.trim();
+    const host = document.getElementById('srv-host').value.trim();
+    const role = document.getElementById('srv-role').value.trim() || 'Server';
+    const user = document.getElementById('srv-user').value.trim() || 'root';
+    if (!name || !host) return;
+
+    state.servers.push({ id: 'srv-' + Date.now(), name, host, role, user });
+    ['srv-name', 'srv-host', 'srv-role', 'srv-user'].forEach(id => { document.getElementById(id).value = ''; });
+    toggleForm('form-server', false);
     saveState();
     renderServers();
 }
@@ -3468,106 +3710,120 @@ function deleteServer(id) {
 }
 
 function renderServers() {
-    const ul = document.getElementById('servers-list');
-    if (!ul) return;
-    const q = (document.getElementById('srv-search-filter')?.value || '').toLowerCase();
-    const list = (state.servers || []).filter(s =>
-        !q || s.name.toLowerCase().includes(q) || s.ip.toLowerCase().includes(q) || (s.logs || '').toLowerCase().includes(q)
-    );
-    if (list.length === 0) {
-        ul.innerHTML = '<li class="mono-muted">Sin hosts coincidentes.</li>';
+    const list = document.getElementById('servers-list');
+    if (!list) return;
+    const servers = state.servers || [];
+    if (!servers.length) {
+        list.innerHTML = '<div class="mono-muted">Sin servidores registrados.</div>';
         return;
     }
-    ul.innerHTML = list.map(s => {
-        const sshCmd = `ssh -p ${s.port || '22'} ${s.creds || 'root'}@${s.ip}`;
+    list.innerHTML = servers.map(s => {
+        const sshCmd = `ssh ${s.user}@${s.host}`;
         return `
-            <li>
-                <div>
-                    <strong>${escapeHtml(s.name)}</strong> · <code>${escapeHtml(s.ip)}:${escapeHtml(s.port || '22')}</code>
-                    <div class="mono-muted">User: ${escapeHtml(s.creds || 'root')}${s.logs ? ` · Logs: ${escapeHtml(s.logs)}` : ''}</div>
+            <div class="grade-item-row">
+                <span><strong>${escapeHtml(s.name)}</strong> · ${escapeHtml(s.user)}@${escapeHtml(s.host)} <span class="mono-muted">[${escapeHtml(s.role)}]</span></span>
+                <div class="form-inline-row">
+                    <button type="button" class="btn-sm btn-cyan" data-copy="${escapeHtml(sshCmd)}" onclick="copyTextToClipboard(this.dataset.copy, 'Comando SSH copiado')">SSH</button>
+                    <button type="button" class="btn-icon" onclick="deleteServer('${escapeHtml(s.id)}')">✕</button>
                 </div>
-                <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="copyToClipboard('${escapeHtml(sshCmd)}', 'SSH copiado')">SSH</button>
-                    <button type="button" class="btn-icon" onclick="deleteServer('${escapeHtml(s.id)}')" aria-label="Eliminar servidor">🗑️</button>
-                </div>
-            </li>
+            </div>
         `;
     }).join('');
 }
 
-function exportServersJson() {
-    copyToClipboard(JSON.stringify(state.servers, null, 2), 'Inventario JSON copiado');
-}
-
-function addInfraChangelog() {
-    const inp = document.getElementById('infra-changelog-input');
-    const text = inp?.value.trim() || '';
+function addChangelogEntry() {
+    const input = document.getElementById('changelog-input');
+    const text = (input?.value || '').trim();
     if (!text) return;
-    state.infraChangelog.unshift({
-        id: 'chg-' + Date.now(),
-        date: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
-        text
-    });
-    inp.value = '';
+    state.changelog.unshift({ id: 'chg-' + Date.now(), text, date: getMadridDateKey() });
+    input.value = '';
     saveState();
-    renderInfraChangelog();
+    renderChangelog();
 }
 
-function renderInfraChangelog() {
-    const box = document.getElementById('infra-changelog-list');
-    if (!box) return;
-    box.innerHTML = (state.infraChangelog || []).slice(0, 15).map(c =>
-        `<div class="grade-item-row"><span><strong>[${escapeHtml(c.date)}]</strong> ${escapeHtml(c.text)}</span></div>`
-    ).join('');
+function deleteChangelogEntry(id) {
+    state.changelog = state.changelog.filter(c => c.id !== id);
+    saveState();
+    renderChangelog();
 }
 
-function addCustomSnippet() {
-    const title = document.getElementById('snip-new-title')?.value.trim() || '';
-    const cat = document.getElementById('snip-new-cat')?.value.trim() || 'Custom';
-    const cmd = document.getElementById('snip-new-cmd')?.value.trim() || '';
-    if (!title || !cmd) {
-        showToast('Completa descripción y comando', 'error');
+function renderChangelog() {
+    const list = document.getElementById('changelog-list');
+    if (!list) return;
+    const entries = state.changelog || [];
+    if (!entries.length) {
+        list.innerHTML = '<div class="mono-muted">Sin cambios registrados.</div>';
         return;
     }
-    state.customSnippets.unshift({ id: 'csnp-' + Date.now(), cat, title, cmd });
-    ['snip-new-title', 'snip-new-cat', 'snip-new-cmd'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    document.getElementById('form-add-snippet').style.display = 'none';
+    list.innerHTML = entries.map(c => `
+        <div class="grade-item-row">
+            <span><span class="mono-muted">[${escapeHtml(c.date)}]</span> ${escapeHtml(c.text)}</span>
+            <button type="button" class="btn-icon" onclick="deleteChangelogEntry('${escapeHtml(c.id)}')">✕</button>
+        </div>
+    `).join('');
+}
+
+function addSnippet() {
+    const title = document.getElementById('snip-title').value.trim();
+    const cmd = document.getElementById('snip-cmd').value.trim();
+    if (!title || !cmd) return;
+    state.snippets.push({ id: 'snp-' + Date.now(), title, cmd });
+    document.getElementById('snip-title').value = '';
+    document.getElementById('snip-cmd').value = '';
+    toggleForm('form-snippet', false);
     saveState();
     renderSnippets();
 }
 
-function deleteCustomSnippet(id) {
-    state.customSnippets = state.customSnippets.filter(s => s.id !== id);
+function deleteSnippet(id) {
+    state.snippets = state.snippets.filter(s => s.id !== id);
     saveState();
     renderSnippets();
 }
 
-function renderSnippets() {
-    const box = document.getElementById('snippet-list-container');
-    if (!box) return;
-    const userVal = document.getElementById('cli-var-user')?.value || 'root';
-    const ipVal = document.getElementById('cli-var-ip')?.value || '192.168.1.10';
-    const portVal = document.getElementById('cli-var-port')?.value || '22';
-    state.cliVars = { user: userVal, ip: ipVal, port: portVal };
+function renderSnippets(persistVars = true) {
+    const userEl = document.getElementById('cli-var-user');
+    const ipEl = document.getElementById('cli-var-ip');
+    const portEl = document.getElementById('cli-var-port');
 
-    const q = (document.getElementById('snippet-search')?.value || '').toLowerCase();
-    const all = [...(state.customSnippets || []).map(s => ({ ...s, isCustom: true })), ...DEFAULT_SNIPPETS];
-    const filtered = all.filter(s => !q || s.title.toLowerCase().includes(q) || s.cat.toLowerCase().includes(q) || s.cmd.toLowerCase().includes(q));
+    const nextVars = {
+        user: userEl ? userEl.value : (state.cliVars?.user || 'admin'),
+        ip: ipEl ? ipEl.value : (state.cliVars?.ip || '192.168.1.50'),
+        port: portEl ? portEl.value : (state.cliVars?.port || '8080')
+    };
 
-    box.innerHTML = filtered.map(s => {
-        const resolved = s.cmd
-            .replace(/\{\{USER\}\}/g, userVal)
-            .replace(/\{\{IP\}\}/g, ipVal)
-            .replace(/\{\{PORT\}\}/g, portVal);
+    const changed = !state.cliVars ||
+        state.cliVars.user !== nextVars.user ||
+        state.cliVars.ip !== nextVars.ip ||
+        state.cliVars.port !== nextVars.port;
+
+    state.cliVars = nextVars;
+    if (changed && persistVars) {
+        saveState();
+    }
+
+    const list = document.getElementById('snippets-list');
+    if (!list) return;
+    const snippets = state.snippets || [];
+    if (!snippets.length) {
+        list.innerHTML = '<div class="mono-muted">Sin snippets guardados.</div>';
+        return;
+    }
+
+    list.innerHTML = snippets.map(s => {
+        const resolved = String(s.cmd || '')
+            .replace(/\{\{USER\}\}/g, nextVars.user || '{{USER}}')
+            .replace(/\{\{IP\}\}/g, nextVars.ip || '{{IP}}')
+            .replace(/\{\{PORT\}\}/g, nextVars.port || '{{PORT}}');
         return `
             <div class="snippet-box">
                 <div>
-                    <div class="mono-muted">[${escapeHtml(s.cat)}] ${escapeHtml(s.title)}</div>
+                    <div class="mono-muted">${escapeHtml(s.title)}</div>
                     <div class="snippet-cmd-text">${escapeHtml(resolved)}</div>
                 </div>
-                <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="copyToClipboard('${escapeHtml(resolved)}', 'Comando copiado')">📋</button>
-                    ${s.isCustom ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${escapeHtml(s.id)}')" aria-label="Eliminar snippet">🗑️</button>` : ''}
+                <div class="form-inline-row">
+                    <button type="button" class="btn-sm btn-cyan" data-cmd="${escapeHtml(resolved)}" onclick="copyTextToClipboard(this.dataset.cmd, 'Snippet copiado')">Copiar</button>
+                    <button type="button" class="btn-icon" onclick="deleteSnippet('${escapeHtml(s.id)}')">✕</button>
                 </div>
             </div>
         `;
@@ -3575,16 +3831,16 @@ function renderSnippets() {
 }
 
 function addBookmark() {
-    const name = document.getElementById('bm-name')?.value.trim() || '';
-    const url = sanitizeUrl(document.getElementById('bm-url')?.value || '');
-    if (!name || !url) {
-        showToast('Nombre y URL válidos requeridos', 'error');
+    const title = document.getElementById('bm-title').value.trim();
+    const url = normalizeExternalUrl(document.getElementById('bm-url').value);
+    if (!title || !url) {
+        showToast('Introduce un título y una URL http/https válida', 'error');
         return;
     }
-    state.bookmarks.unshift({ id: 'bm-' + Date.now(), name, url });
-    document.getElementById('bm-name').value = '';
+    state.bookmarks.push({ id: 'bm-' + Date.now(), title, url });
+    document.getElementById('bm-title').value = '';
     document.getElementById('bm-url').value = '';
-    document.getElementById('form-bookmarks').style.display = 'none';
+    toggleForm('form-bookmark', false);
     saveState();
     renderBookmarks();
 }
@@ -3596,28 +3852,112 @@ function deleteBookmark(id) {
 }
 
 function renderBookmarks() {
-    const ul = document.getElementById('bookmarks-list');
-    if (!ul) return;
-    ul.innerHTML = (state.bookmarks || []).map(b => `
-        <li>
-            <a href="${escapeHtml(b.url)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">🔗 ${escapeHtml(b.name)}</a>
-            <button type="button" class="btn-icon" onclick="deleteBookmark('${escapeHtml(b.id)}')" aria-label="Eliminar enlace">🗑️</button>
-        </li>
-    `).join('');
+    const list = document.getElementById('bookmarks-list');
+    if (!list) return;
+    const bms = state.bookmarks || [];
+    if (!bms.length) {
+        list.innerHTML = '<div class="mono-muted">No hay enlaces rápidos.</div>';
+        return;
+    }
+    list.innerHTML = bms.map(b => {
+        const safeUrl = normalizeExternalUrl(b.url);
+        if (!safeUrl) return '';
+        return `
+            <div class="grade-item-row">
+                <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">${escapeHtml(b.title)}</a>
+                <button type="button" class="btn-icon" onclick="deleteBookmark('${escapeHtml(b.id)}')">✕</button>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderDevLabAll() {
+    renderServers();
+    renderChangelog();
+    const userEl = document.getElementById('cli-var-user');
+    const ipEl = document.getElementById('cli-var-ip');
+    const portEl = document.getElementById('cli-var-port');
+    if (userEl) userEl.value = state.cliVars?.user || '';
+    if (ipEl) ipEl.value = state.cliVars?.ip || '';
+    if (portEl) portEl.value = state.cliVars?.port || '';
+    renderSnippets(false);
+    renderBookmarks();
 }
 
 /* ============================================================================
-   11. BUSCADOR GLOBAL, RESUMEN DIARIO, ATAJOS Y EXPORT/IMPORT
+   MODALES GENÉRICOS, BÚSQUEDA GLOBAL, RESUMEN & ATAJOS
    ============================================================================ */
+function toggleForm(id, forceState = null) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const isVisible = el.style.display === 'block';
+    const next = forceState !== null ? forceState : !isVisible;
+    el.style.display = next ? 'block' : 'none';
+}
+
+function openEditModal(title, fields, onSave) {
+    const modal = document.getElementById('edit-item-modal');
+    const titleEl = document.getElementById('edit-modal-title');
+    const fieldsEl = document.getElementById('edit-modal-fields');
+    if (!modal || !fieldsEl) return;
+
+    titleEl.textContent = title;
+    editingContext = { fields, onSave };
+
+    fieldsEl.innerHTML = fields.map(f => {
+        const fieldId = `edit-field-${escapeHtml(f.key)}`;
+        if (f.type === 'select') {
+            return `
+                <label class="mono-muted">${escapeHtml(f.label)}
+                    <select id="${fieldId}" class="w-full mt-4">
+                        ${(f.options || []).map(opt => `<option value="${escapeHtml(opt.value)}" ${String(opt.value) === String(f.value) ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+                    </select>
+                </label>
+            `;
+        }
+        return `
+            <label class="mono-muted">${escapeHtml(f.label)}
+                <input type="${escapeHtml(f.type || 'text')}" id="${fieldId}" value="${escapeHtml(f.value ?? '')}" class="w-full mt-4" onkeydown="if(event.key==='Enter'){event.preventDefault();saveEditedItem();}">
+            </label>
+        `;
+    }).join('');
+
+    modal.style.display = 'flex';
+    const firstInput = fieldsEl.querySelector('input, select');
+    if (firstInput) firstInput.focus();
+}
+
+function closeEditModal() {
+    editingContext = null;
+    const modal = document.getElementById('edit-item-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function saveEditedItem() {
+    if (!editingContext) return;
+    const values = {};
+    editingContext.fields.forEach(f => {
+        const el = document.getElementById(`edit-field-${f.key}`);
+        values[f.key] = el ? el.value : '';
+    });
+    const ok = editingContext.onSave(values);
+    if (ok !== false) {
+        closeEditModal();
+    }
+}
+
+/* Búsqueda Global (Ctrl+K) */
+let globalSearchMatches = [];
+let globalSearchIndex = 0;
+
 function openGlobalSearch() {
     const modal = document.getElementById('global-search-modal');
-    const inp = document.getElementById('global-search-input');
-    if (!modal || !inp) return;
+    const input = document.getElementById('global-search-input');
+    if (!modal || !input) return;
     modal.style.display = 'flex';
-    inp.value = '';
-    selectedSearchIndex = -1;
-    filterGlobalSearch();
-    inp.focus();
+    input.value = '';
+    runGlobalSearch('');
+    input.focus();
 }
 
 function closeGlobalSearch() {
@@ -3625,572 +3965,313 @@ function closeGlobalSearch() {
     if (modal) modal.style.display = 'none';
 }
 
-function filterGlobalSearch() {
-    const q = (document.getElementById('global-search-input')?.value || '').trim().toLowerCase();
+function runGlobalSearch(query) {
+    const q = String(query || '').trim().toLowerCase();
     const listEl = document.getElementById('global-search-results');
     if (!listEl) return;
 
-    const results = [];
-    (state.tasks || []).forEach(t => {
-        if (!q || t.text.toLowerCase().includes(q)) {
-            results.push({ type: 'Tarea', title: t.text, action: () => { switchWorkspace('cockpit'); closeGlobalSearch(); } });
-        }
-    });
-    (state.deliveries || []).forEach(d => {
-        if (!q || d.title.toLowerCase().includes(q) || d.subject.toLowerCase().includes(q)) {
-            results.push({ type: d.type, title: `${d.title} (${d.subject})`, action: () => { switchWorkspace('cockpit'); closeGlobalSearch(); } });
-        }
-    });
-    (state.studio.projects || []).forEach(p => {
-        if (!q || p.title.toLowerCase().includes(q)) {
-            results.push({ type: 'Code Studio', title: p.title, action: () => { switchWorkspace('studio'); loadStudioSavedProject(p.id); closeGlobalSearch(); } });
-        }
-    });
-    (state.studyHub.flashcards || []).forEach(f => {
-        if (!q || f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q)) {
-            results.push({ type: 'Flashcard', title: `${f.subject}: ${f.q}`, action: () => { switchWorkspace('academy'); setStudyHubTab('flashcards'); closeGlobalSearch(); } });
-        }
-    });
-    (state.servers || []).forEach(s => {
-        if (!q || s.name.toLowerCase().includes(q) || s.ip.toLowerCase().includes(q)) {
-            results.push({ type: 'Servidor', title: `${s.name} (${s.ip})`, action: () => { switchWorkspace('devlab'); closeGlobalSearch(); } });
-        }
-    });
+    const pool = [
+        { type: 'Acción', label: 'Ir a Cockpit Diario', action: () => switchWorkspace('cockpit') },
+        { type: 'Acción', label: 'Abrir Live Code Studio', action: () => switchWorkspace('studio') },
+        { type: 'Acción', label: 'Abrir Academia (Kanban / Notas)', action: () => switchWorkspace('academia') },
+        { type: 'Acción', label: 'Abrir Dev & SysAdmin Toolbox', action: () => switchWorkspace('devlab') },
+        { type: 'Acción', label: 'Editar Horario Semanal', action: () => openScheduleModal() },
+        ...(state.tasks || []).map(t => ({
+            type: 'Tarea',
+            label: t.text,
+            action: () => switchWorkspace('cockpit')
+        })),
+        ...(state.deliveries || []).map(d => ({
+            type: 'Entrega',
+            label: `${d.title} (${d.subject})`,
+            action: () => switchWorkspace('cockpit')
+        })),
+        ...(state.snippets || []).map(s => ({
+            type: 'Snippet',
+            label: `${s.title}: ${s.cmd}`,
+            action: () => switchWorkspace('devlab')
+        })),
+        ...(state.bookmarks || []).map(b => ({
+            type: 'Enlace',
+            label: b.title,
+            action: () => {
+                const safe = normalizeExternalUrl(b.url);
+                if (safe) window.open(safe, '_blank', 'noopener,noreferrer');
+            }
+        }))
+    ];
 
-    globalSearchMatches = results.slice(0, 20);
-    if (globalSearchMatches.length === 0) {
-        listEl.innerHTML = '<li class="mono-muted">Sin resultados coincidentes.</li>';
+    globalSearchMatches = q
+        ? pool.filter(item => item.label.toLowerCase().includes(q) || item.type.toLowerCase().includes(q))
+        : pool.slice(0, 10);
+    globalSearchIndex = 0;
+    renderGlobalSearchResults();
+}
+
+function renderGlobalSearchResults() {
+    const listEl = document.getElementById('global-search-results');
+    if (!listEl) return;
+    if (!globalSearchMatches.length) {
+        listEl.innerHTML = '<li class="mono-muted">Sin resultados.</li>';
         return;
     }
-
-    listEl.innerHTML = globalSearchMatches.map((r, idx) => `
-        <li class="search-result-item ${idx === selectedSearchIndex ? 'selected' : ''}" onclick="executeGlobalSearchMatch(${idx})">
-            <span>${escapeHtml(r.title)}</span>
-            <span class="badge-version">${escapeHtml(r.type)}</span>
+    listEl.innerHTML = globalSearchMatches.map((m, idx) => `
+        <li class="search-result-item ${idx === globalSearchIndex ? 'selected' : ''}" onclick="executeGlobalSearchItem(${idx})">
+            <span>${escapeHtml(m.label)}</span>
+            <span class="badge-version">${escapeHtml(m.type)}</span>
         </li>
     `).join('');
 }
 
-function executeGlobalSearchMatch(idx) {
+function executeGlobalSearchItem(idx) {
     const item = globalSearchMatches[idx];
+    closeGlobalSearch();
     if (item && typeof item.action === 'function') item.action();
 }
 
 function handleGlobalSearchKeydown(event) {
     if (event.key === 'ArrowDown') {
         event.preventDefault();
-        selectedSearchIndex = Math.min(globalSearchMatches.length - 1, selectedSearchIndex + 1);
-        filterGlobalSearch();
+        if (globalSearchMatches.length) {
+            globalSearchIndex = (globalSearchIndex + 1) % globalSearchMatches.length;
+            renderGlobalSearchResults();
+        }
     } else if (event.key === 'ArrowUp') {
         event.preventDefault();
-        selectedSearchIndex = Math.max(0, selectedSearchIndex - 1);
-        filterGlobalSearch();
-    } else if (event.key === 'Enter' && selectedSearchIndex >= 0) {
+        if (globalSearchMatches.length) {
+            globalSearchIndex = (globalSearchIndex - 1 + globalSearchMatches.length) % globalSearchMatches.length;
+            renderGlobalSearchResults();
+        }
+    } else if (event.key === 'Enter') {
         event.preventDefault();
-        executeGlobalSearchMatch(selectedSearchIndex);
+        executeGlobalSearchItem(globalSearchIndex);
     }
-}
-
-function generateDailySummaryModal() {
-    const today = getTodayKey();
-    const focusMins = state.stats.dailyHistory?.[today] ?? state.stats.focusMinutesToday ?? 0;
-    const doneTasks = state.tasks.filter(t => t.done);
-    const pendingTasks = state.tasks.filter(t => !t.done);
-    const md = [
-        `# 📊 Resumen de Jornada (${today})`,
-        `- **Tiempo de enfoque:** ${focusMins} min`,
-        `- **Racha actual:** ${state.stats.streakDays || 0} días`,
-        `- **Tareas completadas (${doneTasks.length}):**`,
-        ...(doneTasks.length ? doneTasks.map(t => `  - [x] ${t.text}`) : ['  - Ninguna todavía']),
-        `- **Tareas pendientes (${pendingTasks.length}):**`,
-        ...(pendingTasks.length ? pendingTasks.map(t => `  - [ ] ${t.text}`) : ['  - Todo al día'])
-    ].join('\n');
-
-    const out = document.getElementById('daily-summary-output');
-    const modal = document.getElementById('daily-summary-modal');
-    if (out) out.value = md;
-    if (modal) modal.style.display = 'flex';
-}
-
-function closeDailySummaryModal() {
-    const modal = document.getElementById('daily-summary-modal');
-    if (modal) modal.style.display = 'none';
 }
 
 function openShortcutsModal() {
-    const m = document.getElementById('shortcuts-modal');
-    if (m) m.style.display = 'flex';
+    document.getElementById('shortcuts-modal').style.display = 'flex';
 }
 
 function closeShortcutsModal() {
-    const m = document.getElementById('shortcuts-modal');
-    if (m) m.style.display = 'none';
+    document.getElementById('shortcuts-modal').style.display = 'none';
+}
+
+function showDailySummaryModal() {
+    const pendingTasks = (state.tasks || []).filter(t => !t.done).length;
+    const pendingDeliv = (state.deliveries || []).filter(d => !d.completed).length;
+    const weatherStr = state.weather?.data ? ` · Clima: ${state.weather.data.temp}°C` : '';
+    showToast(
+        `Hoy: ${state.stats.completedPomos || 0} ciclos (${state.stats.focusMinutesToday || 0}m) · ${pendingTasks} tareas y ${pendingDeliv} entregas pendientes${weatherStr}`,
+        'info'
+    );
 }
 
 function closeAllModals() {
-    document.querySelectorAll('.modal-overlay').forEach(m => { m.style.display = 'none'; });
-}
-
-function exportData() {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `devworkspace-backup-${getTodayKey()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Backup JSON descargado', 'success');
-}
-
-function importData(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-        try {
-            const parsed = JSON.parse(e.target.result);
-            state = mergeState(createDefaultState(), parsed);
-            saveState();
-            renderAll();
-            showToast('Backup importado correctamente', 'success');
-        } catch (_) {
-            showToast('Archivo JSON inválido', 'error');
-        }
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-}
-
-function resetWorkspacePrompt() {
-    if (!confirm('¿Vaciar todos los datos locales de DevWorkspace y restaurar valores base?')) return;
-    const prev = structuredClone(state);
-    state = createDefaultState();
-    saveState();
-    renderAll();
-    showToast('Workspace restaurado', 'info', registerUndo('restaurar workspace', () => {
-        state = prev;
-        saveState();
-        renderAll();
-    }));
-}
-
-/* ============================================================================
-   12. SINCRONIZACIÓN FIREBASE CLOUD
-   ============================================================================ */
-function initFirebaseCloud() {
-    const cfg = window.DEVWORKSPACE_FIREBASE_CONFIG;
-    if (!cfg || !cfg.apiKey) {
-        setCloudSyncStatus('local');
-        return;
-    }
-    try {
-        const app = initializeApp(cfg);
-        auth = getAuth(app);
-        db = getFirestore(app);
-
-        onAuthStateChanged(auth, async user => {
-            currentUser = user;
-            if (unsubscribeFirestore) {
-                unsubscribeFirestore();
-                unsubscribeFirestore = null;
-            }
-            if (user) {
-                setCloudSyncStatus('syncing');
-                await initialCloudMerge(user.uid);
-                subscribeToCloudDoc(user.uid);
-            } else {
-                setCloudSyncStatus('local');
-            }
-            renderUserProfile();
-        });
-    } catch (e) {
-        setCloudSyncStatus('error', e.message);
-    }
-}
-
-async function initialCloudMerge(uid) {
-    if (!db) return;
-    try {
-        const ref = doc(db, 'workspaces', uid);
-        const snap = await getDoc(ref);
-        if (snap.exists()) {
-            const remote = snap.data()?.state;
-            if (remote && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
-                state = mergeState(createDefaultState(), remote);
-                persistLocalDebounced();
-                renderAll();
-            } else {
-                await pushStateToCloud(false);
-            }
-        } else {
-            await pushStateToCloud(false);
-        }
-        setCloudSyncStatus('synced');
-    } catch (e) {
-        setCloudSyncStatus('error', e.message);
-    }
-}
-
-function subscribeToCloudDoc(uid) {
-    if (!db) return;
-    const ref = doc(db, 'workspaces', uid);
-    unsubscribeFirestore = onSnapshot(ref, snap => {
-        if (suppressNextCloudSnapshot) {
-            suppressNextCloudSnapshot = false;
-            return;
-        }
-        if (!snap.exists()) return;
-        const remote = snap.data()?.state;
-        if (remote && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
-            state = mergeState(createDefaultState(), remote);
-            persistLocalDebounced();
-            renderAll();
-            setCloudSyncStatus('synced');
-        }
-    }, err => {
-        setCloudSyncStatus('error', err.message);
-    });
-}
-
-async function pushStateToCloud(manual = false) {
-    if (!currentUser || !db) return;
-    try {
-        setCloudSyncStatus('syncing');
-        suppressNextCloudSnapshot = true;
-        const ref = doc(db, 'workspaces', currentUser.uid);
-        await setDoc(ref, { state, updatedAt: state.updatedAt || Date.now() }, { merge: true });
-        setCloudSyncStatus('synced');
-        if (manual) showToast('Sincronizado con Firebase Cloud', 'success');
-    } catch (e) {
-        suppressNextCloudSnapshot = false;
-        setCloudSyncStatus('error', e.message);
-        if (manual) showToast(`Error al sincronizar: ${e.message}`, 'error');
-    }
-}
-
-function renderUserProfile() {
-    const widget = document.getElementById('user-profile-widget');
-    const loginBtn = document.getElementById('btn-cloud-login');
-    const nameEl = document.getElementById('user-name');
-    const badgeEl = document.getElementById('cloud-sync-indicator');
-    const lastEl = document.getElementById('cloud-last-sync');
-
-    if (currentUser) {
-        widget?.classList.remove('is-hidden');
-        loginBtn?.classList.add('is-hidden');
-        if (nameEl) nameEl.textContent = currentUser.email || 'Usuario Cloud';
-        if (badgeEl) {
-            badgeEl.className = 'sync-badge';
-            if (cloudSyncStatus === 'syncing') {
-                badgeEl.textContent = 'Sincronizando...';
-                badgeEl.classList.add('sync-saving');
-            } else if (cloudSyncStatus === 'error') {
-                badgeEl.textContent = 'Error Sync';
-                badgeEl.classList.add('sync-error');
-            } else {
-                badgeEl.textContent = 'Cloud OK';
-            }
-        }
-        if (lastEl) lastEl.textContent = formatSyncTimestamp(lastCloudSyncAt);
-    } else {
-        widget?.classList.add('is-hidden');
-        loginBtn?.classList.remove('is-hidden');
-    }
-}
-
-function openAuthModal() {
-    const m = document.getElementById('auth-modal');
-    if (m) m.style.display = 'flex';
-}
-
-function closeAuthModal() {
-    const m = document.getElementById('auth-modal');
-    if (m) m.style.display = 'none';
-}
-
-function toggleAuthMode() {
-    isAuthRegisterMode = !isAuthRegisterMode;
-    const btn = document.getElementById('auth-main-btn');
-    const title = document.getElementById('auth-title');
-    if (btn) btn.textContent = isAuthRegisterMode ? '✨ Crear Cuenta Cloud' : '🔑 Iniciar Sesión';
-    if (title) title.textContent = isAuthRegisterMode ? 'Registro DevWorkspace Cloud' : 'DevWorkspace Cloud';
-}
-
-async function handleEmailAuth() {
-    if (!auth) {
-        showToast('Firebase no disponible en este entorno', 'error');
-        return;
-    }
-    const email = document.getElementById('auth-email')?.value.trim() || '';
-    const pass = document.getElementById('auth-password')?.value || '';
-    if (!email || !pass) {
-        showToast('Introduce correo y contraseña', 'error');
-        return;
-    }
-    try {
-        if (isAuthRegisterMode) {
-            await createUserWithEmailAndPassword(auth, email, pass);
-            showToast('Cuenta creada y conectada', 'success');
-        } else {
-            await signInWithEmailAndPassword(auth, email, pass);
-            showToast('Sesión iniciada', 'success');
-        }
-        closeAuthModal();
-    } catch (e) {
-        showToast(`Error Auth: ${e.message}`, 'error');
-    }
-}
-
-async function sendPasswordReset() {
-    if (!auth) return;
-    const email = document.getElementById('auth-email')?.value.trim() || '';
-    if (!email) {
-        showToast('Escribe tu correo arriba primero', 'error');
-        return;
-    }
-    try {
-        await sendPasswordResetEmail(auth, email);
-        showToast('Correo de recuperación enviado', 'success');
-    } catch (e) {
-        showToast(`Error: ${e.message}`, 'error');
-    }
-}
-
-async function logoutUser() {
-    if (!auth) return;
-    await signOut(auth);
-    showToast('Sesión cerrada (modo local activo)', 'info');
-}
-
-function continueAsGuest() {
+    closeEditModal();
+    closeScheduleModal();
+    closeSnapshotsModal();
+    closeGlobalSearch();
+    closeShortcutsModal();
     closeAuthModal();
-    showToast('Trabajando en Modo Local', 'info');
-}
-
-/* ============================================================================
-   13. PWA SERVICE WORKER, ATAJOS GLOBALES Y ARRANQUE
-   ============================================================================ */
-function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./service-worker.js').then(reg => {
-        swRegistration = reg;
-        if (reg.waiting) {
-            document.getElementById('sw-update-banner')?.classList.remove('is-hidden');
-        }
-        reg.addEventListener('updatefound', () => {
-            const nw = reg.installing;
-            if (!nw) return;
-            nw.addEventListener('statechange', () => {
-                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                    document.getElementById('sw-update-banner')?.classList.remove('is-hidden');
-                }
-            });
-        });
-    }).catch(() => {});
-}
-
-function applyServiceWorkerUpdate() {
-    if (swRegistration && swRegistration.waiting) {
-        swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
-        window.location.reload();
-    }
-}
-
-async function installApp() {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    document.getElementById('app-install-button')?.classList.add('is-hidden');
 }
 
 function initGlobalKeyboardShortcuts() {
-    document.addEventListener('keydown', e => {
-        const tag = (e.target?.tagName || '').toLowerCase();
-        const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+    document.addEventListener('keydown', event => {
+        const tag = document.activeElement?.tagName;
+        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-            e.preventDefault();
-            openGlobalSearch();
-            return;
-        }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !isTyping) {
-            e.preventDefault();
-            switchWorkspace('cockpit');
-            document.getElementById('task-text')?.focus();
-            return;
-        }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && !isTyping) {
-            e.preventDefault();
-            if (state.pomodoro.running) stopPomodoro();
-            else startCustomPomodoro('focus');
-            return;
-        }
-        if (e.altKey && e.key.toLowerCase() === 'z') {
-            e.preventDefault();
-            toggleZenMode();
-            return;
-        }
-        if (e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
-            e.preventDefault();
-            const map = { '1': 'cockpit', '2': 'studio', '3': 'academy', '4': 'devlab', '5': 'fonts' };
-            switchWorkspace(map[e.key]);
-            return;
-        }
-        if (e.key === 'Escape') {
+        if (event.key === 'Escape') {
             closeAllModals();
             return;
         }
-        if (e.key === '?' && !isTyping) {
+
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            openGlobalSearch();
+            return;
+        }
+
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n' && !isTyping) {
+            event.preventDefault();
+            switchWorkspace('cockpit');
+            document.getElementById('new-task-input')?.focus();
+            return;
+        }
+
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p' && !isTyping) {
+            event.preventDefault();
+            if (state.pomodoro.running) pausePomodoro();
+            else startCustomPomodoro();
+            return;
+        }
+
+        if (event.altKey && ['1', '2', '3', '4', '5'].includes(event.key)) {
+            event.preventDefault();
+            const map = { '1': 'cockpit', '2': 'studio', '3': 'academia', '4': 'devlab', '5': 'fonts' };
+            switchWorkspace(map[event.key]);
+            return;
+        }
+
+        if (event.altKey && event.key.toLowerCase() === 'z') {
+            event.preventDefault();
+            toggleZenMode();
+            return;
+        }
+
+        if (event.key === '?' && !isTyping) {
+            event.preventDefault();
             openShortcutsModal();
         }
     });
 }
 
-function bindEditorListeners() {
-    const scratchpad = document.getElementById('scratchpad');
-    if (scratchpad) {
-        scratchpad.value = state.notes.tabs[state.notes.activeTab] || '';
-        updateScratchpadMetrics();
-        scratchpad.addEventListener('input', () => {
-            state.notes.tabs[state.notes.activeTab] = scratchpad.value;
-            updateScratchpadMetrics();
-            saveState();
-        });
+/* ============================================================================
+   UTILIDADES COMUNES, SERVICE WORKER & ARRANQUE
+   ============================================================================ */
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function copyTextToClipboard(text, successMsg = 'Copiado') {
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text)
+            .then(() => showToast(successMsg, 'success'))
+            .catch(() => fallbackCopy(text, successMsg));
+    } else {
+        fallbackCopy(text, successMsg);
     }
+}
 
-    const sticky = document.getElementById('sticky-note-input');
-    if (sticky) {
-        sticky.value = state.notes.sticky || '';
-        sticky.addEventListener('input', () => {
-            state.notes.sticky = sticky.value;
-            saveState();
-        });
+function fallbackCopy(text, successMsg) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+        document.execCommand('copy');
+        showToast(successMsg, 'success');
+    } catch (_) {
+        showToast('No se pudo copiar al portapapeles', 'error');
     }
+    ta.remove();
+}
 
-    ['code-html', 'code-css', 'code-js'].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.addEventListener('input', scheduleStudioAutoRun);
-        el.addEventListener('keydown', e => {
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                const start = el.selectionStart;
-                const end = el.selectionEnd;
-                el.value = el.value.slice(0, start) + '  ' + el.value.slice(end);
-                el.selectionStart = el.selectionEnd = start + 2;
-                scheduleStudioAutoRun();
-            }
+function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./service-worker.js').then(reg => {
+        reg.addEventListener('updatefound', () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', () => {
+                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                    persistLocalDebounced.flush();
+                    nw.postMessage({ type: 'SKIP_WAITING' });
+                }
+            });
         });
-    });
-
-    window.addEventListener('message', event => {
-        if (event.data && event.data.source === 'devworkspace-studio') {
-            appendStudioConsole(event.data.level || 'log', event.data.msg || '');
-        }
-    });
-
-    document.getElementById('theme-select')?.addEventListener('change', e => applyTheme(e.target.value));
-    window.addEventListener('online', updateConnectionStatus);
-    window.addEventListener('offline', updateConnectionStatus);
-    window.addEventListener('beforeinstallprompt', e => {
-        e.preventDefault();
-        deferredInstallPrompt = e;
-        document.getElementById('app-install-button')?.classList.remove('is-hidden');
-    });
+    }).catch(() => { /* ignorar en entornos sin SW */ });
 }
 
 function renderAll() {
-    syncAppearanceInputs();
-    applyAppearanceSettings();
-    rebuildGoogleFontsStylesheet();
-    applyTheme(state.theme);
-    applyDensityMode();
-    applyZenMode();
-    applyPresentationMode();
+    renderUserWidget();
+    applyTheme(state.ui.theme || 'cyberpunk');
+    setUiScale(state.ui.uiScale || 100);
+    applyFontsToDocument();
 
-    const presetSel = document.getElementById('workspace-preset-select');
-    if (presetSel) presetSel.value = state.preset || 'default';
+    document.body.classList.toggle('zen-mode-active', Boolean(state.ui.zenMode));
+    document.getElementById('btn-zen-mode')?.classList.toggle('active', Boolean(state.ui.zenMode));
+    document.body.classList.toggle('presentation-mode-active', Boolean(state.ui.presentationMode));
+    document.getElementById('btn-presentation-mode')?.classList.toggle('active', Boolean(state.ui.presentationMode));
+    document.body.classList.toggle('density-compact', Boolean(state.ui.compactMode));
+    document.getElementById('btn-density-mode')?.classList.toggle('active', Boolean(state.ui.compactMode));
 
-    switchWorkspace(state.activeWorkspace || 'cockpit');
+    const profSel = document.getElementById('view-profile-select');
+    if (profSel) profSel.value = state.ui.viewProfile || 'default';
+
+    document.querySelectorAll('[data-dfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.dfilter === (state.deliveriesFilter || 'all'));
+    });
+    document.querySelectorAll('[data-tfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tfilter === (state.taskFilter || 'all'));
+    });
+    document.querySelectorAll('[data-bfilter]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.bfilter === (state.taskBlockFilter || 'all'));
+    });
+    const sortSel = document.getElementById('task-sort-select');
+    if (sortSel) sortSel.value = state.taskSort || 'manual';
+
     renderScheduleWidget();
-    setDeliveriesFilter(state.deliveriesFilter || 'all');
-    setTaskFilter(state.taskFilter || 'all');
-    const blockSel = document.getElementById('task-block-filter');
-    if (blockSel) blockSel.value = state.taskBlockFilter || 'all';
+    renderDeliveries();
     renderTasks();
-    populatePomodoroTaskSelect();
     renderPomodoroDisplay();
-    updateAudioUi();
+    populatePomodoroTaskSelect();
     renderStatsAndChart();
 
-    setNotesTab(state.notes.activeTab || 'general');
-    const sticky = document.getElementById('sticky-note-input');
-    if (sticky) sticky.value = state.notes.sticky || '';
+    const activeNoteTab = state.notes?.activeTab || 'general';
+    document.querySelectorAll('[data-ntab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ntab === activeNoteTab);
+    });
+    const notesArea = document.getElementById('notes-input');
+    if (notesArea) notesArea.value = state.notes?.tabs?.[activeNoteTab] || '';
+    const stickyArea = document.getElementById('sticky-note-input');
+    if (stickyArea) stickyArea.value = state.notes?.sticky || '';
+    updateNotesMetrics();
+    if (markdownPreviewActive) renderMarkdownPreview();
 
-    document.getElementById('studio-project-title').value = state.studio.projectTitle || 'Mi Proyecto Web';
-    document.getElementById('code-html').value = state.studio.html || '';
-    document.getElementById('code-css').value = state.studio.css || '';
-    document.getElementById('code-js').value = state.studio.js || '';
-    switchStudioEditorTab(state.studio.activeTab || 'html');
-    populateStudioFontSelect();
-    runStudioPreview();
+    syncStudioEditorsFromState();
+    switchStudioTab(state.studio?.activeTab || 'html');
+    renderAcademiaAll();
+    renderDevLabAll();
+    renderFontsStudio();
+    updateNotifButtonState();
+    updateConnectionStatus();
 
-    document.getElementById('btn-exam-cram-mode')?.classList.toggle('active', Boolean(state.examCramMode));
-    renderKanban();
-    renderGradesSubjects();
-    setStudyHubTab(state.studyHub.activeTab || 'flashcards');
-    renderFlashcards();
-    renderBugLogs();
-    renderClassDoubts();
-    renderTeamProjects();
-
-    setToolboxTab(state.toolboxTab || 'format');
-    updateChmodCalc();
-    explainCronExpr();
-    renderServers();
-    renderInfraChangelog();
-    renderSnippets();
-    renderBookmarks();
-    renderGoogleFontsFavorites();
-    updateFontPlaygroundStyle();
-    updateStorageBadge();
-    renderUserProfile();
+    const ws = state.ui.workspace || 'cockpit';
+    document.querySelectorAll('.ws-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ws === ws);
+    });
+    document.querySelectorAll('.workspace-view').forEach(sec => {
+        sec.classList.toggle('active', sec.id === `ws-${ws}`);
+    });
 }
 
-/* Exponer funciones globales usadas por handlers inline en index.html */
+window.addEventListener('message', event => {
+    if (event.data?.source === 'devworkspace-studio') {
+        appendStudioConsole(event.data.level || 'log', event.data.text || '');
+    }
+});
+
+window.addEventListener('online', updateConnectionStatus);
+window.addEventListener('offline', updateConnectionStatus);
+window.addEventListener('beforeunload', () => {
+    persistLocalDebounced.flush();
+});
+
 Object.assign(window, {
-    forceCloudSyncNow,
-    logoutUser,
-    openAuthModal,
-    closeAuthModal,
-    toggleAuthMode,
-    handleEmailAuth,
-    sendPasswordReset,
-    continueAsGuest,
     switchWorkspace,
-    openGlobalSearch,
-    closeGlobalSearch,
-    filterGlobalSearch,
-    executeGlobalSearchMatch,
-    handleGlobalSearchKeydown,
-    togglePresentationMode,
+    applyViewProfile,
+    applyTheme,
+    updateCustomThemeFromPickers,
+    resetCustomTheme,
+    exportCustomThemeJson,
+    importCustomThemeJson,
+    setUiScale,
     toggleZenMode,
-    openShortcutsModal,
-    closeShortcutsModal,
-    installApp,
-    syncRealTimeNetwork,
-    applyServiceWorkerUpdate,
-    applyWorkspacePreset,
-    toggleWeatherWidget,
-    generateDailySummaryModal,
-    closeDailySummaryModal,
+    togglePresentationMode,
     toggleDensityMode,
-    openSnapshotsModal,
-    closeSnapshotsModal,
-    createManualSnapshot,
-    restoreSnapshot,
-    deleteSnapshot,
+    addCustomGoogleFont,
+    quickLoadFont,
+    applyFontAssignment,
+    removeLoadedFont,
+    updateFontPreview,
+    syncRealTimeNetwork,
     toggleScheduleViewMode,
     openScheduleModal,
     closeScheduleModal,
@@ -4200,156 +4281,165 @@ Object.assign(window, {
     clearSchedule,
     exportScheduleJson,
     importScheduleJson,
-    enableDeadlineNotifications,
-    toggleForm,
     setDeliveriesFilter,
     addDelivery,
     toggleDeliveryDone,
-    editDelivery,
     deleteDelivery,
-    exportTasksMarkdown,
+    editDelivery,
+    requestNotificationPermission,
     setTaskFilter,
     setTaskBlockFilter,
     setTaskSort,
     addTask,
     toggleTaskDone,
-    editTask,
     deleteTask,
-    addTaskSubtask,
-    toggleTaskSubtask,
-    deleteTaskSubtask,
-    setPomodoroLinkedTask,
+    editTask,
+    addSubtask,
+    toggleSubtask,
+    deleteSubtask,
+    clearCompletedTasks,
+    exportTasksMarkdown,
+    setPomodoroMode,
+    updatePomodoroDurations,
     startCustomPomodoro,
-    stopPomodoro,
-    toggleNoiseGenerator,
-    handleAudioTypeChange,
-    updateAudioVolume,
-    toggleScratchpadPreview,
-    toggleScratchpadFind,
-    openNoteHistoryModal,
-    closeNoteHistoryModal,
-    saveNoteRevisionManual,
-    restoreNoteRevision,
-    setNotesTab,
-    wrapScratchpadSelection,
-    insertNoteTemplate,
-    insertNoteTimestamp,
-    insertNoteCodeBlock,
-    toolCopy,
-    toolDownload,
-    replaceInScratchpad,
-    copyStickyNote,
+    pausePomodoro,
+    resetPomodoro,
+    logCompletedPomodoro,
+    changeAmbientSound,
+    setAmbientVolume,
+    switchNoteTab,
+    handleNotesInput,
+    handleStickyInput,
     clearStickyNote,
+    formatNoteSelection,
+    insertNoteTemplate,
+    insertTimestamp,
+    insertCodeBlock,
+    replaceInCurrentNote,
+    toggleMarkdownPreview,
+    openNoteHistoryModal,
+    copyNotes,
+    downloadNotes,
+    switchStudioTab,
+    handleStudioCodeInput,
+    handleEditorTab,
+    toggleStudioAutoRun,
+    setStudioEditorFont,
     loadStudioTemplate,
-    injectStudioCdn,
-    applyFontToStudioPreview,
     runStudioPreview,
+    clearStudioConsole,
     formatStudioCode,
-    saveStudioProject,
-    exportStudioSingleHtml,
-    importStudioHtmlFile,
+    setPreviewViewport,
     toggleStudioFullscreen,
-    switchStudioEditorTab,
-    inspectStudioDomStructure,
+    inspectStudioDom,
+    saveStudioProject,
+    toggleStudioSavedProjects,
     loadStudioSavedProject,
     deleteStudioSavedProject,
-    setStudioViewport,
-    renderStudioConsole,
-    clearStudioConsole,
-    toggleExamCramFilter,
-    addKanbanTask,
-    moveKanbanTask,
-    deleteKanbanTask,
+    exportStudioHtmlFile,
+    importStudioHtmlFile,
+    toggleExamReviewMode,
+    addKanbanItem,
+    moveKanbanItem,
+    deleteKanbanItem,
     handleKanbanDragStart,
     handleKanbanDragEnd,
+    handleKanbanDragOver,
+    handleKanbanDragLeave,
+    handleKanbanDrop,
     addGradeSubject,
     addGradeItem,
     deleteGradeItem,
     deleteGradeSubject,
-    exportStudyHubMarkdown,
-    setStudyHubTab,
-    renderFlashcards,
+    switchStudyHubTab,
     addFlashcard,
-    flipCurrentFlashcard,
-    markFlashcardStatus,
+    flipFlashcard,
     nextFlashcard,
+    prevFlashcard,
+    markFlashcardStatus,
     deleteCurrentFlashcard,
-    renderBugLogs,
+    renderFlashcards,
     addBugLog,
     deleteBugLog,
-    addClassDoubt,
+    addDoubt,
     toggleDoubtResolved,
-    deleteClassDoubt,
+    deleteDoubt,
     calculateStudyPlan,
-    addTeamProject,
-    deleteTeamProject,
-    setToolboxTab,
+    addProject,
+    deleteProject,
+    switchToolboxTool,
+    tbCopyOutput,
     tbFormatJson,
-    tbJsonToCsv,
-    tbCsvToJson,
     tbFormatSql,
-    copyElementValue,
-    tbEncodeAction,
+    tbBase64,
+    tbUrlEncode,
     tbDecodeJwt,
-    tbComputeHashes,
-    runRegexTester,
-    runSimpleDiff,
-    calculateSubnet,
+    tbGenerateSha256,
+    tbTestRegex,
+    tbComputeDiff,
+    tbCalcSubnet,
     convertNumberBase,
-    updateChmodCalc,
-    copyChmodCmd,
-    explainCronExpr,
-    generateMockUsers,
+    calcChmod,
+    tbExplainCron,
+    tbCsvToJson,
+    tbJsonToCsv,
+    generateMockUser,
     generateUuidsAndDni,
-    generateSecurePassword,
-    loadBoilerplate,
-    exportServersJson,
-    renderServers,
+    generateStrongPassword,
+    generateDockerFiles,
     addServer,
     deleteServer,
-    addInfraChangelog,
-    addCustomSnippet,
-    deleteCustomSnippet,
+    addChangelogEntry,
+    deleteChangelogEntry,
+    addSnippet,
+    deleteSnippet,
     renderSnippets,
     addBookmark,
     deleteBookmark,
-    loadGoogleFontByName,
-    saveGoogleFontFavorite,
-    quickLoadGoogleFont,
-    removeGoogleFontFavorite,
-    updateFontPlaygroundStyle,
-    applyLoadedFontToUi,
-    applyLoadedFontToStudio,
-    updateAppearanceSettings,
-    previewCustomThemeColors,
-    activateCustomTheme,
-    exportCustomThemeJson,
-    importCustomThemeJson,
-    resetAppearanceDefaults,
-    closeEditItemModal,
-    saveEditItemModal,
-    resetWorkspacePrompt,
+    toggleForm,
+    closeEditModal,
+    saveEditedItem,
+    openSnapshotsModal,
+    closeSnapshotsModal,
+    createManualSnapshot,
+    restoreSnapshot,
+    deleteSnapshot,
+    openGlobalSearch,
+    closeGlobalSearch,
+    runGlobalSearch,
+    executeGlobalSearchItem,
+    handleGlobalSearchKeydown,
+    openShortcutsModal,
+    closeShortcutsModal,
+    showDailySummaryModal,
+    handleAuthButton,
+    forceCloudSync,
+    openAuthModal,
+    closeAuthModal,
+    toggleAuthMode,
+    submitAuthForm,
+    loginWithGoogle,
+    editUserName,
     exportData,
-    importData
+    importData,
+    resetAllData,
+    copyTextToClipboard
 });
 
-/* Inicialización */
 document.addEventListener('DOMContentLoaded', () => {
-    loadLocalState();
-    bindEditorListeners();
-    initKanbanDragAndDrop();
-    initGlobalKeyboardShortcuts();
+    loadState();
     renderAll();
-    updateConnectionStatus();
-    updateClockDisplay();
-    syncRealTimeNetwork();
-    if (state.weatherEnabled) fetchWeather();
-    registerServiceWorker();
-    initFirebaseCloud();
-
+    updateClock();
     setInterval(() => {
-        updateClockDisplay();
-        renderScheduleWidget();
+        updateClock();
         checkDeadlineAlerts();
     }, 1000);
+    syncRealTimeNetwork();
+    fetchWeatherIfNeeded();
+    initGlobalKeyboardShortcuts();
+    registerServiceWorker();
+    initFirebaseIfConfigured();
+    if (state.ui.workspace === 'studio') {
+        runStudioPreview();
+    }
 });

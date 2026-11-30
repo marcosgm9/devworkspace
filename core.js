@@ -1,12 +1,18 @@
 export function mergeState(target, source) {
-    if (!source || typeof source !== 'object') return target;
-    const output = Array.isArray(target) ? [...target] : { ...target };
+    const safeTarget = target && typeof target === 'object' ? target : {};
+    if (!source || typeof source !== 'object') {
+        return Array.isArray(safeTarget) ? [...safeTarget] : { ...safeTarget };
+    }
+    const output = Array.isArray(safeTarget) ? [...safeTarget] : { ...safeTarget };
     for (const key of Object.keys(source)) {
         if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         const srcVal = source[key];
-        const tgtVal = target[key];
+        const tgtVal = safeTarget[key];
         if (srcVal && typeof srcVal === 'object' && !Array.isArray(srcVal)) {
-            output[key] = mergeState(tgtVal && typeof tgtVal === 'object' && !Array.isArray(tgtVal) ? tgtVal : {}, srcVal);
+            output[key] = mergeState(
+                tgtVal && typeof tgtVal === 'object' && !Array.isArray(tgtVal) ? tgtVal : {},
+                srcVal
+            );
         } else if (srcVal !== undefined) {
             output[key] = Array.isArray(srcVal) ? [...srcVal] : srcVal;
         }
@@ -42,31 +48,36 @@ export function createDebouncer(callback, delay) {
 }
 
 export function getMadridDateKey(date = new Date()) {
+    const validDate = date instanceof Date && Number.isFinite(date.getTime()) ? date : new Date();
     const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Madrid',
         year: 'numeric',
         month: '2-digit',
         day: '2-digit'
-    }).formatToParts(date);
+    }).formatToParts(validDate);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
     return `${values.year}-${values.month}-${values.day}`;
 }
 
 export function getMadridClock(date = new Date()) {
+    const validDate = date instanceof Date && Number.isFinite(date.getTime()) ? date : new Date();
     const parts = new Intl.DateTimeFormat('en-US', {
         timeZone: 'Europe/Madrid',
         weekday: 'short',
         hour: '2-digit',
         minute: '2-digit',
         hourCycle: 'h23'
-    }).formatToParts(date);
+    }).formatToParts(validDate);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-    const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[values.weekday];
-    return { day, minutes: Number(values.hour) * 60 + Number(values.minute) };
+    const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const day = dayMap[values.weekday] ?? 0;
+    const hour = Number(values.hour) || 0;
+    const minute = Number(values.minute) || 0;
+    return { day, minutes: hour * 60 + minute };
 }
 
 export function calculateSubnet(raw) {
-    const value = String(raw).trim();
+    const value = String(raw ?? '').trim();
     const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(value);
     if (!match) throw new TypeError('Formato inválido. Usa ej: 192.168.1.50/24');
 
@@ -86,9 +97,27 @@ export function calculateSubnet(raw) {
         (number >>> 8) & 255,
         number & 255
     ].join('.');
-    const firstHost = cidr >= 31 ? network : network + 1;
-    const lastHost = cidr >= 31 ? broadcast : broadcast - 1;
-    const hosts = cidr === 32 ? 1 : cidr === 31 ? 2 : Math.pow(2, 32 - cidr) - 2;
+
+    let firstHost;
+    let lastHost;
+    let hosts;
+    let roleNote = '';
+
+    if (cidr === 32) {
+        firstHost = ip;
+        lastHost = ip;
+        hosts = 1;
+        roleNote = 'Host único (/32)';
+    } else if (cidr === 31) {
+        firstHost = network;
+        lastHost = broadcast;
+        hosts = 2;
+        roleNote = 'Enlace punto a punto (/31)';
+    } else {
+        firstHost = (network + 1) >>> 0;
+        lastHost = (broadcast - 1) >>> 0;
+        hosts = Math.pow(2, 32 - cidr) - 2;
+    }
 
     return {
         cidr,
@@ -97,15 +126,17 @@ export function calculateSubnet(raw) {
         broadcast: toIp(broadcast),
         firstHost: toIp(firstHost),
         lastHost: toIp(lastHost),
-        hosts
+        hosts,
+        roleNote
     };
 }
 
 export function getNextRepeatDate(dateValue, repeat) {
-    const date = new Date(`${dateValue}T12:00:00Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) ||
+    const cleanDate = String(dateValue ?? '').trim();
+    const date = new Date(`${cleanDate}T12:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) ||
         !Number.isFinite(date.getTime()) ||
-        date.toISOString().slice(0, 10) !== dateValue) {
+        date.toISOString().slice(0, 10) !== cleanDate) {
         throw new TypeError('Fecha de tarea inválida');
     }
 
