@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devworkspace-v7-shell-v7';
+const CACHE_NAME = 'devworkspace-v8-shell';
 const APP_SHELL = [
     './',
     './index.html',
@@ -12,7 +12,9 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(APP_SHELL))
+            // 'reload' evita que la precarga salga de la caché HTTP y
+            // guarde una versión antigua de los archivos.
+            .then(cache => cache.addAll(APP_SHELL.map(url => new Request(url, { cache: 'reload' }))))
             .then(() => self.skipWaiting())
     );
 });
@@ -39,32 +41,22 @@ self.addEventListener('fetch', event => {
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-    if (request.mode === 'navigate') {
-        event.respondWith(
-            fetch(request)
-                .then(response => {
-                    if (response && response.ok) {
-                        const copy = response.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy));
-                    }
-                    return response;
-                })
-                .catch(async () => (await caches.match(request)) || caches.match('./index.html'))
-        );
-        return;
-    }
-
+    // Network-first para todo el shell (HTML, JS y CSS): la URL final se
+    // actualiza sola con cada cambio en main, así que online siempre se
+    // sirve la versión nueva y la caché solo es el respaldo offline.
+    // Antes era cache-first con un nombre de caché fijo, por lo que
+    // app.js/style.css quedaban congelados en la primera versión.
     event.respondWith(
-        caches.match(request).then(cached => {
-            if (cached) return cached;
-            return fetch(request).then(response => {
-                if (response && response.ok && response.type === 'basic') {
+        fetch(request)
+            .then(response => {
+                if (response && response.ok) {
                     const copy = response.clone();
-                    caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+                    const cacheKey = request.mode === 'navigate' ? './index.html' : request;
+                    caches.open(CACHE_NAME).then(cache => cache.put(cacheKey, copy));
                 }
                 return response;
-            });
-        })
+            })
+            .catch(async () => (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html'))
     );
 });
 

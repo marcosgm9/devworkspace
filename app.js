@@ -15,6 +15,16 @@ import {
    ========================================================================== */
 
 const STORAGE_KEY = 'devworkspace_v7_state';
+// Claves de versiones anteriores: si la clave actual no existe se rescatan
+// los datos compatibles para no perder horario/tareas al actualizar.
+const LEGACY_STORAGE_KEYS = [
+    'devworkspace_v7_1_studio_state',
+    'devworkspace_v7_0_studio_state',
+    'devworkspace_v6_0_state',
+    'devworkspace_v5_1_state',
+    'devworkspace_v5_0_state',
+    'devworkspace_v4_0_state'
+];
 const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
 const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet'];
 const STUDIO_IFRAME_ORIGIN = 'null';
@@ -297,12 +307,79 @@ function saveState(options = {}) {
     }
 }
 
+// Garantiza los tipos que espera el renderizado aunque el estado venga de
+// una versión anterior, de la nube o de un backup importado.
+function normalizeLoadedState(state) {
+    const arrayKeys = ['schedule', 'deliveries', 'tasks', 'kanban', 'grades',
+        'flashcards', 'bugLogs', 'doubts', 'teamProjects', 'servers',
+        'infraChangelog', 'customSnippets', 'bookmarks', 'studioProjects'];
+    arrayKeys.forEach(key => {
+        if (!Array.isArray(state[key])) state[key] = cloneState(defaultState[key]);
+    });
+    if (!state.notes || typeof state.notes !== 'object') state.notes = cloneState(defaultState.notes);
+    ['general', 'comandos', 'clases'].forEach(key => {
+        if (typeof state.notes[key] !== 'string') state.notes[key] = defaultState.notes[key];
+    });
+    // Formato antiguo de entregas: completed + type en inglés.
+    state.deliveries.forEach(d => {
+        if (d && typeof d === 'object') {
+            if (d.done === undefined) d.done = Boolean(d.completed);
+            if (d.type === 'exam') d.type = 'Examen';
+            if (d.type === 'practice') d.type = 'Práctica';
+        }
+    });
+    return state;
+}
+
+// Rescata los campos compatibles de un estado de versión anterior.
+function migrateLegacyState(legacy) {
+    const migrated = {};
+    ['schedule', 'tasks', 'deliveries', 'kanban', 'bookmarks', 'servers'].forEach(key => {
+        if (Array.isArray(legacy[key])) migrated[key] = legacy[key];
+    });
+    if (legacy.notes && typeof legacy.notes === 'object') {
+        const tabs = legacy.notes.tabs;
+        if (tabs && typeof tabs === 'object') {
+            migrated.notes = {
+                general: typeof tabs.general === 'string' ? tabs.general : defaultState.notes.general,
+                comandos: typeof tabs.commands === 'string' ? tabs.commands : defaultState.notes.comandos,
+                clases: typeof tabs.classes === 'string' ? tabs.classes : defaultState.notes.clases
+            };
+        }
+        if (typeof legacy.notes.sticky === 'string') migrated.stickyNote = legacy.notes.sticky;
+    }
+    if (legacy.studio && typeof legacy.studio === 'object') {
+        migrated.studioCurrent = {
+            title: defaultState.studioCurrent.title,
+            html: typeof legacy.studio.html === 'string' ? legacy.studio.html : defaultState.studioCurrent.html,
+            css: typeof legacy.studio.css === 'string' ? legacy.studio.css : defaultState.studioCurrent.css,
+            js: typeof legacy.studio.js === 'string' ? legacy.studio.js : defaultState.studioCurrent.js
+        };
+        if (Array.isArray(legacy.studio.savedProjects)) migrated.studioProjects = legacy.studio.savedProjects;
+    }
+    return migrated;
+}
+
 function loadLocalState() {
     try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
+        let raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+            for (const legacyKey of LEGACY_STORAGE_KEYS) {
+                const legacyRaw = localStorage.getItem(legacyKey);
+                if (!legacyRaw) continue;
+                const legacy = JSON.parse(legacyRaw);
+                if (legacy && typeof legacy === 'object') {
+                    appState = normalizeLoadedState(
+                        mergeState(cloneState(defaultState), migrateLegacyState(legacy))
+                    );
+                    saveState({ skipTimestamp: true, skipCloud: true });
+                    return;
+                }
+            }
+            return;
+        }
         const parsed = JSON.parse(raw);
-        appState = mergeState(cloneState(defaultState), parsed);
+        appState = normalizeLoadedState(mergeState(cloneState(defaultState), parsed));
         updateStorageQuotaBadge(raw.length);
     } catch (_) {
         appState = cloneState(defaultState);
@@ -3356,7 +3433,7 @@ function importData(event) {
         try {
             const parsed = JSON.parse(String(e.target?.result || '{}'));
             createManualSnapshot('Auto antes de importar');
-            appState = mergeState(cloneState(defaultState), parsed);
+            appState = normalizeLoadedState(mergeState(cloneState(defaultState), parsed));
             saveState();
             renderAll();
             showToast('Backup importado correctamente', 'success');
@@ -3472,7 +3549,7 @@ async function pullCloudState(uid) {
             if (remoteUpdatedAt >= localUpdatedAt) {
                 isApplyingRemoteState = true;
                 try {
-                    appState = mergeState(cloneState(defaultState), remoteData.state);
+                    appState = normalizeLoadedState(mergeState(cloneState(defaultState), remoteData.state));
                     saveState({ skipTimestamp: true, skipCloud: true });
                     renderAll();
                 } finally {
@@ -3673,7 +3750,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initKanbanDragAndDrop();
 
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./service-worker.js')
+        navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
             .then(reg => {
                 if (reg.waiting) {
                     waitingServiceWorker = reg.waiting;
@@ -3692,9 +3769,12 @@ document.addEventListener('DOMContentLoaded', () => {
             })
             .catch(() => {});
 
+        // Solo recargar si ya había un SW controlando la página: en la
+        // primera instalación controllerchange no debe recargar.
+        const hadController = Boolean(navigator.serviceWorker.controller);
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (refreshing) return;
+            if (!hadController || refreshing) return;
             refreshing = true;
             window.location.reload();
         });
