@@ -65,6 +65,48 @@ export function getMadridClock(date = new Date()) {
     return { day, minutes: Number(values.hour) * 60 + Number(values.minute) };
 }
 
+// Hora de pared de Europe/Madrid ('YYYY-MM-DDTHH:MM[:SS]', como la que
+// devuelve un input datetime-local) -> epoch ms, sin depender de la zona
+// horaria del dispositivo. En el hueco de primavera (02:00-02:59 que no
+// existe) devuelve el instante equivalente tras el salto; en la hora
+// repetida de otoño elige una de las dos ocurrencias.
+export function madridWallTimeToEpoch(value) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(value ?? '').trim());
+    if (!m) return NaN;
+    const wallAsUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    const check = new Date(wallAsUtc);
+    if (check.getUTCFullYear() !== +m[1] || check.getUTCMonth() !== +m[2] - 1 || check.getUTCDate() !== +m[3] ||
+        check.getUTCHours() !== +m[4] || check.getUTCMinutes() !== +m[5]) return NaN;
+    const offsetAt = epoch => {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Europe/Madrid', hourCycle: 'h23',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+        }).formatToParts(new Date(epoch));
+        const v = Object.fromEntries(parts.map(part => [part.type, part.value]));
+        const asUtc = Date.UTC(+v.year, +v.month - 1, +v.day, +v.hour % 24, +v.minute, +v.second);
+        return asUtc - Math.floor(epoch / 1000) * 1000;
+    };
+    let epoch = wallAsUtc - offsetAt(wallAsUtc);
+    epoch = wallAsUtc - offsetAt(epoch);
+    return epoch;
+}
+
+export function formatMadridDateTime(date = new Date()) {
+    return new Intl.DateTimeFormat('es-ES', {
+        timeZone: 'Europe/Madrid',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).format(date);
+}
+
+export function formatMadridTime(date = new Date()) {
+    return new Intl.DateTimeFormat('es-ES', {
+        timeZone: 'Europe/Madrid',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).format(date);
+}
+
 export function calculateSubnet(raw) {
     const value = String(raw).trim();
     const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(value);

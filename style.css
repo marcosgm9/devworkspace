@@ -16,7 +16,7 @@
     --surface-subtle: rgba(0, 0, 0, 0.28);
     --text-main: #f1f5f9;
     --text-muted: #94a3b8;
-    --text-dim: #64748b;
+    --text-dim: #6d7e96;
     --accent-cyan: #38bdf8;
     --accent-cyan-rgb: 56, 189, 248;
     --accent-violet: #a855f7;
@@ -24,7 +24,7 @@
     --accent-green: #22c55e;
     --accent-yellow: #facc15;
     --accent-yellow-rgb: 250, 204, 21;
-    --accent-red: #ef4444;
+    --accent-red: #f15656;
 
     /* Tipografías separadas para UI y Código (Google Fonts dinámicas) */
     --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -52,7 +52,7 @@
     --card-border-glow: rgba(189, 147, 249, 0.6);
     --text-main: #f8f8f2;
     --text-muted: #9aa7d4;
-    --text-dim: #6272a4;
+    --text-dim: #828fb6;
     --accent-cyan: #8be9fd;
     --accent-cyan-rgb: 139, 233, 253;
     --accent-violet: #bd93f9;
@@ -60,7 +60,7 @@
     --accent-green: #50fa7b;
     --accent-yellow: #f1fa8c;
     --accent-yellow-rgb: 241, 250, 140;
-    --accent-red: #ff5555;
+    --accent-red: #ff7575;
     --shadow-glow: 0 0 18px rgba(189, 147, 249, 0.25);
 }
 
@@ -72,7 +72,7 @@
     --card-border-glow: #55ff55;
     --text-main: #ffffff;
     --text-muted: #b0b0b0;
-    --text-dim: #777777;
+    --text-dim: #878787;
     --accent-cyan: #55ffff;
     --accent-cyan-rgb: 85, 255, 255;
     --accent-violet: #ff55ff;
@@ -80,7 +80,7 @@
     --accent-green: #55ff55;
     --accent-yellow: #ffff55;
     --accent-yellow-rgb: 255, 255, 85;
-    --accent-red: #ff5555;
+    --accent-red: #ff6363;
     --radius: 3px;
     --radius-sm: 2px;
     --shadow-glow: 0 0 14px rgba(85, 255, 85, 0.25);
@@ -94,7 +94,7 @@
     --card-border-glow: rgba(255, 70, 85, 0.65);
     --text-main: #ece8e1;
     --text-muted: #98a4b0;
-    --text-dim: #5c6875;
+    --text-dim: #778594;
     --accent-cyan: #00ffcc;
     --accent-cyan-rgb: 0, 255, 204;
     --accent-violet: #ff4655;
@@ -102,7 +102,7 @@
     --accent-green: #10b981;
     --accent-yellow: #f59e0b;
     --accent-yellow-rgb: 245, 158, 11;
-    --accent-red: #ff4655;
+    --accent-red: #ff5764;
     --shadow-glow: 0 0 18px rgba(255, 70, 85, 0.25);
 }
 
@@ -143,8 +143,8 @@
     --accent-cyan-rgb: 3, 105, 161;
     --accent-violet: #6d28d9;
     --accent-violet-rgb: 109, 40, 217;
-    --accent-green: #15803d;
-    --accent-yellow: #b45309;
+    --accent-green: #137538;
+    --accent-yellow: #a24a08;
     --accent-yellow-rgb: 180, 83, 9;
     --accent-red: #b91c1c;
     --shadow-card: 0 3px 12px rgba(15, 23, 42, 0.1);
@@ -412,7 +412,7 @@ h1 {
 .btn-pill-header.active,
 .btn-pill-sub.active {
     background: var(--accent-violet);
-    color: #fff;
+    color: #040711;
     border-color: var(--accent-violet);
 }
 
@@ -679,7 +679,7 @@ button:hover {
 }
 .btn-violet:hover {
     background: var(--accent-violet);
-    color: #fff;
+    color: #040711;
 }
 
 .btn-cyan {
@@ -699,6 +699,16 @@ button:hover {
 }
 .btn-danger:hover {
     background: var(--accent-red);
+    color: #040711;
+}
+
+/* En Daylight los acentos son oscuros: el texto encima debe ser blanco */
+[data-theme="daylight"] .btn-pill-header.active,
+[data-theme="daylight"] .btn-pill-sub.active,
+[data-theme="daylight"] .btn-violet:hover,
+[data-theme="daylight"] .btn-danger:hover,
+[data-theme="daylight"] .btn-cyan:hover,
+[data-theme="daylight"] .btn-green:hover {
     color: #fff;
 }
 

@@ -6,7 +6,10 @@ import {
     calculateSubnet as computeSubnetInfo,
     getNextRepeatDate,
     normalizeExternalUrl,
-    parseBaseValue
+    parseBaseValue,
+    madridWallTimeToEpoch,
+    formatMadridDateTime,
+    formatMadridTime
 } from './core.js';
 
 /* ==========================================================================
@@ -27,7 +30,7 @@ const LEGACY_STORAGE_KEYS = [
 ];
 const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
 const CLOUD_OWNER_KEY = 'devworkspace_cloud_owner_uid';
-const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet'];
+const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet', '--text-muted', '--text-dim', '--card-header-bg', '--surface-input', '--surface-subtle'];
 const STUDIO_IFRAME_ORIGIN = 'null';
 const SYNC_DEBOUNCE_MS = 1200;
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -140,6 +143,11 @@ let linkedPomodoroTaskId = '';
 
 /* Reloj real y Pomodoro */
 let clockOffsetMs = 0;
+// Epoch actual corregido por la hora de red si se pudo sincronizar. Todo lo
+// que se muestra o se compara como hora de pared se convierte a
+// Europe/Madrid: nunca se usa la zona horaria del dispositivo.
+function nowMs() { return Date.now() + clockOffsetMs; }
+function nowDate() { return new Date(nowMs()); }
 let pomoInterval = null;
 let pomoRemainingSec = 25 * 60;
 let pomoMode = 'focus';
@@ -174,6 +182,7 @@ let lastWeatherFetchMs = 0;
 let pendingCloudUpload = false;
 let lastCloudSyncTimestamp = 0;
 let isApplyingRemoteState = false;
+let lastOwnerMismatchWarnedUid = null;
 
 /* Undo y Edición */
 let lastUndoAction = null;
@@ -360,15 +369,28 @@ function normalizeLoadedState(state) {
     state.meta.updatedAt = num(state.meta.updatedAt, 0);
     state.customTheme = { ...cloneState(defaultState.customTheme), ...obj(state.customTheme, defaultState.customTheme) };
     Object.keys(defaultState.customTheme).forEach(k => { state.customTheme[k] = str(state.customTheme[k], defaultState.customTheme[k]); });
+    // Colores personalizados: solo #rrggbb (inputs type=color y variables CSS);
+    // un color importado inválido dejaba textos ilegibles o inputs en negro.
+    ['bg', 'card', 'border', 'text', 'cyan', 'violet'].forEach(k => {
+        if (!/^#[0-9a-fA-F]{6}$/.test(state.customTheme[k])) state.customTheme[k] = defaultState.customTheme[k];
+    });
+    state.customTheme.name = state.customTheme.name.trim() || defaultState.customTheme.name;
     state.appearance = { ...cloneState(defaultState.appearance), ...obj(state.appearance, defaultState.appearance) };
     ['fontSans', 'fontMono', 'studioFont', 'uiScale'].forEach(k => { state.appearance[k] = str(state.appearance[k], defaultState.appearance[k]); });
+    // Los nombres de fuente se interpolan en variables CSS entre comillas:
+    // fuera caracteres que rompan la declaración.
+    const cleanFont = f => f.replace(/['"\\;{}<>]/g, '').trim();
+    state.appearance.fontSans = cleanFont(state.appearance.fontSans) || defaultState.appearance.fontSans;
+    state.appearance.fontMono = cleanFont(state.appearance.fontMono) || defaultState.appearance.fontMono;
+    state.appearance.studioFont = cleanFont(state.appearance.studioFont);
+    if (!['0.9', '1', '1.08', '1.15'].includes(state.appearance.uiScale)) state.appearance.uiScale = '1';
     state.appearance.favoriteFonts = Array.isArray(state.appearance.favoriteFonts)
-        ? state.appearance.favoriteFonts.filter(f => typeof f === 'string' && f.trim())
+        ? [...new Set(state.appearance.favoriteFonts.filter(f => typeof f === 'string').map(cleanFont).filter(Boolean))]
         : [...defaultState.appearance.favoriteFonts];
     state.weather = { ...cloneState(defaultState.weather), ...obj(state.weather, defaultState.weather) };
     state.weather.enabled = Boolean(state.weather.enabled);
-    state.weather.lat = num(state.weather.lat, defaultState.weather.lat);
-    state.weather.lon = num(state.weather.lon, defaultState.weather.lon);
+    state.weather.lat = Math.min(90, Math.max(-90, num(state.weather.lat, defaultState.weather.lat)));
+    state.weather.lon = Math.min(180, Math.max(-180, num(state.weather.lon, defaultState.weather.lon)));
     state.weather.label = str(state.weather.label, defaultState.weather.label);
     state.studioCurrent = { ...cloneState(defaultState.studioCurrent), ...obj(state.studioCurrent, defaultState.studioCurrent) };
     ['title', 'html', 'css', 'js'].forEach(k => { state.studioCurrent[k] = str(state.studioCurrent[k], defaultState.studioCurrent[k]); });
@@ -394,17 +416,19 @@ function normalizeLoadedState(state) {
     state.stickyNote = str(state.stickyNote);
     if (!['cockpit', 'studio', 'academy', 'devlab', 'fonts'].includes(state.activeWorkspace)) state.activeWorkspace = 'cockpit';
     if (!['airy', 'compact'].includes(state.density)) state.density = 'airy';
-    state.theme = str(state.theme, 'cyberpunk') || 'cyberpunk';
+    if (!['cyberpunk', 'dracula', 'valorant', 'minecraft', 'retro', 'daylight', 'custom'].includes(state.theme)) state.theme = 'cyberpunk';
 
     cleanList('schedule', 'sch', c => {
         c.day = Math.min(6, Math.max(0, Math.trunc(num(c.day, 1))));
-        c.start = /^\d{2}:\d{2}$/.test(c.start) ? c.start : '08:30';
-        c.end = /^\d{2}:\d{2}$/.test(c.end) ? c.end : '09:25';
+        const validTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+        c.start = validTime(c.start) ? c.start : '08:30';
+        c.end = validTime(c.end) ? c.end : '09:25';
         c.subject = str(c.subject, 'Asignatura'); c.room = str(c.room);
     });
     cleanList('deliveries', 'deliv', d => {
         d.title = str(d.title, 'Entrega'); d.subject = str(d.subject, 'General');
-        d.datetime = str(d.datetime); d.alertMins = Math.max(0, num(d.alertMins, 0));
+        d.datetime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str(d.datetime)) ? str(d.datetime) : '';
+        d.alertMins = Math.max(0, num(d.alertMins, 0));
         // Formato antiguo de entregas: completed + type en inglés.
         if (d.done === undefined) d.done = Boolean(d.completed);
         d.done = Boolean(d.done); d.notified = Boolean(d.notified);
@@ -413,7 +437,9 @@ function normalizeLoadedState(state) {
         d.type = str(d.type, 'Práctica');
     });
     cleanList('tasks', 'task', t => {
-        t.text = str(t.text); t.block = str(t.block, 'afternoon'); t.priority = str(t.priority, 'medium');
+        t.text = str(t.text);
+        t.block = ['morning', 'afternoon', 'night'].includes(t.block) ? t.block : 'afternoon';
+        t.priority = ['high', 'medium', 'low'].includes(t.priority) ? t.priority : 'medium';
         t.date = /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '';
         t.repeat = ['daily', 'weekly', 'monthly'].includes(t.repeat) ? t.repeat : '';
         t.done = Boolean(t.done); t.pomosSpent = Math.max(0, num(t.pomosSpent, 0));
@@ -582,11 +608,19 @@ function applyWorkspacePreset(preset) {
     showToast(`Perfil aplicado: ${preset.toUpperCase()}`, 'info');
 }
 
+let workspaceBeforeZen = null;
 function toggleZenMode() {
     document.body.classList.toggle('zen-mode-active');
     const active = document.body.classList.contains('zen-mode-active');
     document.getElementById('btn-zen-mode')?.classList.toggle('active', active);
-    if (active) switchWorkspace('cockpit');
+    document.getElementById('btn-zen-mode')?.setAttribute('aria-pressed', String(active));
+    if (active) {
+        workspaceBeforeZen = appState.activeWorkspace;
+        switchWorkspace('cockpit');
+    } else if (workspaceBeforeZen && workspaceBeforeZen !== 'cockpit') {
+        switchWorkspace(workspaceBeforeZen);
+        workspaceBeforeZen = null;
+    }
 }
 
 function togglePresentationMode() {
@@ -612,7 +646,8 @@ function applyDensityMode() {
 /* --------------------------------------------------------------------------
    TEMAS Y GOOGLE FONTS DINÁMICOS
    -------------------------------------------------------------------------- */
-function applyTheme(themeName) {
+function applyTheme(themeName, options = {}) {
+    if (!['cyberpunk', 'dracula', 'valorant', 'minecraft', 'retro', 'daylight', 'custom'].includes(themeName)) themeName = 'cyberpunk';
     appState.theme = themeName;
     document.documentElement.setAttribute('data-theme', themeName);
     const select = document.getElementById('theme-select');
@@ -623,7 +658,7 @@ function applyTheme(themeName) {
     } else {
         CUSTOM_THEME_VARS.forEach(v => document.documentElement.style.removeProperty(v));
     }
-    saveState();
+    if (options.save !== false) saveState();
 }
 
 function syncCustomThemeInputs() {
@@ -641,6 +676,19 @@ function syncCustomThemeInputs() {
     setVal('cp-violet', c.violet || '#a855f7');
 }
 
+function hexLuminance(hex) {
+    const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex || ''));
+    if (!m) return 0;
+    const channels = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(hexA, hexB) {
+    const [hi, lo] = [hexLuminance(hexA), hexLuminance(hexB)].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+}
+
 function applyCustomThemeVariables(c) {
     if (!c) return;
     const root = document.documentElement.style;
@@ -650,6 +698,21 @@ function applyCustomThemeVariables(c) {
     root.setProperty('--text-main', c.text);
     root.setProperty('--accent-cyan', c.cyan);
     root.setProperty('--accent-violet', c.violet);
+    // muted/dim y superficies no son personalizables: derivarlos de la
+    // luminosidad de la tarjeta para que un fondo claro no deje texto ilegible.
+    const lightCard = hexLuminance(c.card) > 0.35;
+    root.setProperty('--text-muted', lightCard ? '#334155' : '#94a3b8');
+    root.setProperty('--text-dim', lightCard ? '#475569' : '#6d7e96');
+    root.setProperty('--card-header-bg', lightCard ? '#e2e8f0' : 'rgba(9, 14, 24, 0.82)');
+    root.setProperty('--surface-input', lightCard ? '#ffffff' : 'rgba(0, 0, 0, 0.38)');
+    root.setProperty('--surface-subtle', lightCard ? '#f1f5f9' : 'rgba(0, 0, 0, 0.28)');
+}
+
+function warnCustomThemeContrast(c) {
+    const ratio = contrastRatio(c.text, c.card);
+    if (ratio < 4.5) {
+        showToast(`Aviso: tu texto sobre la tarjeta contrasta ${ratio.toFixed(1)}:1 (mínimo legible 4,5:1)`, 'error');
+    }
 }
 
 function previewCustomThemeColors() {
@@ -671,6 +734,7 @@ function activateCustomTheme() {
     previewCustomThemeColors();
     applyTheme('custom');
     showToast(`Tema personalizado "${appState.customTheme.name}" activado`, 'success');
+    warnCustomThemeContrast(appState.customTheme);
 }
 
 function exportCustomThemeJson() {
@@ -691,10 +755,17 @@ function importCustomThemeJson(event) {
     reader.onload = e => {
         try {
             const parsed = JSON.parse(String(e.target?.result || '{}'));
-            appState.customTheme = mergeState(cloneState(defaultState.customTheme), parsed);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Formato inválido');
+            const merged = mergeState(cloneState(defaultState.customTheme), parsed);
+            ['bg', 'card', 'border', 'text', 'cyan', 'violet'].forEach(k => {
+                if (!/^#[0-9a-fA-F]{6}$/.test(String(merged[k] || ''))) merged[k] = defaultState.customTheme[k];
+            });
+            merged.name = String(merged.name || 'Mi Tema').trim() || 'Mi Tema';
+            appState.customTheme = merged;
             syncCustomThemeInputs();
             applyTheme('custom');
             showToast(`Tema "${appState.customTheme.name}" importado`, 'success');
+            warnCustomThemeContrast(appState.customTheme);
         } catch (_) {
             showToast('Archivo de tema JSON inválido', 'error');
         } finally {
@@ -756,8 +827,12 @@ function updateFontPlaygroundStyle() {
 }
 
 function saveGoogleFontFavorite() {
-    const name = (document.getElementById('gf-input-name')?.value || lastPreviewedGoogleFont).trim();
-    if (!name) return;
+    const name = (document.getElementById('gf-input-name')?.value || lastPreviewedGoogleFont || '').trim();
+    if (!name) {
+        showToast('Escribe o carga una fuente primero', 'error');
+        document.getElementById('gf-input-name')?.focus();
+        return;
+    }
     if (!appState.appearance.favoriteFonts.includes(name)) {
         appState.appearance.favoriteFonts.push(name);
         saveState();
@@ -777,12 +852,14 @@ function removeGoogleFontFavorite(fontName) {
 function renderFavoriteFonts() {
     const container = document.getElementById('gf-favorites-list');
     if (!container) return;
-    container.innerHTML = appState.appearance.favoriteFonts.map(font => `
+    container.innerHTML = appState.appearance.favoriteFonts.length
+        ? appState.appearance.favoriteFonts.map(font => `
         <span class="pill-btn">
             <span onclick="quickLoadGoogleFont(decodeURIComponent('${jsArg(font)}'))">${escapeHtml(font)}</span>
             <button type="button" class="btn-icon" onclick="removeGoogleFontFavorite(decodeURIComponent('${jsArg(font)}'))" title="Quitar" aria-label="Quitar">×</button>
         </span>
-    `).join('');
+    `).join('')
+        : `<span class="mono-muted">Sin fuentes favoritas: carga una y pulsa guardar.</span>`;
 
     const studioSelect = document.getElementById('studio-font-select');
     if (studioSelect) {
@@ -794,7 +871,7 @@ function renderFavoriteFonts() {
 
 function applyLoadedFontToUi(targetType) {
     const font = lastPreviewedGoogleFont;
-    if (!font) return;
+    if (!font) return showToast('Carga una fuente primero', 'error');
     injectGoogleFontStylesheet(font);
     if (targetType === 'sans') {
         appState.appearance.fontSans = font;
@@ -810,7 +887,7 @@ function applyLoadedFontToUi(targetType) {
 
 function applyLoadedFontToStudio() {
     const font = lastPreviewedGoogleFont;
-    if (!font) return;
+    if (!font) return showToast('Carga una fuente primero', 'error');
     appState.appearance.studioFont = font;
     renderFavoriteFonts();
     saveState();
@@ -888,9 +965,11 @@ async function syncRealTimeNetwork() {
             statusEl.style.color = 'var(--accent-green)';
         }
     } catch (_) {
+        // Sin hora de red se usa el epoch del dispositivo, pero siempre
+        // convertido a Europe/Madrid al mostrar/comparar (nunca su zona local).
         clockOffsetMs = 0;
         if (statusEl) {
-            statusEl.textContent = '🟡 Hora Sistema (Madrid)';
+            statusEl.textContent = '🟡 Hora España (sin sincronizar)';
             statusEl.style.color = 'var(--accent-yellow)';
         }
     } finally {
@@ -900,7 +979,7 @@ async function syncRealTimeNetwork() {
 }
 
 function updateClockDisplay() {
-    const now = new Date(Date.now() + clockOffsetMs);
+    const now = nowDate();
     const timeEl = document.getElementById('time');
     const dateEl = document.getElementById('date');
 
@@ -936,6 +1015,7 @@ function toggleWeatherWidget() {
                 fetchLocalWeather();
             },
             () => {
+                showToast(`Sin permiso de ubicación: clima de ${appState.weather.label}`, 'info');
                 saveState();
                 fetchLocalWeather();
             },
@@ -968,7 +1048,9 @@ async function fetchLocalWeather() {
         const { lat, lon, label } = appState.weather;
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
         const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (!data.current_weather || !Number.isFinite(data.current_weather.temperature)) throw new Error('Respuesta sin clima');
         lastWeatherFetchMs = Date.now();
         const temp = Math.round(data.current_weather.temperature);
         const wind = Math.round(data.current_weather.windspeed);
@@ -997,7 +1079,7 @@ function renderScheduleWidget() {
     const container = document.getElementById('schedule-widget');
     if (!container) return;
 
-    const now = new Date(Date.now() + clockOffsetMs);
+    const now = nowDate();
     const madridClock = getMadridClock(now);
     const currentDay = madridClock.day;
     const currentMins = madridClock.minutes;
@@ -1084,7 +1166,11 @@ function addScheduleClass() {
     const subject = document.getElementById('sch-add-subject')?.value.trim() || '';
     const room = document.getElementById('sch-add-room')?.value.trim() || '';
 
-    if (!subject || !start || !end) return showToast('Completa asignatura y horas', 'error');
+    if (!subject || !start || !end) {
+        showToast('Completa asignatura y horas', 'error');
+        document.getElementById(!subject ? 'sch-add-subject' : !start ? 'sch-add-start' : 'sch-add-end')?.focus();
+        return;
+    }
     if (parseMinutes(end) <= parseMinutes(start)) {
         return showToast('La hora de fin debe ser posterior a la de inicio', 'error');
     }
@@ -1133,10 +1219,13 @@ function importScheduleJson(event) {
             const parsed = JSON.parse(String(e.target?.result || '[]'));
             if (!Array.isArray(parsed)) throw new Error('Formato inválido');
             const validTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+            const seenIds = new Set();
             const imported = parsed
                 .filter(c => c && typeof c === 'object')
                 .map(c => ({
-                    id: c.id || generateId('sch'),
+                    id: (typeof c.id === 'string' && /^[A-Za-z0-9_-]+$/.test(c.id) && !seenIds.has(c.id))
+                        ? (seenIds.add(c.id), c.id)
+                        : generateId('sch'),
                     day: Number(c.day),
                     start: String(c.start || ''),
                     end: String(c.end || ''),
@@ -1146,11 +1235,16 @@ function importScheduleJson(event) {
                 .filter(c => Number.isInteger(c.day) && c.day >= 0 && c.day <= 6 &&
                     validTime(c.start) && validTime(c.end) && parseMinutes(c.end) > parseMinutes(c.start));
             if (!imported.length) throw new Error('Sin clases válidas');
+            const previousSchedule = appState.schedule;
             appState.schedule = imported;
             saveState();
             renderScheduleEditorList();
             renderScheduleWidget();
-            showToast('Horario importado correctamente', 'success');
+            registerUndo('Horario importado', () => {
+                appState.schedule = previousSchedule;
+                renderScheduleEditorList();
+                renderScheduleWidget();
+            });
         } catch (_) {
             showToast('Archivo de horario inválido', 'error');
         } finally {
@@ -1196,7 +1290,11 @@ function addDelivery() {
     const datetime = document.getElementById('deliv-datetime')?.value;
     const alertMins = Number(document.getElementById('deliv-alert-mins')?.value || 0);
 
-    if (!title || !datetime) return showToast('Introduce título y fecha límite', 'error');
+    if (!title || !datetime) {
+        showToast('Introduce título y fecha límite', 'error');
+        document.getElementById(!title ? 'deliv-title' : 'deliv-datetime')?.focus();
+        return;
+    }
 
     const item = {
         id: generateId('deliv'),
@@ -1299,12 +1397,12 @@ function enableDeadlineNotifications() {
 
 function checkDueDeliveryNotifications() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const now = Date.now() + clockOffsetMs;
+    const now = nowMs();
     let changed = false;
 
     appState.deliveries.forEach(d => {
         if (d.done || d.notified || !d.alertMins) return;
-        const target = new Date(d.datetime).getTime();
+        const target = madridWallTimeToEpoch(d.datetime);
         const triggerTime = target - d.alertMins * 60000;
         if (now >= triggerTime && now <= target + 3600000) {
             d.notified = true;
@@ -1322,11 +1420,11 @@ function renderDeliveries() {
     const container = document.getElementById('deliveries-list');
     if (!container) return;
 
-    const now = Date.now() + clockOffsetMs;
-    let list = [...appState.deliveries].sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
+    const now = nowMs();
+    let list = [...appState.deliveries].sort((a, b) => (madridWallTimeToEpoch(a.datetime) || Infinity) - (madridWallTimeToEpoch(b.datetime) || Infinity));
 
     if (currentDeliveriesFilter === 'pending') list = list.filter(d => !d.done);
-    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (new Date(d.datetime) - now) >= 0 && (new Date(d.datetime) - now) <= 48 * 3600000);
+    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (madridWallTimeToEpoch(d.datetime) - now) >= 0 && (madridWallTimeToEpoch(d.datetime) - now) <= 48 * 3600000);
     if (currentDeliveriesFilter === 'exam') list = list.filter(d => d.type === 'Examen');
     if (currentDeliveriesFilter === 'practice') list = list.filter(d => d.type === 'Práctica');
 
@@ -1336,12 +1434,17 @@ function renderDeliveries() {
     }
 
     container.innerHTML = list.map(d => {
-        const diffMs = new Date(d.datetime).getTime() - now;
+        const diffMs = madridWallTimeToEpoch(d.datetime) - now;
         const hours = Math.round(diffMs / 3600000);
         let badgeClass = 'cd-ok';
-        let badgeText = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : hours >= 1 ? `${hours}h` : `${Math.max(1, Math.round(diffMs / 60000))} min`;
+        let badgeText = diffMs < 3600000
+            ? `${Math.max(1, Math.round(diffMs / 60000))} min`
+            : hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`;
 
-        if (d.done) {
+        if (!Number.isFinite(diffMs)) {
+            badgeClass = 'cd-warn';
+            badgeText = 'Sin fecha';
+        } else if (d.done) {
             badgeClass = 'cd-done';
             badgeText = 'Entregada';
         } else if (diffMs < 0) {
@@ -1398,7 +1501,11 @@ function setTaskSort(sort) {
 function addTask() {
     const textEl = document.getElementById('task-text');
     const text = textEl?.value.trim();
-    if (!text) return;
+    if (!text) {
+        showToast('Escribe la tarea primero', 'error');
+        textEl?.focus();
+        return;
+    }
 
     const block = document.getElementById('task-block')?.value || 'afternoon';
     const priority = document.getElementById('task-priority')?.value || 'medium';
@@ -1431,7 +1538,7 @@ function toggleTaskDone(id) {
     t.done = !t.done;
 
     if (t.done && t.repeat) {
-        const baseDate = t.date || getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+        const baseDate = t.date || getMadridDateKey(nowDate());
         let nextDate = '';
         try {
             nextDate = getNextRepeatDate(baseDate, t.repeat);
@@ -1529,12 +1636,18 @@ function addTaskSubtask(taskId) {
     const task = appState.tasks.find(item => item.id === taskId);
     const input = document.getElementById(`subtask-input-${taskId}`);
     const text = input?.value.trim();
-    if (!task || !text) return;
+    if (!task) return;
+    if (!text) {
+        showToast('Escribe la subtarea primero', 'error');
+        input?.focus();
+        return;
+    }
 
     task.subtasks = task.subtasks || [];
     task.subtasks.push({ id: generateId('sub'), text, done: false });
     saveState();
     renderTasks();
+    document.getElementById(`subtask-input-${taskId}`)?.focus();
 }
 
 function toggleTaskSubtask(taskId, subtaskId) {
@@ -1560,7 +1673,7 @@ function renderTasks() {
     const listEl = document.getElementById('tasks-list');
     if (!listEl) return;
 
-    const todayStr = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const todayStr = getMadridDateKey(nowDate());
     let tasks = [...appState.tasks];
 
     if (currentTaskFilter === 'pending') tasks = tasks.filter(t => !t.done);
@@ -1729,7 +1842,7 @@ function updatePomodoroDisplay() {
 }
 
 function recordStudyMinutes(mins) {
-    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const todayKey = getMadridDateKey(nowDate());
     appState.studyStats.totalMinutes += mins;
     appState.studyStats.dailyLog[todayKey] = (appState.studyStats.dailyLog[todayKey] || 0) + mins;
     saveState();
@@ -1737,13 +1850,13 @@ function recordStudyMinutes(mins) {
 }
 
 function updateStudyStats() {
-    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const todayKey = getMadridDateKey(nowDate());
     const todayMins = appState.studyStats.dailyLog[todayKey] || 0;
     const totalHours = (appState.studyStats.totalMinutes / 60).toFixed(1);
 
     let streak = 0;
     for (let i = 0; i < 365; i++) {
-        const d = new Date(Date.now() + clockOffsetMs - i * 86400000);
+        const d = new Date(nowMs() - i * 86400000);
         const key = getMadridDateKey(d);
         if ((appState.studyStats.dailyLog[key] || 0) > 0) streak++;
         else if (i > 0) break;
@@ -1763,7 +1876,7 @@ function updateStudyStats() {
     const last7 = [];
     let weekSum = 0;
     for (let i = 6; i >= 0; i--) {
-        const d = new Date(Date.now() + clockOffsetMs - i * 86400000);
+        const d = new Date(nowMs() - i * 86400000);
         const key = getMadridDateKey(d);
         const mins = appState.studyStats.dailyLog[key] || 0;
         weekSum += mins;
@@ -1963,6 +2076,10 @@ function renderScratchpadPreview() {
     const preview = document.getElementById('scratchpad-preview');
     const raw = document.getElementById('scratchpad')?.value || '';
     if (!preview) return;
+    if (!raw.trim()) {
+        preview.innerHTML = `<div class="mono-muted">Nota vacía. Vuelve a edición para escribir.</div>`;
+        return;
+    }
 
     const codeBlocks = [];
     const withPlaceholders = raw.replace(/```([\s\S]*?)```/g, (_, code) => {
@@ -2084,7 +2201,7 @@ function replaceInScratchpad(replaceAll) {
 function insertNoteTemplate(tpl) {
     ensureNotesEditing();
     const templates = {
-        clase: `\n## Clase - ${getMadridDateKey()}\n- **Concepto clave:** \n- **Dudas:** \n`,
+        clase: `\n## Clase - ${getMadridDateKey(nowDate())}\n- **Concepto clave:** \n- **Dudas:** \n`,
         comando: `\n### Comando\n\`\`\`bash\n# Descripción\ncomando --opcion\n\`\`\`\n`,
         practica: `\n## Análisis de Práctica\n- **Objetivo:** \n- **Requisitos:** \n- **Edge cases:** \n`,
         readme: `# Nombre del Proyecto\n\n## Instalación\n\`\`\`bash\ngit clone ...\n\`\`\`\n`
@@ -2100,8 +2217,7 @@ function insertNoteTemplate(tpl) {
 function insertNoteTimestamp() {
     ensureNotesEditing();
     const area = document.getElementById('scratchpad');
-    const time = document.getElementById('time')?.textContent || '';
-    area.value += `\n[${getMadridDateKey()} ${time}] `;
+    area.value += `\n[${getMadridDateKey(nowDate())} ${formatMadridTime(nowDate())}] `;
     appState.notes[currentNotesTab] = area.value;
     saveState();
 }
@@ -2129,7 +2245,7 @@ function saveNoteRevisionManual() {
     const content = appState.notes[currentNotesTab] || '';
     list.unshift({
         id: generateId('rev'),
-        date: new Date().toLocaleString('es-ES'),
+        date: formatMadridDateTime(nowDate()),
         content
     });
     appState.noteRevisions[currentNotesTab] = list.slice(0, 15);
@@ -2181,7 +2297,7 @@ function toolDownload() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `devworkspace-${currentNotesTab}-${getMadridDateKey()}.md`;
+    a.download = `devworkspace-${currentNotesTab}-${getMadridDateKey(nowDate())}.md`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -2353,6 +2469,10 @@ function renderStudioConsole() {
 
     if (count) count.textContent = `${filtered.length} logs`;
     if (!out) return;
+    if (!filtered.length) {
+        out.innerHTML = `<div class="mono-muted">${studioConsoleLogs.length ? 'Sin logs de este nivel.' : 'Consola vacía: ejecuta el proyecto para ver su salida.'}</div>`;
+        return;
+    }
     out.innerHTML = filtered.map(item => `
         <div class="console-line-${item.level}">[${item.time}] [${item.level.toUpperCase()}] ${escapeHtml(item.msg)}</div>
     `).join('');
@@ -2445,7 +2565,7 @@ function saveStudioProject() {
             html: appState.studioCurrent.html,
             css: appState.studioCurrent.css,
             js: appState.studioCurrent.js,
-            updatedAt: new Date().toLocaleString('es-ES')
+            updatedAt: formatMadridDateTime(nowDate())
         });
         saveState();
         markStudioClean();
@@ -2459,7 +2579,7 @@ function saveStudioProject() {
         html: appState.studioCurrent.html,
         css: appState.studioCurrent.css,
         js: appState.studioCurrent.js,
-        updatedAt: new Date().toLocaleString('es-ES')
+        updatedAt: formatMadridDateTime(nowDate())
     };
     appState.studioProjects.unshift(proj);
     currentStudioProjectId = proj.id;
@@ -2489,11 +2609,14 @@ function deleteSavedStudioProject(id) {
     const index = appState.studioProjects.findIndex(p => p.id === id);
     if (index === -1) return;
     const [removed] = appState.studioProjects.splice(index, 1);
-    if (currentStudioProjectId === id) currentStudioProjectId = null;
+    const wasCurrent = currentStudioProjectId === id;
+    if (wasCurrent) currentStudioProjectId = null;
     saveState();
     renderStudioSavedProjects();
     registerUndo(`Proyecto "${removed.title}" eliminado`, () => {
         appState.studioProjects.splice(index, 0, removed);
+        if (wasCurrent) currentStudioProjectId = removed.id;
+        renderStudioSavedProjects();
     });
 }
 
@@ -2578,7 +2701,11 @@ function addKanbanTask() {
     const pomos = Math.min(20, Math.max(1, Math.round(Number(document.getElementById('kanban-new-pomos')?.value)) || 2));
     const priority = document.getElementById('kanban-new-prio')?.value || 'medium';
 
-    if (!title) return showToast('Escribe el nombre del tema', 'error');
+    if (!title) {
+        showToast('Escribe el nombre del tema', 'error');
+        document.getElementById('kanban-new-title')?.focus();
+        return;
+    }
 
     appState.kanban.push({ id: generateId('kb'), title, subject, status: 'todo', priority, pomos });
     document.getElementById('kanban-new-title').value = '';
@@ -2608,14 +2735,19 @@ function deleteKanbanTask(id) {
 let lastFocusedBeforeModal = null;
 function initModalFocus() {
     document.querySelectorAll('.modal-overlay').forEach(modal => {
+        let wasOpen = modal.style.display === 'flex';
         new MutationObserver(() => {
             const open = modal.style.display === 'flex';
+            if (open === wasOpen) return;
+            wasOpen = open;
             if (open) {
                 if (!modal.contains(document.activeElement)) {
                     lastFocusedBeforeModal = document.activeElement;
                 }
-                modal.querySelector('input, select, textarea, button')?.focus();
-            } else if (lastFocusedBeforeModal?.focus) {
+                if (!modal.contains(document.activeElement)) {
+                    modal.querySelector('input, select, textarea, button')?.focus();
+                }
+            } else if (lastFocusedBeforeModal?.focus && lastFocusedBeforeModal.isConnected) {
                 lastFocusedBeforeModal.focus();
                 lastFocusedBeforeModal = null;
             }
@@ -2683,6 +2815,10 @@ function renderKanban() {
         if (countEl) countEl.textContent = cols[status].length;
         if (!listEl) return;
 
+        if (!cols[status].length) {
+            listEl.innerHTML = `<div class="mono-muted">${examCramOnly ? 'Sin temas de prioridad alta aquí.' : 'Sin temas aquí todavía.'}</div>`;
+            return;
+        }
         listEl.innerHTML = cols[status].map(k => `
             <div class="kanban-card" draggable="true" ondragstart="handleKanbanDragStart(event, '${k.id}')" ondragend="handleKanbanDragEnd(event)">
                 <div class="kanban-card-header">
@@ -2709,7 +2845,11 @@ function addGradeSubject() {
     const name = document.getElementById('new-grade-subj-name')?.value.trim();
     const target = Number(document.getElementById('new-grade-subj-target')?.value || 5);
     const credits = Number(document.getElementById('new-grade-subj-credits')?.value || 6);
-    if (!name) return showToast('Escribe el nombre de la asignatura', 'error');
+    if (!name) {
+        showToast('Escribe el nombre de la asignatura', 'error');
+        document.getElementById('new-grade-subj-name')?.focus();
+        return;
+    }
     if (!Number.isFinite(target) || target < 0 || target > 10 || !Number.isFinite(credits) || credits < 1 || credits > 30) {
         return showToast('Objetivo (0-10) y créditos (1-30) válidos requeridos', 'error');
     }
@@ -2765,6 +2905,12 @@ function renderGrades() {
     let weightedCourseSum = 0;
     let totalCredits = 0;
 
+    if (!appState.grades.length) {
+        container.innerHTML = `<div class="mono-muted">Sin módulos todavía. Añade el primero con el formulario de arriba.</div>`;
+        const badge = document.getElementById('global-course-avg-badge');
+        if (badge) badge.textContent = 'Media: --';
+        return;
+    }
     container.innerHTML = appState.grades.map(subj => {
         const totalWeight = subj.items.reduce((acc, it) => acc + it.weight, 0);
         const earnedPoints = subj.items.reduce((acc, it) => acc + (it.score * (it.weight / 100)), 0);
@@ -2837,7 +2983,11 @@ function addFlashcard() {
     const subject = document.getElementById('fc-new-subj')?.value.trim() || 'General';
     const question = document.getElementById('fc-new-q')?.value.trim();
     const answer = document.getElementById('fc-new-a')?.value.trim();
-    if (!question || !answer) return showToast('Completa pregunta y respuesta', 'error');
+    if (!question || !answer) {
+        showToast('Completa pregunta y respuesta', 'error');
+        document.getElementById(!question ? 'fc-new-q' : 'fc-new-a')?.focus();
+        return;
+    }
 
     appState.flashcards.push({ id: generateId('fc'), subject, question, answer, mastered: false });
     document.getElementById('fc-new-q').value = '';
@@ -2887,11 +3037,16 @@ function renderFlashcards() {
 }
 
 function flipCurrentFlashcard() {
+    if (!getFilteredFlashcards().length) return;
     currentFlashcardFlipped = !currentFlashcardFlipped;
     renderFlashcards();
 }
 
 function nextFlashcard() {
+    if (!getFilteredFlashcards().length) {
+        showToast('No hay tarjetas en este filtro', 'error');
+        return;
+    }
     currentFlashcardIndex++;
     currentFlashcardFlipped = false;
     renderFlashcards();
@@ -2899,7 +3054,10 @@ function nextFlashcard() {
 
 function markFlashcardStatus(mastered) {
     const deck = getFilteredFlashcards();
-    if (!deck.length) return;
+    if (!deck.length) {
+        showToast('No hay tarjetas en este filtro', 'error');
+        return;
+    }
     const card = deck[currentFlashcardIndex % deck.length];
     card.mastered = mastered;
     saveState();
@@ -2908,7 +3066,10 @@ function markFlashcardStatus(mastered) {
 
 function deleteCurrentFlashcard() {
     const deck = getFilteredFlashcards();
-    if (!deck.length) return;
+    if (!deck.length) {
+        showToast('No hay tarjetas en este filtro', 'error');
+        return;
+    }
     const card = deck[currentFlashcardIndex % deck.length];
     const index = appState.flashcards.findIndex(f => f.id === card.id);
     if (index === -1) return;
@@ -2926,9 +3087,13 @@ function addBugLog() {
     const error = document.getElementById('bug-new-error')?.value.trim();
     const cause = document.getElementById('bug-new-cause')?.value.trim() || '-';
     const fix = document.getElementById('bug-new-fix')?.value.trim() || '-';
-    if (!error) return showToast('Describe el error encontrado', 'error');
+    if (!error) {
+        showToast('Describe el error encontrado', 'error');
+        document.getElementById('bug-new-error')?.focus();
+        return;
+    }
 
-    appState.bugLogs.unshift({ id: generateId('bug'), subject, error, cause, fix, date: getMadridDateKey() });
+    appState.bugLogs.unshift({ id: generateId('bug'), subject, error, cause, fix, date: getMadridDateKey(nowDate()) });
     document.getElementById('bug-new-error').value = '';
     document.getElementById('bug-new-cause').value = '';
     document.getElementById('bug-new-fix').value = '';
@@ -2967,7 +3132,11 @@ function renderBugLogs() {
 function addClassDoubt() {
     const subj = document.getElementById('doubt-new-subj')?.value.trim() || 'Clase';
     const text = document.getElementById('doubt-new-text')?.value.trim();
-    if (!text) return;
+    if (!text) {
+        showToast('Escribe la duda primero', 'error');
+        document.getElementById('doubt-new-text')?.focus();
+        return;
+    }
 
     appState.doubts.unshift({ id: generateId('dbt'), subj, text, resolved: false });
     document.getElementById('doubt-new-text').value = '';
@@ -3030,12 +3199,12 @@ function calculateStudyPlan() {
     if (!Number.isFinite(topics) || topics < 1 || !Number.isFinite(minsPerTopic) || minsPerTopic < 1) {
         return showToast('Temas y minutos por tema deben ser mayores que 0', 'error');
     }
-    const examMs = new Date(`${examDateStr}T23:59:59`).getTime();
-    if (!Number.isFinite(examMs) || examMs < Date.now() + clockOffsetMs) {
+    const examMs = madridWallTimeToEpoch(`${examDateStr}T23:59:59`);
+    if (!Number.isFinite(examMs) || examMs < nowMs()) {
         out.textContent = '⚠️ Esa fecha de examen ya ha pasado. Elige una fecha futura.';
         return;
     }
-    const diffDays = Math.max(1, Math.ceil((examMs - (Date.now() + clockOffsetMs)) / 86400000));
+    const diffDays = Math.max(1, Math.ceil((examMs - (nowMs())) / 86400000));
     const totalMins = topics * minsPerTopic;
     const minsPerDay = Math.ceil(totalMins / diffDays);
     const pomosPerDay = Math.ceil(minsPerDay / 25);
@@ -3050,7 +3219,11 @@ function addTeamProject() {
     const working = document.getElementById('proj-new-working')?.value.trim() || '-';
     const pending = document.getElementById('proj-new-pending')?.value.trim() || '-';
 
-    if (!name) return showToast('Escribe el nombre del proyecto', 'error');
+    if (!name) {
+        showToast('Escribe el nombre del proyecto', 'error');
+        document.getElementById('proj-new-name')?.focus();
+        return;
+    }
     if (rawRepo && !repo) return showToast('URL de repositorio inválida', 'error');
 
     appState.teamProjects.unshift({ id: generateId('prj'), name, repo, working, pending });
@@ -3478,8 +3651,12 @@ function renderServers() {
 function addInfraChangelog() {
     const input = document.getElementById('infra-changelog-input');
     const text = input?.value.trim();
-    if (!text) return;
-    appState.infraChangelog.unshift({ id: generateId('chg'), date: getMadridDateKey(), text });
+    if (!text) {
+        showToast('Escribe el cambio de infraestructura', 'error');
+        input?.focus();
+        return;
+    }
+    appState.infraChangelog.unshift({ id: generateId('chg'), date: getMadridDateKey(nowDate()), text });
     input.value = '';
     saveState();
     renderInfraChangelog();
@@ -3488,6 +3665,10 @@ function addInfraChangelog() {
 function renderInfraChangelog() {
     const list = document.getElementById('infra-changelog-list');
     if (!list) return;
+    if (!appState.infraChangelog.length) {
+        list.innerHTML = `<div class="mono-muted">Sin cambios registrados todavía.</div>`;
+        return;
+    }
     list.innerHTML = appState.infraChangelog.map(item => `
         <div class="mono-muted">[${escapeHtml(item.date)}] ${escapeHtml(item.text)}</div>
     `).join('');
@@ -3508,7 +3689,11 @@ function addCustomSnippet() {
     const title = document.getElementById('snip-new-title')?.value.trim();
     const cat = document.getElementById('snip-new-cat')?.value.trim() || 'Custom';
     const cmd = document.getElementById('snip-new-cmd')?.value.trim();
-    if (!title || !cmd) return showToast('Completa descripción y comando', 'error');
+    if (!title || !cmd) {
+        showToast('Completa descripción y comando', 'error');
+        document.getElementById(!title ? 'snip-new-title' : 'snip-new-cmd')?.focus();
+        return;
+    }
 
     appState.customSnippets.unshift({ id: generateId('snip'), title, cat, cmd });
     document.getElementById('snip-new-title').value = '';
@@ -3550,6 +3735,10 @@ function renderSnippets() {
         s.title.toLowerCase().includes(query) || s.cat.toLowerCase().includes(query) || s.cmd.toLowerCase().includes(query)
     );
 
+    if (!all.length) {
+        container.innerHTML = `<div class="mono-muted">Ningún snippet coincide con la búsqueda.</div>`;
+        return;
+    }
     container.innerHTML = all.map(s => {
         const resolved = s.cmd
             .replace(/\{\{USER\}\}/g, user)
@@ -3574,7 +3763,11 @@ function addBookmark() {
     const name = document.getElementById('bm-name')?.value.trim();
     const rawUrl = document.getElementById('bm-url')?.value.trim();
     const url = normalizeExternalUrl(rawUrl);
-    if (!name || !url) return showToast('Introduce nombre y URL válida (http/https)', 'error');
+    if (!name || !url) {
+        showToast('Introduce nombre y URL válida (http/https)', 'error');
+        document.getElementById(!name ? 'bm-name' : 'bm-url')?.focus();
+        return;
+    }
 
     appState.bookmarks.push({ id: generateId('bm'), name, url });
     document.getElementById('bm-name').value = '';
@@ -3592,6 +3785,10 @@ function deleteBookmark(id) {
 function renderBookmarks() {
     const list = document.getElementById('bookmarks-list');
     if (!list) return;
+    if (!appState.bookmarks.some(b => normalizeExternalUrl(b.url))) {
+        list.innerHTML = `<li class="mono-muted">Sin enlaces guardados todavía.</li>`;
+        return;
+    }
     list.innerHTML = appState.bookmarks.map(b => {
         const safeUrl = normalizeExternalUrl(b.url);
         if (!safeUrl) return '';
@@ -3697,6 +3894,12 @@ function openEditItemModal(title, fields, onSave) {
             </label>
         `;
     }).join('');
+    container.onkeydown = e => {
+        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+            e.preventDefault();
+            saveEditItemModal();
+        }
+    };
     document.getElementById('edit-item-modal').style.display = 'flex';
 }
 
@@ -3731,33 +3934,75 @@ function closeSnapshotsModal() {
 function readSnapshots() {
     try {
         const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
-        return Array.isArray(snaps) ? snaps.filter(s => s && typeof s === 'object' && typeof s.data === 'string') : [];
+        if (!Array.isArray(snaps)) return [];
+        const clean = snaps.filter(s => s && typeof s === 'object' && typeof s.data === 'string');
+        // Los ids se interpolan en handlers inline: sanear y persistir el
+        // saneado para que Restaurar/Borrar encuentren el snapshot.
+        let changed = clean.length !== snaps.length;
+        const seen = new Set();
+        clean.forEach(snap => {
+            if (typeof snap.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(snap.id) || seen.has(snap.id)) {
+                snap.id = generateId('snap');
+                changed = true;
+            }
+            seen.add(snap.id);
+            if (typeof snap.date !== 'string') { snap.date = 'Snapshot'; changed = true; }
+        });
+        if (changed) {
+            try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(clean.slice(0, 12))); } catch (_) { /* solo lectura */ }
+        }
+        return clean;
     } catch (_) {
         return [];
     }
 }
 
-function createManualSnapshot(labelPrefix = 'Snapshot') {
+function createManualSnapshot(labelPrefix = 'Snapshot', options = {}) {
     try {
         const snaps = readSnapshots();
         snaps.unshift({
             id: generateId('snap'),
-            date: `${labelPrefix} · ${new Date().toLocaleString('es-ES')}`,
+            date: `${labelPrefix} · ${formatMadridDateTime(nowDate())}`,
             data: JSON.stringify(appState)
         });
         localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps.slice(0, 12)));
     } catch (_) {
-        showToast('No se pudo crear el snapshot (cuota llena)', 'error');
+        if (!options.silent) showToast('No se pudo crear el snapshot (cuota llena)', 'error');
+        return false;
+    }
+    renderSnapshotsList();
+    if (!options.silent) showToast('Snapshot local creado', 'success');
+    return true;
+}
+
+function deleteSnapshot(id) {
+    const snaps = readSnapshots();
+    const index = snaps.findIndex(s => s.id === id);
+    if (index === -1) return;
+    const [removed] = snaps.splice(index, 1);
+    try {
+        localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps));
+    } catch (_) {
+        showToast('No se pudo borrar el snapshot', 'error');
         return;
     }
     renderSnapshotsList();
-    showToast('Snapshot local creado', 'success');
+    registerUndo('Snapshot eliminado', () => {
+        const current = readSnapshots();
+        current.splice(index, 0, removed);
+        try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(current.slice(0, 12))); } catch (_) { /* cuota */ }
+        renderSnapshotsList();
+    });
 }
 
 function restoreSnapshot(id) {
     const found = readSnapshots().find(s => s.id === id);
     if (!found) return;
-    createManualSnapshot('Auto antes de restaurar');
+    if (!confirm(`Restaurar «${found.date}» sustituirá tu workspace actual. Se guardará un snapshot automático antes. ¿Continuar?`)) return;
+    if (!createManualSnapshot('Auto antes de restaurar', { silent: true })) {
+        showToast('Sin espacio para el snapshot de seguridad: no se ha restaurado nada', 'error');
+        return;
+    }
     const previous = appState;
     try {
         appState = normalizeLoadedState(mergeState(cloneState(defaultState), JSON.parse(found.data)));
@@ -3786,14 +4031,17 @@ function renderSnapshotsList() {
         <div class="deadline-card-item">
             <div class="deadline-card-top">
                 <span>📸 ${escapeHtml(s.date)}</span>
-                <button type="button" class="btn-cyan btn-sm" onclick="restoreSnapshot('${s.id}')">Restaurar</button>
+                <span class="filter-pills-row">
+                    <button type="button" class="btn-cyan btn-sm" onclick="restoreSnapshot('${s.id}')">Restaurar</button>
+                    <button type="button" class="btn-icon" onclick="deleteSnapshot('${s.id}')" title="Eliminar snapshot" aria-label="Eliminar snapshot">🗑️</button>
+                </span>
             </div>
         </div>
     `).join('');
 }
 
 function generateDailySummaryModal() {
-    const todayKey = getMadridDateKey(new Date(Date.now() + clockOffsetMs));
+    const todayKey = getMadridDateKey(nowDate());
     const focusMins = appState.studyStats.dailyLog[todayKey] || 0;
     const doneTasks = appState.tasks.filter(t => t.done).map(t => `- [x] ${t.text}`);
     const pendingTasks = appState.tasks.filter(t => !t.done).map(t => `- [ ] ${t.text}`);
@@ -3839,6 +4087,7 @@ function closeAllOpenModals() {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
     });
+    activeEditContext = null;
 }
 
 /* Exportar / Importar / Vaciar */
@@ -3847,7 +4096,7 @@ function exportData() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `devworkspace-backup-${getMadridDateKey()}.json`;
+    a.download = `devworkspace-backup-${getMadridDateKey(nowDate())}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -3866,7 +4115,10 @@ function importData(event) {
                 throw new Error('No parece un backup de DevWorkspace');
             }
             if (!confirm('Importar sustituirá tu workspace actual. Se guardará un snapshot automático antes. ¿Continuar?')) return;
-            createManualSnapshot('Auto antes de importar');
+            if (!createManualSnapshot('Auto antes de importar', { silent: true })) {
+                showToast('Sin espacio para el snapshot de seguridad: no se ha importado nada', 'error');
+                return;
+            }
             const previous = appState;
             appState = normalizeLoadedState(mergeState(cloneState(defaultState), parsed));
             studioAutoRunSuppressed = true;
@@ -3891,7 +4143,10 @@ function importData(event) {
 
 function resetWorkspacePrompt() {
     if (!confirm('¿Seguro que quieres vaciar todo el workspace local?')) return;
-    createManualSnapshot('Auto antes de vaciar');
+    if (!createManualSnapshot('Auto antes de vaciar', { silent: true })) {
+        showToast('Sin espacio para el snapshot de seguridad: no se ha vaciado nada', 'error');
+        return;
+    }
     appState = cloneState(defaultState);
     saveState();
     renderAll();
@@ -3956,6 +4211,12 @@ function forceCloudSyncNow() {
         return;
     }
     scheduleCloudSync.cancel();
+    const owner = localStorage.getItem(CLOUD_OWNER_KEY);
+    if (owner && owner !== currentCloudUser.uid) {
+        // Resolver el conflicto con la confirmación de pull, no en silencio.
+        pullCloudState(currentCloudUser.uid);
+        return;
+    }
     pushCloudState(currentCloudUser.uid);
 }
 
@@ -3965,6 +4226,10 @@ async function pushCloudState(uid) {
     if (owner && owner !== uid) {
         // Estado local de otra cuenta: nunca subirlo a esta sin confirmación.
         updateSyncStatus('error');
+        if (lastOwnerMismatchWarnedUid !== uid) {
+            lastOwnerMismatchWarnedUid = uid;
+            showToast('Datos locales de otra cuenta: pulsa sincronizar para decidir qué hacer', 'error');
+        }
         return;
     }
     updateSyncStatus('saving');
@@ -4004,7 +4269,9 @@ async function pullCloudState(uid) {
                 updateSyncStatus('error');
                 return;
             }
-            // Cancelar con datos remotos: se aplica el estado de esta cuenta abajo.
+            // Cancelar con datos remotos: se aplica el estado de esta cuenta
+            // abajo, pero antes se guarda el local en un snapshot.
+            createManualSnapshot('Auto antes de cambiar de cuenta', { silent: true });
         }
         if (snap.exists() && snap.data().state) {
             const remoteData = snap.data();
@@ -4059,11 +4326,7 @@ function updateSyncStatus(status) {
         } else if (status === 'saving' || pendingCloudUpload) {
             lastEl.textContent = 'Pendiente de subir...';
         } else if (lastCloudSyncTimestamp > 0) {
-            const timeStr = new Date(lastCloudSyncTimestamp).toLocaleTimeString('es-ES', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit'
-            });
+            const timeStr = formatMadridTime(new Date(lastCloudSyncTimestamp));
             lastEl.textContent = `Sync ${timeStr}`;
         }
     }
@@ -4178,7 +4441,7 @@ function applyServiceWorkerUpdate() {
    RENDERIZADO GLOBAL E INICIALIZACIÓN
    -------------------------------------------------------------------------- */
 function renderAll() {
-    applyTheme(appState.theme);
+    applyTheme(appState.theme, { save: false });
     applyDensityMode();
     applyAllAppearance();
     renderScheduleWidget();
@@ -4204,6 +4467,7 @@ function renderAll() {
     if (jsEl && document.activeElement !== jsEl) jsEl.value = appState.studioCurrent.js || '';
 
     renderStudioSavedProjects();
+    renderStudioConsole();
     renderKanban();
     renderGrades();
     renderFlashcards();
@@ -4280,7 +4544,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let lastScheduleMinute = -1;
     setInterval(() => {
         updateClockDisplay();
-        const minute = Math.floor((Date.now() + clockOffsetMs) / 60000);
+        const minute = Math.floor((nowMs()) / 60000);
         if (minute !== lastScheduleMinute) {
             lastScheduleMinute = minute;
             renderScheduleWidget();
@@ -4339,7 +4603,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.origin !== STUDIO_IFRAME_ORIGIN && event.origin !== window.location.origin) return;
         if (event.data && event.data.source === 'devworkspace-studio') {
             const level = ['log', 'warn', 'error'].includes(event.data.level) ? event.data.level : 'log';
-            const time = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const time = formatMadridTime(nowDate());
             const msg = String(event.data.msg ?? '').slice(0, 2000);
             studioConsoleLogs.push({ level, msg, time });
             if (studioConsoleLogs.length > 200) studioConsoleLogs.splice(0, studioConsoleLogs.length - 200);
@@ -4368,21 +4632,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) ||
             document.activeElement?.isContentEditable;
         if (typing) return;
-        if (e.altKey && e.key.toLowerCase() === 'n') {
+        const altKey = e.altKey && !e.ctrlKey && !e.metaKey;
+        if (altKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
             e.preventDefault();
             switchWorkspace('cockpit');
             document.getElementById('task-text')?.focus();
-        } else if (e.altKey && e.key.toLowerCase() === 'p') {
+        } else if (altKey && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
             e.preventDefault();
             if (pomoInterval) togglePomodoroPause();
             else startCustomPomodoro('focus');
-        } else if (e.altKey && e.key.toLowerCase() === 'z') {
+        } else if (altKey && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
             e.preventDefault();
             toggleZenMode();
-        } else if (e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+        } else if (altKey && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
             e.preventDefault();
-            const map = { '1': 'cockpit', '2': 'studio', '3': 'academy', '4': 'devlab', '5': 'fonts' };
-            switchWorkspace(map[e.key]);
+            const map = { Digit1: 'cockpit', Digit2: 'studio', Digit3: 'academy', Digit4: 'devlab', Digit5: 'fonts' };
+            switchWorkspace(map[e.code]);
         } else if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
             openShortcutsModal();
         }
@@ -4415,6 +4680,7 @@ Object.assign(window, {
     closeSnapshotsModal,
     createManualSnapshot,
     restoreSnapshot,
+    deleteSnapshot,
     syncRealTimeNetwork,
     toggleScheduleViewMode,
     openScheduleModal,
