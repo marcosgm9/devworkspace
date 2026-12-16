@@ -382,6 +382,9 @@ body.density-compact {
 
 /* Modo Zen */
 body.zen-mode-active .sub-toolbar,
+body.zen-mode-active #card-today,
+body.zen-mode-active #card-quick-access,
+body.zen-mode-active #card-stats,
 body.zen-mode-active #card-schedule,
 body.zen-mode-active #card-deliveries,
 body.zen-mode-active #card-tasks {
@@ -2460,3 +2463,34 @@ button:hover {
 .palette-row > span { min-width: 110px; color: var(--text-muted); }
 .palette-swatch { min-width: 92px; min-height: 44px; border: 1px solid var(--card-border); border-radius: 10px; cursor: pointer; display: grid; place-items: end center; padding: 4px; }
 .palette-swatch span { background: rgba(0,0,0,0.55); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 0.72rem; }
+
+/* Planificador, estadísticas, accesos rápidos y utilidades nuevas */
+.quick-access-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-access-btn { min-height: 44px; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--card-border); background: var(--surface-input); color: var(--text-main); cursor: pointer; font-weight: 600; }
+.quick-access-btn:hover { border-color: var(--accent-cyan); }
+.quick-access-fav { border-color: var(--accent-violet); }
+.utility-chip-wrap { display: inline-flex; align-items: stretch; gap: 2px; }
+.utility-fav { min-width: 40px; min-height: 40px; border: 1px solid var(--card-border); border-radius: 999px; background: var(--surface-subtle); cursor: pointer; filter: grayscale(1); opacity: 0.65; }
+.utility-fav.active { filter: none; opacity: 1; border-color: var(--accent-violet); }
+.focus-current-task { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface-subtle); color: var(--text-main); }
+.planner-day { margin-top: 14px; }
+.planner-day h3 { margin: 0 0 8px; color: var(--text-main); font-size: 0.95rem; }
+.planner-session { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 9px 10px; margin-bottom: 6px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--surface-input); }
+.planner-session label { display: flex; gap: 8px; align-items: center; min-height: 40px; cursor: pointer; }
+.planner-session input[type="checkbox"] { width: 20px; height: 20px; }
+.planner-done { opacity: 0.62; }
+.planner-done strong { text-decoration: line-through; }
+.stats-bars { display: flex; align-items: flex-end; gap: 5px; height: 110px; padding: 10px 4px 0; }
+.stats-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; height: 100%; color: var(--text-dim); font-size: 0.7rem; }
+.stats-bar-fill { width: 100%; min-height: 6px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--accent-cyan), var(--accent-violet)); }
+.stats-subject { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr auto; gap: 10px; align-items: center; margin: 7px 0; color: var(--text-main); }
+.stats-progress { height: 10px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; border: 1px solid var(--card-border); }
+.stats-progress > div { height: 100%; background: linear-gradient(90deg, var(--accent-cyan), var(--accent-violet)); }
+.schedule-import-box { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface-subtle); }
+.ports-table { max-height: 340px; overflow: auto; margin: 10px 0 16px; }
+@media (max-width: 640px) {
+    .quick-access-btn { flex: 1 1 45%; }
+    .planner-session { align-items: stretch; }
+    .stats-subject { grid-template-columns: 1fr auto; }
+    .stats-progress { grid-column: 1 / -1; }
+}

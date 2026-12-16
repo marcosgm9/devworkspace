@@ -162,6 +162,13 @@
                 <div id="today-panel-body"></div>
             </div>
         </section>
+        <section class="card" id="card-quick-access">
+            <div class="card-header">
+                <span class="card-title-text">⭐ Accesos rápidos y utilidades favoritas</span>
+                <span class="mono-muted">Marca ⭐ en el catálogo de Utilidades para fijarlas aquí</span>
+            </div>
+            <div class="card-body"><div id="quick-access-body"></div></div>
+        </section>
         <div class="grid-2-col">
             <!-- COLUMNA IZQUIERDA -->
             <div class="ws-column">
@@ -313,6 +320,7 @@
                             </div>
                         </div>
 
+                        <div id="focus-current-task" class="focus-current-task"></div>
                         <div class="audio-strip">
                             <button type="button" id="btn-audio-toggle" class="btn-cyan btn-sm" onclick="toggleNoiseGenerator()">▶ Audio</button>
                             <select id="audio-sound-type" onchange="handleAudioTypeChange()" class="compact-select" aria-label="Tipo de sonido ambiente">
@@ -358,6 +366,14 @@
                     </div>
                 </section>
 
+                <section class="card" id="card-stats">
+                    <div class="card-header">
+                        <span class="card-title-text">📈 Estadísticas de estudio</span>
+                        <button type="button" class="btn-ghost btn-sm" onclick="renderStatsPanel()">Actualizar</button>
+                    </div>
+                    <div class="card-body"><div id="stats-panel-body"></div></div>
+                </section>
+
                 <!-- SCRATCHPAD MARKDOWN + BUFFER TEMPORAL -->
                 <section class="card sensitive-blur" id="card-notes">
                     <div class="card-header">
@@ -390,6 +406,8 @@
                                 <button type="button" class="btn-ghost btn-sm" onclick="insertNoteCodeBlock()" title="Bloque de código" aria-label="Bloque de código">```</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="toolCopy()" title="Copiar nota" aria-label="Copiar nota">📋</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="toolDownload()" title="Descargar Markdown">💾 .md</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="exportAllNotesMarkdown()" title="Descargar todas las notas">💾 Todas</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="printNotes()" title="Imprimir o guardar PDF">🖨️ PDF</button>
                             </div>
                         </div>
 
@@ -437,6 +455,11 @@
                     <option value="cybercard">Tarjeta Cyberpunk Neon</option>
                     <option value="flexgrid">Layout Flexbox + Grid</option>
                     <option value="domlab">Práctica JavaScript DOM</option>
+                    <option value="java">☕ Java: clases y objetos</option>
+                    <option value="python">🐍 Python: funciones y listas</option>
+                    <option value="sql">🗄️ SQL: consultas y JOIN</option>
+                    <option value="redes">🌐 Redes: subredes y puertos</option>
+                    <option value="formulario">🧾 Web: formulario validado</option>
                 </select>
 
                 <select id="studio-cdn-select" onchange="injectStudioCdn(this.value); this.value='';" class="compact-select" aria-label="Inyectar CDN">
@@ -459,6 +482,7 @@
                 <button type="button" class="btn-cyan btn-sm" onclick="runStudioPreview()">▶ Ejecutar</button>
                 <button type="button" class="btn-ghost btn-sm" onclick="formatStudioCode()" title="Formatear código activo">✨ Formatear</button>
                 <button type="button" class="btn-green btn-sm" onclick="saveStudioProject()">💾 Guardar</button>
+                <button type="button" class="btn-ghost btn-sm" onclick="saveStudioSnippet()" title="Guardar el editor activo como fragmento reutilizable">✂️ Fragmento</button>
                 <button type="button" class="btn-violet btn-sm" onclick="exportStudioSingleHtml()">⬇️ Exportar .html</button>
                 <label class="btn-ghost btn-sm file-btn-label" title="Importar archivo .html local">
                     📂 Abrir .html
@@ -606,6 +630,27 @@
                             </div>
                         </div>
                         <div id="grades-subjects-container" class="scroll-list-lg"></div>
+                    </div>
+                </section>
+
+                <section class="card" id="card-study-planner">
+                    <div class="card-header">
+                        <span class="card-title-text">🗓️ Planificador de estudio inteligente</span>
+                        <button type="button" class="btn-green btn-sm" onclick="generateStudyPlanner()">Generar plan</button>
+                    </div>
+                    <div class="card-body">
+                        <p class="mono-muted">Reparte sesiones según exámenes y entregas próximos, tarjetas que tocan, temas del tablero y dudas abiertas.</p>
+                        <div class="form-grid-3">
+                            <label class="tb-field">Horas al día <input type="number" id="planner-hours-day" value="2" min="0.5" max="12" step="0.5"></label>
+                            <label class="tb-field">Sesión (min) <input type="number" id="planner-session-mins" value="25" min="10" max="90" step="5"></label>
+                            <label class="tb-field">Horizonte (días) <input type="number" id="planner-horizon-days" value="7" min="1" max="30"></label>
+                        </div>
+                        <div class="filter-pills-row">
+                            <button type="button" class="btn-cyan btn-sm" onclick="generateStudyPlanner()">🗓️ Generar plan</button>
+                            <button type="button" class="btn-ghost btn-sm" onclick="plannerPlanToTasks()">✅ Pasar sesiones de hoy a tareas</button>
+                            <button type="button" class="btn-ghost btn-sm" onclick="clearStudyPlanner()">Limpiar plan</button>
+                        </div>
+                        <div id="study-planner-body"></div>
                     </div>
                 </section>
             </div>
@@ -775,6 +820,7 @@
                             <button type="button" id="tb-tab-gen" class="pill-btn" onclick="setToolboxTab('gen')">Generadores y contraseñas</button>
                             <button type="button" id="tb-tab-conv" class="pill-btn" onclick="setToolboxTab('conv')">Conversores y color</button>
                             <button type="button" id="tb-tab-extra" class="pill-btn" onclick="setToolboxTab('extra')">ASCII · CSS · Paletas · Git</button>
+                            <button type="button" id="tb-tab-more" class="pill-btn" onclick="setToolboxTab('more')">Puertos · Cheatsheets · Descarga</button>
                         </div>
 
                         <!-- TAB 1: JSON/CSV/SQL -->
@@ -788,6 +834,7 @@
                                 <button type="button" class="btn-violet btn-sm" onclick="tbJsonToCsv()">JSON → CSV</button>
                                 <button type="button" class="btn-violet btn-sm" onclick="tbCsvToJson()">CSV → JSON</button>
                                 <button type="button" class="btn-green btn-sm" onclick="tbFormatSql()">SQL</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="tbMarkdownToHtml()">Markdown → HTML</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-json-input')" aria-label="Copiar salida">📋</button>
                             </div>
                             <div id="tb-json-status" class="tb-status-msg mono-muted">Pega JSON, CSV o SQL y elige una acción.</div>
@@ -888,12 +935,20 @@
                                 <button type="button" class="btn-ghost btn-sm" onclick="explainCronExpr()">Explicar Cron</button>
                             </div>
                             <div id="cron-explanation" class="tb-status-msg mono-muted">Escribe una expresión cron para ver qué significa.</div>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="cronNextRuns()">Próximas 5 ejecuciones</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('cron-next-output')">📋 Copiar</button>
+                            </div>
+                            <pre id="cron-next-output" class="tb-output-pre mono-muted">Próximas ejecuciones en hora de España.</pre>
                         </div>
 
                         <!-- TAB 6: GENERADORES -->
                         <div id="tb-view-gen" class="tb-pane is-hidden">
                             <div class="filter-pills-row">
                                 <button type="button" class="btn-cyan btn-sm" onclick="generateMockUsers(5)">JSON Usuarios</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="generateTestData('sql')">Datos SQL</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="generateTestData('json')">Datos JSON</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="generateTechLorem()">Lorem técnico</button>
                                 <button type="button" class="btn-violet btn-sm" onclick="generateUuidsAndDni()">UUID + DNI</button>
                                 <button type="button" class="btn-green btn-sm" onclick="generateSecurePassword()">Generar contraseña</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="loadBoilerplate('dockerfile')">Dockerfile</button>
@@ -991,8 +1046,38 @@
                             <textarea id="gitignore-output" class="notes-area" aria-label=".gitignore y README generados"></textarea>
                             <div class="filter-pills-row">
                                 <button type="button" class="btn-cyan btn-sm" onclick="generateGitignore()">Generar</button>
+                                <button type="button" class="btn-violet btn-sm" onclick="generateLicense()">Licencia MIT</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('gitignore-output')">📋 Copiar</button>
                             </div>
+                        </div>
+
+                        <!-- TAB 9: PUERTOS, CHEATSHEETS, ANCHO DE BANDA -->
+                        <div id="tb-view-more" class="tb-pane is-hidden">
+                            <h3 class="tb-subtitle">Puertos comunes</h3>
+                            <input type="search" id="ports-search" placeholder="Buscar puerto o servicio: ssh, 443, dns, mysql…" aria-label="Buscar puertos" oninput="renderPortsTable(this.value)">
+                            <div id="ports-table" class="ports-table"></div>
+                            <h3 class="tb-subtitle">Cheatsheets rápidas</h3>
+                            <div class="form-inline-row">
+                                <select id="cheatsheet-kind" aria-label="Cheatsheet" onchange="renderCheatsheet()">
+                                    <option value="git">Git</option><option value="sql">SQL</option>
+                                    <option value="linux">Linux</option><option value="regex">Regex</option>
+                                    <option value="docker">Docker</option>
+                                </select>
+                                <button type="button" class="btn-cyan btn-sm" onclick="renderCheatsheet()">Ver</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('cheatsheet-output')">📋 Copiar</button>
+                            </div>
+                            <pre id="cheatsheet-output" class="tb-output-pre mono-muted">Elige una cheatsheet.</pre>
+                            <h3 class="tb-subtitle">Ancho de banda y tiempo de descarga</h3>
+                            <div class="form-grid-3">
+                                <input type="number" id="bw-size" value="700" min="0" step="any" aria-label="Tamaño">
+                                <select id="bw-size-unit" aria-label="Unidad de tamaño"><option>MB</option><option>GB</option><option>MiB</option><option>GiB</option><option>KB</option></select>
+                                <input type="number" id="bw-speed" value="100" min="0" step="any" aria-label="Velocidad en Mbps" placeholder="Mbps">
+                            </div>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="calculateBandwidth()">Calcular descarga</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('bw-output')">📋 Copiar</button>
+                            </div>
+                            <pre id="bw-output" class="tb-output-pre mono-muted">Ej.: 700 MB a 100 Mbps.</pre>
                         </div>
 
                     </div>
@@ -1225,6 +1310,16 @@
                 <input type="text" id="sch-add-subject" placeholder="Asignatura">
                 <input type="text" id="sch-add-room" placeholder="Aula" class="w-90">
                 <button type="button" class="btn-green" onclick="addScheduleClass()" aria-label="Añadir clase">✚</button>
+            </div>
+            <div class="schedule-import-box">
+                <label class="mono-muted" for="schedule-import-text">Importar desde texto o CSV: una clase por línea, ej. <code>Lunes 08:10-10:00 Programación Aula 12</code> o <code>Martes;10:00;10:55;Lenguaje de Marcas;Lab</code></label>
+                <textarea id="schedule-import-text" class="notes-area" placeholder="Lunes 08:10-10:00 Programación&#10;Martes;10:00;10:55;Lenguaje de Marcas;Lab 2" aria-label="Horario en texto o CSV"></textarea>
+                <div class="filter-pills-row">
+                    <button type="button" class="btn-cyan btn-sm" onclick="previewScheduleImport()">Vista previa</button>
+                    <button type="button" class="btn-green btn-sm" onclick="applyScheduleImport('replace')">Aplicar sustituyendo</button>
+                    <button type="button" class="btn-ghost btn-sm" onclick="applyScheduleImport('append')">Añadir a mi horario</button>
+                </div>
+                <div id="schedule-import-preview" class="tb-status-msg mono-muted">Pega tu horario y pulsa Vista previa. Nada se guarda hasta aplicar.</div>
             </div>
             <div id="schedule-list-editor" class="scroll-list-md"></div>
             <div class="modal-footer-actions">

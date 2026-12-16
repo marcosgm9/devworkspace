@@ -152,7 +152,14 @@ const defaultState = {
     studyStats: {
         totalMinutes: 0,
         dailyLog: {}
-    }
+    },
+    studyPlanner: {
+        hoursPerDay: 2,
+        sessionMins: 25,
+        horizonDays: 7,
+        plan: []
+    },
+    favoriteUtilities: []
 };
 
 let appState = cloneState(defaultState);
@@ -480,6 +487,22 @@ function normalizeLoadedState(state) {
         if (typeof state.notes[key] !== 'string') state.notes[key] = defaultState.notes[key];
     });
     state.stickyNote = str(state.stickyNote);
+    state.studyPlanner = { ...cloneState(defaultState.studyPlanner), ...obj(state.studyPlanner, defaultState.studyPlanner) };
+    state.studyPlanner.hoursPerDay = Math.min(12, Math.max(0.5, num(state.studyPlanner.hoursPerDay, 2) || 2));
+    state.studyPlanner.sessionMins = Math.min(90, Math.max(10, Math.round(num(state.studyPlanner.sessionMins, 25)) || 25));
+    state.studyPlanner.horizonDays = Math.min(30, Math.max(1, Math.round(num(state.studyPlanner.horizonDays, 7)) || 7));
+    state.studyPlanner.plan = Array.isArray(state.studyPlanner.plan)
+        ? state.studyPlanner.plan.filter(x => x && typeof x === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(x.date))
+        : [];
+    state.studyPlanner.plan.forEach(x => {
+        x.subject = str(x.subject, 'General'); x.title = str(x.title, 'Sesión de estudio');
+        x.mins = Math.min(180, Math.max(5, Math.round(num(x.mins, 25)) || 25));
+        x.done = Boolean(x.done); x.reason = str(x.reason);
+    });
+    ensureIds(state.studyPlanner.plan, 'plan');
+    state.favoriteUtilities = Array.isArray(state.favoriteUtilities)
+        ? [...new Set(state.favoriteUtilities.filter(x => typeof x === 'string'))].slice(0, 30)
+        : [];
     if (!['cockpit', 'studio', 'academy', 'devlab', 'fonts'].includes(state.activeWorkspace)) state.activeWorkspace = 'cockpit';
     if (!['airy', 'compact'].includes(state.density)) state.density = 'airy';
     if (!THEME_IDS.includes(state.theme)) state.theme = 'cyberpunk';
@@ -498,6 +521,7 @@ function normalizeLoadedState(state) {
         // Formato antiguo de entregas: completed + type en inglés.
         if (d.done === undefined) d.done = Boolean(d.completed);
         d.done = Boolean(d.done); d.notified = Boolean(d.notified);
+        d.completedAt = /^\d{4}-\d{2}-\d{2}$/.test(d.completedAt) ? d.completedAt : '';
         if (d.type === 'exam') d.type = 'Examen';
         if (d.type === 'practice') d.type = 'Práctica';
         d.type = str(d.type, 'Práctica');
@@ -509,6 +533,7 @@ function normalizeLoadedState(state) {
         t.date = /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '';
         t.repeat = ['daily', 'weekly', 'monthly'].includes(t.repeat) ? t.repeat : '';
         t.done = Boolean(t.done); t.pomosSpent = Math.max(0, num(t.pomosSpent, 0));
+        t.completedAt = /^\d{4}-\d{2}-\d{2}$/.test(t.completedAt) ? t.completedAt : '';
         t.createdAt = num(t.createdAt, 0);
         t.subtasks = Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && typeof s === 'object') : [];
         t.subtasks.forEach(s => { s.text = str(s.text); s.done = Boolean(s.done); });
@@ -926,7 +951,9 @@ function renderTodayPanel() {
     const pendingCards = appState.flashcards.filter(c => !c.mastered).length;
     const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
     const openDoubts = appState.doubts.filter(d => !d.resolved).length;
+    const planToday = (appState.studyPlanner?.plan || []).filter(s => s.date === todayKey);
     const studyLines = [
+        ...(planToday.length ? [`<li>🗓️ Plan de hoy: <strong>${planToday.filter(s => s.done).length}/${planToday.length}</strong> sesiones (${planToday.reduce((a, s) => a + s.mins, 0)} min)</li>`] : []),
         `<li>🃏 Repaso de hoy: <strong>${dueCards}</strong> tarjetas · por dominar: ${pendingCards} de ${appState.flashcards.length}</li>`,
         `<li>❓ Dudas sin resolver: <strong>${openDoubts}</strong></li>`,
         `<li>🔥 Racha de estudio: ${escapeHtml(document.getElementById('stat-streak')?.textContent || '0d')}</li>`
@@ -945,6 +972,7 @@ function renderTodayPanel() {
         <button type="button" class="btn-violet btn-sm" onclick="openQuickCapture('doubt')">✚ Duda</button>
         <button type="button" class="btn-ghost btn-sm" onclick="reviewDueFlashcards()">🃏 Repasar hoy (${dueCards})</button>
         <button type="button" class="btn-ghost btn-sm" onclick="startExamSimFromToday()">📝 Simulacro</button>
+        <button type="button" class="btn-ghost btn-sm" onclick="switchWorkspace('academy');document.getElementById('card-study-planner')?.scrollIntoView({behavior:'smooth'})">🗓️ Plan de estudio</button>
     </div>`;
 }
 
@@ -1659,8 +1687,11 @@ function toggleDeliveryDone(id) {
     const item = appState.deliveries.find(d => d.id === id);
     if (!item) return;
     item.done = !item.done;
+    item.completedAt = item.done ? getMadridDateKey(nowDate()) : '';
     saveState();
     renderDeliveries();
+    renderTodayPanel();
+    renderStatsPanel();
 }
 
 function deleteDelivery(id) {
@@ -1880,6 +1911,7 @@ function toggleTaskDone(id) {
     const t = appState.tasks.find(item => item.id === id);
     if (!t) return;
     t.done = !t.done;
+    t.completedAt = t.done ? getMadridDateKey(nowDate()) : '';
 
     if (t.done && t.repeat) {
         const baseDate = t.date || getMadridDateKey(nowDate());
@@ -2421,74 +2453,51 @@ function toggleScratchpadPreview() {
     }
 }
 
-function renderScratchpadPreview() {
-    const preview = document.getElementById('scratchpad-preview');
-    const raw = document.getElementById('scratchpad')?.value || '';
-    if (!preview) return;
-    if (!raw.trim()) {
-        preview.innerHTML = `<div class="mono-muted">Nota vacía. Vuelve a edición para escribir.</div>`;
-        return;
-    }
-
+function markdownToSafeHtml(raw) {
     const codeBlocks = [];
-    const withPlaceholders = raw.replace(/```([\s\S]*?)```/g, (_, code) => {
+    const withPlaceholders = String(raw || '').replace(/```([\s\S]*?)```/g, (_, code) => {
         const idx = codeBlocks.length;
         codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/^\n+|\n+$/g, ''))}</code></pre>`);
         return `\u0000CODEBLOCK_${idx}\u0000`;
     });
-
     const lines = withPlaceholders.split('\n');
     const htmlParts = [];
     let inList = false;
-
     for (const line of lines) {
         if (line.includes('\u0000CODEBLOCK_')) {
-            if (inList) {
-                htmlParts.push('</ul>');
-                inList = false;
-            }
+            if (inList) { htmlParts.push('</ul>'); inList = false; }
             htmlParts.push(line);
             continue;
         }
-
         const listMatch = /^\s*[-*]\s+(.+)$/.exec(line);
         if (listMatch) {
-            if (!inList) {
-                htmlParts.push('<ul>');
-                inList = true;
-            }
+            if (!inList) { htmlParts.push('<ul>'); inList = true; }
             htmlParts.push(`<li>${formatInlineMarkdown(listMatch[1])}</li>`);
             continue;
         }
-
-        if (inList) {
-            htmlParts.push('</ul>');
-            inList = false;
-        }
-
-        if (/^###\s+/.test(line)) {
-            htmlParts.push(`<h3>${formatInlineMarkdown(line.replace(/^###\s+/, ''))}</h3>`);
-        } else if (/^##\s+/.test(line)) {
-            htmlParts.push(`<h2>${formatInlineMarkdown(line.replace(/^##\s+/, ''))}</h2>`);
-        } else if (/^#\s+/.test(line)) {
-            htmlParts.push(`<h1>${formatInlineMarkdown(line.replace(/^#\s+/, ''))}</h1>`);
-        } else if (/^>\s+/.test(line)) {
-            htmlParts.push(`<blockquote>${formatInlineMarkdown(line.replace(/^>\s+/, ''))}</blockquote>`);
-        } else if (line.trim() === '') {
-            htmlParts.push('<br>');
-        } else {
-            htmlParts.push(`<div>${formatInlineMarkdown(line)}</div>`);
-        }
+        if (inList) { htmlParts.push('</ul>'); inList = false; }
+        if (/^###\s+/.test(line)) htmlParts.push(`<h3>${formatInlineMarkdown(line.replace(/^###\s+/, ''))}</h3>`);
+        else if (/^##\s+/.test(line)) htmlParts.push(`<h2>${formatInlineMarkdown(line.replace(/^##\s+/, ''))}</h2>`);
+        else if (/^#\s+/.test(line)) htmlParts.push(`<h1>${formatInlineMarkdown(line.replace(/^#\s+/, ''))}</h1>`);
+        else if (/^>\s+/.test(line)) htmlParts.push(`<blockquote>${formatInlineMarkdown(line.replace(/^>\s+/, ''))}</blockquote>`);
+        else if (line.trim() === '') htmlParts.push('<br>');
+        else htmlParts.push(`<div>${formatInlineMarkdown(line)}</div>`);
     }
-
     if (inList) htmlParts.push('</ul>');
-
     let finalHtml = htmlParts.join('');
     codeBlocks.forEach((block, idx) => {
         finalHtml = finalHtml.replace(`\u0000CODEBLOCK_${idx}\u0000`, block);
     });
+    return finalHtml;
+}
 
-    preview.innerHTML = finalHtml;
+function renderScratchpadPreview() {
+    const preview = document.getElementById('scratchpad-preview');
+    const raw = document.getElementById('scratchpad')?.value || '';
+    if (!preview) return;
+    preview.innerHTML = raw.trim()
+        ? markdownToSafeHtml(raw)
+        : `<div class="mono-muted">Nota vacía. Vuelve a edición para escribir.</div>`;
 }
 
 function formatInlineMarkdown(text) {
@@ -2864,6 +2873,36 @@ function loadStudioTemplate(tpl) {
             html: '<section class="grid">\n  <div class="box">01</div>\n  <div class="box">02</div>\n  <div class="box">03</div>\n</section>',
             css: 'body { background:#0b1120; color:#fff; font-family:sans-serif; padding:20px; }\n.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px,1fr)); gap:12px; }\n.box { background:#1e293b; border:1px solid #38bdf8; padding:30px; text-align:center; border-radius:8px; font-weight:bold; }',
             js: ''
+        },
+        java: {
+            title: 'Java: clases y objetos',
+            html: '<main class="code-card"><h1>☕ Java</h1><p>Copia el código de la pestaña JavaScript a tu IDE: es Java de ejemplo, no se ejecuta aquí.</p><pre id="code-out"></pre></main>',
+            css: 'body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px}pre{background:#020617;padding:16px;border-radius:10px;overflow:auto}',
+            js: `// public class Alumno {\n//   private String nombre;\n//   private double nota;\n//   public Alumno(String nombre, double nota) { this.nombre = nombre; this.nota = nota; }\n//   public boolean aprobado() { return nota >= 5; }\n// }\nconst java = "Alumno a = new Alumno(\\"Marcos\\", 7.5);\\nSystem.out.println(a.aprobado());";\ndocument.getElementById("code-out").textContent = java;`
+        },
+        python: {
+            title: 'Python: funciones y listas',
+            html: '<main class="code-card"><h1>🐍 Python</h1><p>Copia el ejemplo a tu editor Python.</p><pre id="code-out"></pre></main>',
+            css: 'body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px}pre{background:#020617;padding:16px;border-radius:10px;overflow:auto}',
+            js: `const py = "def media(notas):\\n    return sum(notas) / len(notas)\\n\\nprint(media([7, 8, 9]))  # 8.0";\ndocument.getElementById("code-out").textContent = py;`
+        },
+        sql: {
+            title: 'SQL: consultas y JOIN',
+            html: '<main class="code-card"><h1>🗄️ SQL</h1><p>Consultas para practicar en tu gestor de bases de datos.</p><pre id="code-out"></pre></main>',
+            css: 'body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px}pre{background:#020617;padding:16px;border-radius:10px;overflow:auto}',
+            js: `const sql = "SELECT a.nombre, AVG(n.nota) AS media\\nFROM alumnos a\\nJOIN notas n ON n.alumno_id = a.id\\nGROUP BY a.nombre\\nHAVING AVG(n.nota) >= 5\\nORDER BY media DESC;";\ndocument.getElementById("code-out").textContent = sql;`
+        },
+        redes: {
+            title: 'Redes: subredes y puertos',
+            html: '<main class="code-card"><h1>🌐 Redes</h1><ul><li>SSH 22 · DNS 53 · HTTP 80 · HTTPS 443</li><li>/24 = 254 hosts útiles</li><li>Privadas: 10.0.0.0/8 · 172.16.0.0/12 · 192.168.0.0/16</li></ul><p>Calcula subredes en Dev & Lab → Utilidades.</p></main>',
+            css: 'body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px;line-height:1.6}',
+            js: 'console.log("192.168.1.50/24 -> red 192.168.1.0, broadcast 192.168.1.255");'
+        },
+        formulario: {
+            title: 'Web: formulario validado',
+            html: '<form id="f"><label>Nombre <input id="nombre" required></label><label>Email <input id="email" type="email" required></label><button>Enviar</button><p id="msg"></p></form>',
+            css: 'body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px}form{display:grid;gap:12px;max-width:360px}input{padding:10px;border-radius:8px}button{padding:10px;border-radius:8px;font-weight:700}',
+            js: 'document.getElementById("f").addEventListener("submit", e => { e.preventDefault(); const n = document.getElementById("nombre").value.trim(); document.getElementById("msg").textContent = n ? "Hola, " + n : "Escribe tu nombre"; });'
         },
         domlab: {
             title: 'Laboratorio DOM JS',
@@ -3881,11 +3920,12 @@ function renderTeamProjects() {
    -------------------------------------------------------------------------- */
 function setToolboxTab(tab) {
     renderUtilityCatalog();
-    ['format', 'encode', 'regex', 'net', 'sys', 'gen', 'conv', 'extra'].forEach(t => {
+    ['format', 'encode', 'regex', 'net', 'sys', 'gen', 'conv', 'extra', 'more'].forEach(t => {
         document.getElementById(`tb-tab-${t}`)?.classList.toggle('active', t === tab);
         document.getElementById(`tb-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
     });
     if (tab === 'extra') { renderAsciiTable(); convertCssUnits(); generatePalette(); generateGitignore(); }
+    if (tab === 'more') { renderPortsTable(document.getElementById('ports-search')?.value || ''); renderCheatsheet(); }
 }
 
 function tbFormatJson(minify) {
@@ -4297,7 +4337,14 @@ const UTILITY_CATALOG = [
     { name: 'Tabla ASCII y códigos de carácter', tab: 'extra', focus: 'ascii-input', keys: 'ascii tabla codigo caracter unicode utf8' },
     { name: 'Conversor CSS px rem em %', tab: 'extra', focus: 'css-value', keys: 'css px rem em porcentaje unidades web' },
     { name: 'Generador de paletas de color', tab: 'extra', focus: 'palette-color', keys: 'paleta color armonia complementario diseno' },
-    { name: 'Generador .gitignore y README', tab: 'extra', focus: 'gitignore-kind', keys: 'gitignore readme licencia git proyecto' }
+    { name: 'Generador .gitignore y README', tab: 'extra', focus: 'gitignore-kind', keys: 'gitignore readme licencia git proyecto' },
+    { name: 'Puertos comunes buscables', tab: 'more', focus: 'ports-search', keys: 'puertos ssh https dns mysql redes servicios' },
+    { name: 'Cheatsheets Git SQL Linux Regex Docker', tab: 'more', focus: 'cheatsheet-kind', keys: 'cheatsheet chuleta git sql linux regex docker comandos' },
+    { name: 'Ancho de banda y descarga', tab: 'more', focus: 'bw-size', keys: 'ancho banda descarga mbps velocidad tiempo redes' },
+    { name: 'Cron próximas ejecuciones', tab: 'sys', focus: 'cron-expr-input', keys: 'cron proximas ejecuciones tareas programadas' },
+    { name: 'Markdown a HTML seguro', tab: 'format', focus: 'tb-json-input', keys: 'markdown html convertir notas web' },
+    { name: 'Datos de prueba SQL y JSON', tab: 'gen', focus: 'tb-gen-output', keys: 'datos prueba sql json insert alumnos ficticios' },
+    { name: 'Licencia MIT', tab: 'extra', focus: 'readme-name', keys: 'licencia mit open source proyecto' }
 ];
 
 
@@ -4396,19 +4443,24 @@ function generateGitignore() {
     out.value = GITIGNORE_TEMPLATES[kind] + `\n# README.md sugerido\n# ${name}\n\n## Descripción\nQué hace el proyecto y para quién.\n\n## Instalación\n\`\`\`bash\n# comandos de instalación\n\`\`\`\n\n## Uso\nCómo se ejecuta y ejemplos.\n\n## Tecnologías\n- …\n\n## Licencia\nMIT\n`;
 }
 
-function renderUtilityCatalog() {
+function renderUtilityCatalog(force = false) {
     const box = document.getElementById('tb-utility-catalog');
-    if (!box || box.dataset.ready) return;
+    if (!box || (box.dataset.ready && !force)) return;
     box.dataset.ready = '1';
+    const favs = new Set(appState.favoriteUtilities || []);
     box.innerHTML = UTILITY_CATALOG.map((u, i) =>
-        `<button type="button" class="utility-chip" data-utility-index="${i}" onclick="openUtility(${i})">${escapeHtml(u.name)}</button>`
+        `<span class="utility-chip-wrap" data-utility-index="${i}">
+            <button type="button" class="utility-chip" data-utility-index="${i}" onclick="openUtility(${i})">${escapeHtml(u.name)}</button>
+            <button type="button" class="utility-fav ${favs.has(u.name) ? 'active' : ''}" onclick="toggleFavoriteUtility(${i})"
+                aria-pressed="${favs.has(u.name)}" aria-label="${favs.has(u.name) ? 'Quitar de favoritos' : 'Fijar en favoritos'}: ${escapeHtml(u.name)}">⭐</button>
+        </span>`
     ).join('');
 }
 
 function filterUtilityCatalog(query) {
     renderUtilityCatalog();
     const q = normalizeSearchText(query);
-    document.querySelectorAll('#tb-utility-catalog .utility-chip').forEach(chip => {
+    document.querySelectorAll('#tb-utility-catalog .utility-chip-wrap').forEach(chip => {
         const u = UTILITY_CATALOG[Number(chip.dataset.utilityIndex)];
         const hay = normalizeSearchText(`${u.name} ${u.keys}`);
         chip.classList.toggle('is-hidden', Boolean(q) && !q.split(/\s+/).every(t => hay.includes(t)));
@@ -4968,6 +5020,11 @@ function buildSearchCommands(query) {
     if (q.includes('repasar') || q.includes('flashcard')) push('🃏 Repasar tarjetas de hoy', 'Repetición espaciada', 'review-due');
     if (q.includes('simulacro') || q.includes('examen')) push('📝 Simulacro de examen', 'Preguntas de tus flashcards con temporizador', 'exam-sim');
     if (q.includes('utilidad') || q.includes('utilidades')) push('🧰 Abrir utilidades', 'Dev & Lab', 'utilities');
+    if (q.includes('plan') && (q.includes('estudio') || q.includes('planificador'))) push('🗓️ Planificador de estudio', 'Academia', 'study-planner');
+    if (q.includes('estadistica') || q.includes('racha')) push('📈 Estadísticas de estudio', 'Cockpit', 'stats');
+    if (q.includes('puerto')) push('🔌 Puertos comunes', 'Utilidades', 'ports');
+    if (q.includes('cheatsheet') || q.includes('chuleta')) push('📋 Cheatsheets', 'Git, SQL, Linux, Regex, Docker', 'cheatsheets');
+    if (q.includes('concentracion') || q === 'zen') push('🧘 Concentración total', 'Solo tarea, Pomodoro y nota rápida', 'zen');
     return cmds;
 }
 function runSearchCommand(m) {
@@ -4983,6 +5040,11 @@ function runSearchCommand(m) {
     else if (m.command === 'review-due') reviewDueFlashcards();
     else if (m.command === 'exam-sim') startExamSimFromToday();
     else if (m.command === 'utilities') { switchWorkspace('devlab'); setToolboxTab('format'); }
+    else if (m.command === 'study-planner') { switchWorkspace('academy'); document.getElementById('card-study-planner')?.scrollIntoView({ behavior: 'smooth' }); }
+    else if (m.command === 'stats') { switchWorkspace('cockpit'); document.getElementById('card-stats')?.scrollIntoView({ behavior: 'smooth' }); }
+    else if (m.command === 'ports') { switchWorkspace('devlab'); setToolboxTab('more'); }
+    else if (m.command === 'cheatsheets') { switchWorkspace('devlab'); setToolboxTab('more'); }
+    else if (m.command === 'zen') { if (!document.body.classList.contains('zen-mode-active')) toggleZenMode(); }
 }
 
 function filterGlobalSearch() {
@@ -5713,6 +5775,667 @@ function applyServiceWorkerUpdate() {
 }
 
 /* --------------------------------------------------------------------------
+   PLANIFICADOR, ESTADÍSTICAS, ACCESOS RÁPIDOS Y UTILIDADES NUEVAS
+   -------------------------------------------------------------------------- */
+function dateKeyPlusFrom(baseKey, days) {
+    const [y, m, d] = baseKey.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+function daysBetweenKeys(a, b) {
+    const pa = a.split('-').map(Number), pb = b.split('-').map(Number);
+    return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
+}
+
+/* Planificador: puntúa asignaturas por urgencia y reparte sesiones. */
+function buildStudyPlan(options = {}) {
+    const todayKey = getMadridDateKey(nowDate());
+    const hoursPerDay = Math.min(12, Math.max(0.5, Number(options.hoursPerDay) || 2));
+    const sessionMins = Math.min(90, Math.max(10, Math.round(Number(options.sessionMins) || 25)));
+    const horizonDays = Math.min(30, Math.max(1, Math.round(Number(options.horizonDays) || 7)));
+    const sessionsPerDay = Math.max(1, Math.floor(hoursPerDay * 60 / sessionMins));
+    const scores = new Map();
+    const add = (subject, points, reason) => {
+        const key = (subject || 'General').trim() || 'General';
+        const cur = scores.get(key) || { subject: key, points: 0, reasons: [] };
+        cur.points += points;
+        if (reason && !cur.reasons.includes(reason)) cur.reasons.push(reason);
+        scores.set(key, cur);
+    };
+    appState.deliveries.filter(d => !d.done && d.datetime).forEach(d => {
+        const days = daysBetweenKeys(todayKey, d.datetime.slice(0, 10));
+        if (days < -7 || days > horizonDays + 7) return;
+        const base = d.type === 'Examen' ? 100 : 70;
+        const urgency = days <= 0 ? base : Math.max(10, base - days * 8);
+        add(d.subject, urgency, `${d.type}: ${d.title} (${days <= 0 ? 'hoy o vencida' : `en ${days} día${days === 1 ? '' : 's'}`})`);
+    });
+    const dueBySubject = {};
+    appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).forEach(c => {
+        dueBySubject[c.subject] = (dueBySubject[c.subject] || 0) + 1;
+    });
+    Object.entries(dueBySubject).forEach(([subject, n]) =>
+        add(subject, Math.min(45, 12 + n * 6), `${n} tarjeta${n === 1 ? '' : 's'} por repasar hoy`));
+    appState.kanban.filter(k => k.status !== 'done').forEach(k =>
+        add(k.subject, (k.priority === 'high' ? 34 : k.priority === 'medium' ? 22 : 12) + (k.status === 'doing' ? 8 : 0),
+            `Tema ${k.status === 'doing' ? 'en curso' : 'por estudiar'}: ${k.title}`));
+    appState.doubts.filter(d => !d.resolved).forEach(d => add(d.subj, 10, `Duda abierta: ${d.text}`));
+    appState.tasks.filter(t => !t.done && t.date && t.date <= dateKeyPlusFrom(todayKey, horizonDays))
+        .forEach(t => add('Tareas', t.priority === 'high' ? 26 : 16, `Tarea: ${t.text}`));
+    if (!scores.size) {
+        appState.grades.forEach(g => add(g.name, 20, 'Repaso general de la asignatura'));
+    }
+    if (!scores.size) add('General', 20, 'Repaso general');
+
+    const ranked = [...scores.values()].sort((a, b) => b.points - a.points);
+    const totalPoints = ranked.reduce((sum, x) => sum + x.points, 0) || 1;
+    const totalSessions = sessionsPerDay * horizonDays;
+    // Reparto proporcional con resto mayor, mínimo 1 sesión por asignatura si cabe.
+    const quotas = ranked.map(x => ({ ...x, exact: totalSessions * x.points / totalPoints }));
+    quotas.forEach(q => { q.sessions = Math.floor(q.exact); });
+    let left = totalSessions - quotas.reduce((s, q) => s + q.sessions, 0);
+    [...quotas].sort((a, b) => (b.exact % 1) - (a.exact % 1)).forEach(q => {
+        if (left > 0) { q.sessions++; left--; }
+    });
+    if (quotas.length <= totalSessions) {
+        quotas.filter(q => q.sessions === 0).forEach(q => {
+            const donor = [...quotas].sort((a, b) => b.sessions - a.sessions)[0];
+            if (donor && donor.sessions > 1) { donor.sessions--; q.sessions = 1; }
+        });
+    }
+    // Cola ponderada: intercala asignaturas para no hacer todo seguido.
+    const queue = [];
+    const remaining = quotas.map(q => ({ ...q, left: q.sessions }));
+    while (queue.length < totalSessions) {
+        const next = remaining.filter(q => q.left > 0)
+            .sort((a, b) => (b.left / Math.max(1, b.sessions)) - (a.left / Math.max(1, a.sessions)) || b.points - a.points)[0];
+        if (!next) break;
+        next.left--;
+        queue.push(next);
+    }
+    const plan = queue.map((q, i) => ({
+        id: generateId('plan'),
+        date: dateKeyPlusFrom(todayKey, Math.floor(i / sessionsPerDay)),
+        subject: q.subject,
+        title: `Estudiar ${q.subject}`,
+        mins: sessionMins,
+        done: false,
+        reason: q.reasons[0] || 'Repaso planificado'
+    }));
+    return { plan, ranked: quotas, sessionsPerDay, totalSessions };
+}
+
+function generateStudyPlanner() {
+    const hoursPerDay = Number(document.getElementById('planner-hours-day')?.value || 2);
+    const sessionMins = Number(document.getElementById('planner-session-mins')?.value || 25);
+    const horizonDays = Number(document.getElementById('planner-horizon-days')?.value || 7);
+    const { plan } = buildStudyPlan({ hoursPerDay, sessionMins, horizonDays });
+    appState.studyPlanner = { hoursPerDay, sessionMins, horizonDays, plan };
+    saveState();
+    renderStudyPlanner();
+    renderTodayPanel();
+    showToast(`Plan generado: ${plan.length} sesiones en ${horizonDays} días`, 'success');
+}
+
+function renderStudyPlanner() {
+    const box = document.getElementById('study-planner-body');
+    if (!box) return;
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+    setVal('planner-hours-day', appState.studyPlanner.hoursPerDay);
+    setVal('planner-session-mins', appState.studyPlanner.sessionMins);
+    setVal('planner-horizon-days', appState.studyPlanner.horizonDays);
+    const plan = appState.studyPlanner.plan || [];
+    if (!plan.length) {
+        box.innerHTML = '<p class="mono-muted">Sin plan todavía. Ajusta tus horas y pulsa «Generar plan»: se tendrá en cuenta lo que tienes pendiente.</p>';
+        return;
+    }
+    const byDate = {};
+    plan.forEach(s => { (byDate[s.date] = byDate[s.date] || []).push(s); });
+    const doneCount = plan.filter(s => s.done).length;
+    box.innerHTML = `<p class="mono-muted">${doneCount}/${plan.length} sesiones hechas · ${plan.reduce((a, s) => a + s.mins, 0)} min en total</p>` +
+        Object.keys(byDate).sort().map(date => `
+        <div class="planner-day">
+            <h3>${escapeHtml(formatDateEs(date))} · ${byDate[date].reduce((a, s) => a + s.mins, 0)} min</h3>
+            ${byDate[date].map(s => `
+            <div class="planner-session ${s.done ? 'planner-done' : ''}">
+                <label><input type="checkbox" ${s.done ? 'checked' : ''} onchange="togglePlannerSession('${s.id}')">
+                <strong>${escapeHtml(s.subject)}</strong> · ${s.mins} min</label>
+                <span class="mono-muted">${escapeHtml(s.reason)}</span>
+                <button type="button" class="btn-cyan btn-sm" onclick="startPlannerSession('${s.id}')">🍅 Empezar</button>
+            </div>`).join('')}
+        </div>`).join('');
+}
+
+function togglePlannerSession(id) {
+    const s = appState.studyPlanner.plan.find(x => x.id === id);
+    if (!s) return;
+    s.done = !s.done;
+    saveState();
+    renderStudyPlanner();
+    renderTodayPanel();
+}
+
+function startPlannerSession(id) {
+    const s = appState.studyPlanner.plan.find(x => x.id === id);
+    if (!s) return;
+    switchWorkspace('cockpit');
+    const input = document.getElementById('pomo-focus-time');
+    if (input) input.value = s.mins;
+    const focus = document.getElementById('focus-current-task');
+    if (focus) focus.innerHTML = `🎯 Ahora: <strong>${escapeHtml(s.subject)}</strong> · ${escapeHtml(s.reason)}`;
+    startCustomPomodoro('focus');
+    showToast(`🍅 Sesión de ${s.subject} (${s.mins} min) en marcha`, 'success');
+}
+
+function plannerPlanToTasks() {
+    const todayKey = getMadridDateKey(nowDate());
+    const todays = (appState.studyPlanner.plan || []).filter(s => s.date === todayKey && !s.done);
+    if (!todays.length) return showToast('No hay sesiones de hoy en el plan. Genera el plan primero.', 'info');
+    let added = 0;
+    todays.forEach(s => {
+        const text = `Estudiar ${s.subject} (${s.mins} min)`;
+        if (appState.tasks.some(t => !t.done && t.date === todayKey && t.text === text)) return;
+        appState.tasks.unshift({
+            id: generateId('task'), text, block: 'afternoon', priority: 'high',
+            date: todayKey, repeat: '', done: false, completedAt: '', pomosSpent: 0,
+            subtasks: [{ id: generateId('sub'), text: s.reason, done: false }], createdAt: Date.now()
+        });
+        added++;
+    });
+    saveState();
+    renderTasks();
+    renderPomodoroTaskSelect();
+    renderTodayPanel();
+    showToast(added ? `${added} sesión(es) de hoy pasadas a tareas` : 'Esas sesiones ya estaban en tareas', added ? 'success' : 'info');
+}
+
+function clearStudyPlanner() {
+    if (!appState.studyPlanner.plan.length) return showToast('El plan ya está vacío', 'info');
+    const backup = appState.studyPlanner.plan;
+    appState.studyPlanner.plan = [];
+    saveState();
+    renderStudyPlanner();
+    renderTodayPanel();
+    registerUndo('Plan de estudio limpiado', () => { appState.studyPlanner.plan = backup; renderStudyPlanner(); });
+}
+
+/* Estadísticas */
+function computeStats() {
+    const todayKey = getMadridDateKey(nowDate());
+    const log = appState.studyStats.dailyLog || {};
+    const sumDays = n => Array.from({ length: n }, (_, i) => log[dateKeyPlusFrom(todayKey, -i)] || 0)
+        .reduce((a, b) => a + b, 0);
+    let streak = 0;
+    for (let i = 0; i < 365; i++) {
+        if ((log[dateKeyPlusFrom(todayKey, -i)] || 0) > 0) streak++;
+        else if (i > 0) break;
+    }
+    const doneTasks = appState.tasks.filter(t => t.done);
+    const doneWeek = doneTasks.filter(t => t.completedAt && t.completedAt >= dateKeyPlusFrom(todayKey, -6)).length;
+    const doneDeliveries = appState.deliveries.filter(d => d.done);
+    const onTime = doneDeliveries.filter(d => d.completedAt && d.datetime && d.completedAt <= d.datetime.slice(0, 10)).length;
+    const mastered = appState.flashcards.filter(c => c.mastered).length;
+    const bySubject = {};
+    appState.flashcards.forEach(c => {
+        bySubject[c.subject] = bySubject[c.subject] || { total: 0, mastered: 0 };
+        bySubject[c.subject].total++;
+        if (c.mastered) bySubject[c.subject].mastered++;
+    });
+    const last14 = Array.from({ length: 14 }, (_, i) => {
+        const key = dateKeyPlusFrom(todayKey, i - 13);
+        return { key, mins: log[key] || 0 };
+    });
+    return {
+        todayMins: log[todayKey] || 0, weekMins: sumDays(7), monthMins: sumDays(28),
+        totalMins: appState.studyStats.totalMinutes || 0, streak,
+        tasksDone: doneTasks.length, tasksTotal: appState.tasks.length, doneWeek,
+        deliveriesDone: doneDeliveries.length, onTime,
+        onTimePct: doneDeliveries.length ? Math.round(onTime / doneDeliveries.length * 100) : null,
+        mastered, cardsTotal: appState.flashcards.length,
+        masteryPct: appState.flashcards.length ? Math.round(mastered / appState.flashcards.length * 100) : 0,
+        bySubject, last14,
+        planDone: (appState.studyPlanner.plan || []).filter(s => s.done).length,
+        planTotal: (appState.studyPlanner.plan || []).length
+    };
+}
+
+function renderStatsPanel() {
+    const box = document.getElementById('stats-panel-body');
+    if (!box) return;
+    const st = computeStats();
+    const max = Math.max(30, ...st.last14.map(d => d.mins));
+    const bars = st.last14.map(d => {
+        const h = Math.max(6, Math.round(d.mins / max * 100));
+        return `<div class="stats-bar-col" title="${escapeHtml(formatDateEs(d.key))}: ${d.mins} min"><div class="stats-bar-fill" style="height:${h}%"></div><span>${d.key.slice(8)}</span></div>`;
+    }).join('');
+    const subjects = Object.entries(st.bySubject).sort((a, b) => b[1].total - a[1].total).slice(0, 6)
+        .map(([name, v]) => {
+            const pct = v.total ? Math.round(v.mastered / v.total * 100) : 0;
+            return `<div class="stats-subject"><span>${escapeHtml(name)}</span><div class="stats-progress"><div style="width:${pct}%"></div></div><strong>${v.mastered}/${v.total}</strong></div>`;
+        }).join('') || '<p class="mono-muted">Sin flashcards todavía.</p>';
+    box.innerHTML = `
+        <div class="stats-grid-4">
+            <div class="stat-box"><div class="stat-val">🔥 ${st.streak}d</div><div class="stat-lbl">Racha</div></div>
+            <div class="stat-box"><div class="stat-val">${st.weekMins}m</div><div class="stat-lbl">Foco 7 días</div></div>
+            <div class="stat-box"><div class="stat-val">${st.monthMins}m</div><div class="stat-lbl">Foco 28 días</div></div>
+            <div class="stat-box"><div class="stat-val">${(st.totalMins / 60).toFixed(1)}h</div><div class="stat-lbl">Foco total</div></div>
+            <div class="stat-box"><div class="stat-val">${st.tasksDone}/${st.tasksTotal}</div><div class="stat-lbl">Tareas hechas</div></div>
+            <div class="stat-box"><div class="stat-val">${st.doneWeek}</div><div class="stat-lbl">Tareas esta semana</div></div>
+            <div class="stat-box"><div class="stat-val">${st.onTimePct === null ? '—' : st.onTimePct + '%'}</div><div class="stat-lbl">Entregas a tiempo</div></div>
+            <div class="stat-box"><div class="stat-val">${st.masteryPct}%</div><div class="stat-lbl">Tarjetas dominadas</div></div>
+        </div>
+        <h3 class="tb-subtitle">Minutos de foco, últimos 14 días</h3>
+        <div class="stats-bars">${bars}</div>
+        <h3 class="tb-subtitle">Dominio de flashcards por asignatura</h3>
+        ${subjects}
+        ${st.planTotal ? `<p class="mono-muted">Plan de estudio: ${st.planDone}/${st.planTotal} sesiones hechas.</p>` : ''}`;
+    renderFocusCurrentTask();
+}
+
+function renderFocusCurrentTask() {
+    const box = document.getElementById('focus-current-task');
+    if (!box) return;
+    const todayKey = getMadridDateKey(nowDate());
+    const session = (appState.studyPlanner.plan || []).find(s => s.date === todayKey && !s.done);
+    const task = appState.tasks.find(t => !t.done && t.date && t.date <= todayKey)
+        || appState.tasks.find(t => !t.done && t.priority === 'high');
+    if (session) {
+        box.innerHTML = `🎯 Siguiente sesión del plan: <strong>${escapeHtml(session.subject)}</strong> (${session.mins} min)
+            <button type="button" class="btn-cyan btn-sm" onclick="startPlannerSession('${session.id}')">🍅 Empezar</button>`;
+    } else if (task) {
+        box.innerHTML = `🎯 Tarea en foco: <strong>${escapeHtml(task.text)}</strong>`;
+    } else {
+        box.innerHTML = '🎯 Sin tarea en foco. Genera un plan en Academia o captura una tarea.';
+    }
+}
+
+/* Accesos rápidos y favoritos de utilidades */
+function toggleFavoriteUtility(index) {
+    const u = UTILITY_CATALOG[index];
+    if (!u) return;
+    const favs = appState.favoriteUtilities || (appState.favoriteUtilities = []);
+    const pos = favs.indexOf(u.name);
+    if (pos >= 0) favs.splice(pos, 1); else favs.unshift(u.name);
+    saveState();
+    renderUtilityCatalog(true);
+    renderQuickAccess();
+    showToast(pos >= 0 ? `«${u.name}» quitada de favoritos` : `⭐ «${u.name}» fijada en accesos rápidos`, 'success');
+}
+
+function renderQuickAccess() {
+    const box = document.getElementById('quick-access-body');
+    if (!box) return;
+    const favs = (appState.favoriteUtilities || [])
+        .map(name => UTILITY_CATALOG.findIndex(u => u.name === name)).filter(i => i >= 0);
+    const todayKey = getMadridDateKey(nowDate());
+    const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
+    const planToday = (appState.studyPlanner.plan || []).filter(s => s.date === todayKey && !s.done).length;
+    box.innerHTML = `<div class="quick-access-row">
+        <button type="button" class="quick-access-btn" onclick="openQuickCapture()">➕ Captura rápida</button>
+        <button type="button" class="quick-access-btn" onclick="switchWorkspace('academy');document.getElementById('card-study-planner')?.scrollIntoView({behavior:'smooth'})">🗓️ Plan de estudio${planToday ? ` (${planToday} hoy)` : ''}</button>
+        <button type="button" class="quick-access-btn" onclick="reviewDueFlashcards()">🃏 Repasar hoy (${dueCards})</button>
+        <button type="button" class="quick-access-btn" onclick="startExamSimFromToday()">📝 Simulacro</button>
+        <button type="button" class="quick-access-btn" onclick="switchWorkspace('devlab');setToolboxTab('more')">🔌 Puertos y cheatsheets</button>
+        ${favs.map(i => `<button type="button" class="quick-access-btn quick-access-fav" onclick="openUtility(${i})">⭐ ${escapeHtml(UTILITY_CATALOG[i].name)}</button>`).join('')}
+    </div>${favs.length ? '' : '<p class="mono-muted">Aún sin utilidades favoritas: en Dev &amp; Lab pulsa ⭐ junto a una utilidad para fijarla aquí.</p>'}`;
+}
+
+/* Importar horario desde texto/CSV */
+let pendingScheduleImport = [];
+function parseScheduleText(text) {
+    const dayNames = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+    const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const validTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+    const pad = t => { const [h, m] = t.split(':'); return `${h.padStart(2, '0')}:${m}`; };
+    const out = [];
+    const errors = [];
+    String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, idx) => {
+        if (/^(dia|día)\b/i.test(line) && /hora|inicio/i.test(line)) return; // cabecera CSV
+        let day, start, end, subject, room = '';
+        if (/[;,\t]/.test(line)) {
+            const parts = line.split(/[;,\t]/).map(x => x.trim());
+            if (parts.length < 4) { errors.push(idx + 1); return; }
+            [day, start, end, subject, room = ''] = parts;
+            day = /^\d$/.test(day) ? Number(day) : dayNames[norm(day)];
+        } else {
+            const m = /^(\S+)\s+(\d{1,2}:\d{2})\s*[-–a]\s*(\d{1,2}:\d{2})\s+(.+)$/i.exec(line);
+            if (!m) { errors.push(idx + 1); return; }
+            day = dayNames[norm(m[1])]; start = m[2]; end = m[3];
+            const rest = m[4].trim();
+            const roomMatch = /\s+(aula|lab(?:oratorio)?|sala)\s+(.+)$/i.exec(rest);
+            if (roomMatch) {
+                subject = rest.slice(0, roomMatch.index).trim();
+                room = `${roomMatch[1]} ${roomMatch[2]}`.trim();
+            } else subject = rest;
+        }
+        start = pad(String(start || '')); end = pad(String(end || ''));
+        if (!Number.isInteger(day) || day < 0 || day > 6 || !validTime(start) || !validTime(end) ||
+            parseMinutes(end) <= parseMinutes(start) || !subject) {
+            errors.push(idx + 1);
+            return;
+        }
+        out.push({ id: generateId('sch'), day, start, end, subject: String(subject).trim(), room: String(room || '').trim() });
+    });
+    return { classes: out, errors };
+}
+
+function previewScheduleImport() {
+    const text = document.getElementById('schedule-import-text')?.value || '';
+    const box = document.getElementById('schedule-import-preview');
+    const { classes, errors } = parseScheduleText(text);
+    pendingScheduleImport = classes;
+    if (!box) return;
+    if (!classes.length) {
+        box.textContent = '⚠️ No se ha reconocido ninguna clase. Formato: «Lunes 08:10-10:00 Programación» o CSV con ;';
+        return;
+    }
+    const sorted = [...classes].sort((a, b) => a.day - b.day || parseMinutes(a.start) - parseMinutes(b.start));
+    box.innerHTML = `<strong>${classes.length} clase(s) reconocidas</strong>${errors.length ? ` · líneas con error: ${errors.join(', ')}` : ''}<br>` +
+        sorted.map(c => `${DAYS_MAP[c.day]} ${c.start}-${c.end} · ${escapeHtml(c.subject)}${c.room ? ` (${escapeHtml(c.room)})` : ''}`).join('<br>');
+}
+
+function applyScheduleImport(mode) {
+    if (!pendingScheduleImport.length) previewScheduleImport();
+    if (!pendingScheduleImport.length) return showToast('Primero pega un horario válido y pulsa Vista previa', 'error');
+    const previous = appState.schedule;
+    appState.schedule = mode === 'append'
+        ? [...previous, ...pendingScheduleImport.map(c => ({ ...c, id: generateId('sch') }))]
+        : pendingScheduleImport;
+    const count = pendingScheduleImport.length;
+    pendingScheduleImport = [];
+    saveState();
+    renderScheduleEditorList();
+    renderScheduleWidget();
+    renderTodayPanel();
+    showToast(`Horario ${mode === 'append' ? 'ampliado' : 'importado'}: ${count} clase(s)`, 'success');
+    registerUndo('Importación de horario deshecha', () => {
+        appState.schedule = previous;
+        renderScheduleEditorList();
+        renderScheduleWidget();
+        renderTodayPanel();
+    });
+}
+
+/* Exportar e imprimir notas */
+function downloadTextFile(filename, text, type = 'text/markdown;charset=utf-8') {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportAllNotesMarkdown() {
+    const labels = { general: 'General', comandos: 'Comandos', clases: 'Clases' };
+    const md = ['# DevWorkspace · Notas', '', `Exportado el ${formatMadridDateTime(nowDate())}`, '']
+        .concat(Object.entries(labels).flatMap(([key, label]) => [`## ${label}`, '', appState.notes[key] || '', '']))
+        .concat(appState.stickyNote ? ['## Nota rápida', '', appState.stickyNote, ''] : [])
+        .join('\n');
+    downloadTextFile(`devworkspace-notas-${getMadridDateKey(nowDate())}.md`, md);
+    showToast('Todas tus notas descargadas en Markdown', 'success');
+}
+function printNotes() {
+    const labels = { general: 'General', comandos: 'Comandos', clases: 'Clases' };
+    const body = Object.entries(labels)
+        .map(([key, label]) => `<h2>${label}</h2>${markdownToSafeHtml(appState.notes[key] || '')}`).join('<hr>');
+    const win = window.open('', '_blank');
+    if (!win) return showToast('El navegador ha bloqueado la ventana de impresión', 'error');
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Notas DevWorkspace</title>
+        <style>body{font-family:system-ui,sans-serif;max-width:800px;margin:40px auto;padding:0 20px;color:#111;line-height:1.55}
+        pre{background:#f1f5f9;padding:12px;border-radius:8px;overflow:auto}code{font-family:ui-monospace,monospace}
+        blockquote{border-left:4px solid #94a3b8;margin-left:0;padding-left:14px;color:#334155}</style></head>
+        <body><h1>DevWorkspace · Notas</h1><p>${escapeHtml(formatMadridDateTime(nowDate()))}</p>${body}</body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+}
+
+/* Utilidades nuevas */
+function tbMarkdownToHtml() {
+    const input = document.getElementById('tb-json-input');
+    const status = document.getElementById('tb-json-status');
+    if (!input?.value.trim()) { status.textContent = '⚠️ Pega Markdown primero.'; return; }
+    input.value = markdownToSafeHtml(input.value);
+    status.textContent = '✅ Markdown convertido a HTML seguro (sin scripts ni HTML crudo).';
+}
+
+function cronFieldValues(field, min, max) {
+    const values = new Set();
+    for (const part of String(field).split(',')) {
+        const [range, stepRaw] = part.split('/');
+        const step = stepRaw === undefined ? 1 : Number(stepRaw);
+        if (!Number.isInteger(step) || step < 1) return null;
+        let lo, hi;
+        if (range === '*') { lo = min; hi = max; }
+        else if (/^\d+$/.test(range)) { lo = hi = Number(range); }
+        else {
+            const m = /^(\d+)-(\d+)$/.exec(range);
+            if (!m) return null;
+            lo = Number(m[1]); hi = Number(m[2]);
+        }
+        if (lo < min || hi > max || lo > hi) return null;
+        for (let v = lo; v <= hi; v += step) values.add(v);
+    }
+    return values;
+}
+function nextCronRuns(expr, count = 5, fromMs = nowMs()) {
+    const parts = String(expr || '').trim().split(/\s+/);
+    if (parts.length !== 5) return null;
+    const mins = cronFieldValues(parts[0], 0, 59);
+    const hours = cronFieldValues(parts[1], 0, 23);
+    const dom = cronFieldValues(parts[2], 1, 31);
+    const months = cronFieldValues(parts[3], 1, 12);
+    const dowRaw = cronFieldValues(parts[4], 0, 7);
+    if (!mins || !hours || !dom || !months || !dowRaw) return null;
+    const dow = new Set([...dowRaw].map(v => v === 7 ? 0 : v));
+    const domRestricted = parts[2] !== '*';
+    const dowRestricted = parts[4] !== '*';
+    const runs = [];
+    // Recorre minutos en hora de pared de Madrid usando el reloj Madrid.
+    let cursor = Math.floor(fromMs / 60000) * 60000 + 60000;
+    for (let i = 0; i < 527040 && runs.length < count; i++, cursor += 60000) {
+        const d = new Date(cursor);
+        const clock = getMadridClock(d);
+        const key = getMadridDateKey(d);
+        const [, month, day] = key.split('-').map(Number);
+        const minute = clock.minutes % 60;
+        const hour = Math.floor(clock.minutes / 60);
+        if (!mins.has(minute) || !hours.has(hour) || !months.has(month)) continue;
+        const domOk = dom.has(day);
+        const dowOk = dow.has(clock.day);
+        const dayOk = domRestricted && dowRestricted ? (domOk || dowOk) : (domOk && dowOk);
+        if (dayOk) runs.push(cursor);
+    }
+    return runs;
+}
+function cronNextRuns() {
+    const expr = document.getElementById('cron-expr-input')?.value || '';
+    const out = document.getElementById('cron-next-output');
+    const runs = nextCronRuns(expr, 5);
+    if (!runs || !runs.length) {
+        out.textContent = '⚠️ Expresión cron inválida o sin ejecuciones en el próximo año. Formato: minuto hora día mes día-semana.';
+        return;
+    }
+    out.textContent = runs.map(ms => `• ${formatMadridDateTime(new Date(ms))}`).join('\n');
+}
+
+const COMMON_PORTS = [
+    [20, 'FTP datos', 'TCP'], [21, 'FTP control', 'TCP'], [22, 'SSH / SFTP', 'TCP'],
+    [23, 'Telnet (inseguro)', 'TCP'], [25, 'SMTP correo saliente', 'TCP'], [53, 'DNS', 'TCP/UDP'],
+    [67, 'DHCP servidor', 'UDP'], [68, 'DHCP cliente', 'UDP'], [69, 'TFTP', 'UDP'],
+    [80, 'HTTP web', 'TCP'], [110, 'POP3 correo', 'TCP'], [123, 'NTP hora', 'UDP'],
+    [143, 'IMAP correo', 'TCP'], [161, 'SNMP', 'UDP'], [389, 'LDAP', 'TCP/UDP'],
+    [443, 'HTTPS web segura', 'TCP'], [445, 'SMB archivos Windows', 'TCP'],
+    [465, 'SMTPS', 'TCP'], [514, 'Syslog', 'UDP'], [587, 'SMTP envío', 'TCP'],
+    [636, 'LDAPS', 'TCP'], [993, 'IMAPS', 'TCP'], [995, 'POP3S', 'TCP'],
+    [1194, 'OpenVPN', 'UDP/TCP'], [1433, 'SQL Server', 'TCP'], [1521, 'Oracle DB', 'TCP'],
+    [1883, 'MQTT', 'TCP'], [2049, 'NFS', 'TCP/UDP'], [2181, 'Zookeeper', 'TCP'],
+    [3000, 'Dev web (React/Node)', 'TCP'], [3306, 'MySQL / MariaDB', 'TCP'],
+    [3389, 'RDP escritorio remoto', 'TCP'], [4200, 'Angular dev', 'TCP'],
+    [5000, 'Flask / dev', 'TCP'], [5173, 'Vite dev', 'TCP'], [5432, 'PostgreSQL', 'TCP'],
+    [5900, 'VNC', 'TCP'], [6379, 'Redis', 'TCP'], [8000, 'Django / dev', 'TCP'],
+    [8080, 'HTTP alternativo / Tomcat', 'TCP'], [8443, 'HTTPS alternativo', 'TCP'],
+    [9000, 'SonarQube / PHP-FPM', 'TCP'], [9090, 'Prometheus / Cockpit', 'TCP'],
+    [9200, 'Elasticsearch', 'TCP'], [11211, 'Memcached', 'TCP'], [15672, 'RabbitMQ panel', 'TCP'],
+    [25565, 'Minecraft Java', 'TCP'], [27017, 'MongoDB', 'TCP'], [51820, 'WireGuard', 'UDP']
+];
+function renderPortsTable(query = '') {
+    const box = document.getElementById('ports-table');
+    if (!box) return;
+    const q = normalizeSearchText(query);
+    const rows = COMMON_PORTS.filter(([port, name, proto]) =>
+        !q || normalizeSearchText(`${port} ${name} ${proto}`).includes(q));
+    box.innerHTML = rows.length
+        ? `<table class="sch-table"><thead><tr><th>Puerto</th><th>Servicio</th><th>Protocolo</th><th></th></tr></thead><tbody>${
+            rows.map(([port, name, proto]) => `<tr><td><strong>${port}</strong></td><td>${escapeHtml(name)}</td><td>${proto}</td>
+            <td><button type="button" class="btn-icon" onclick="copyTextToClipboard('${port}')" aria-label="Copiar puerto ${port}">📋</button></td></tr>`).join('')
+        }</tbody></table>`
+        : '<p class="mono-muted">Ningún puerto coincide con esa búsqueda.</p>';
+}
+
+const CHEATSHEETS = {
+    git: `# Git rápido
+git status · git add . · git commit -m "mensaje"
+git pull · git push · git log --oneline -10
+git switch -c rama · git switch main · git merge rama
+git stash · git stash pop · git diff · git diff --staged
+git restore archivo · git restore --staged archivo
+git remote -v · git clone URL
+# Deshacer el último commit conservando cambios:
+git reset --soft HEAD~1`,
+    sql: `-- SQL rápido
+SELECT columnas FROM tabla WHERE condición ORDER BY col LIMIT 10;
+SELECT a.nombre, COUNT(*) FROM alumnos a
+  JOIN matriculas m ON m.alumno_id = a.id
+  GROUP BY a.nombre HAVING COUNT(*) > 1;
+INSERT INTO tabla (col1, col2) VALUES ('x', 2);
+UPDATE tabla SET col = 1 WHERE id = 3;
+DELETE FROM tabla WHERE id = 3;
+CREATE TABLE t (id INT PRIMARY KEY, nombre VARCHAR(80) NOT NULL);
+-- % cualquier texto · _ un carácter · IS NULL · IN (1,2) · BETWEEN`,
+    linux: `# Linux rápido
+pwd · ls -la · cd carpeta · mkdir -p a/b · cp -r · mv · rm -i
+cat · less · head -20 · tail -f log · grep -rn "texto" .
+find . -name "*.log" · du -sh * · df -h · free -h
+ps aux · top · kill PID · systemctl status servicio
+chmod 755 script.sh · chown usuario:grupo archivo
+tar -czf copia.tgz carpeta · tar -xzf copia.tgz
+ssh usuario@host · scp archivo usuario@host:/ruta
+ip a · ss -tulpn · ping · curl -I https://…`,
+    regex: `# Regex rápido
+. cualquier carácter · \\d dígito · \\w [A-Za-z0-9_] · \\s espacio
+^ inicio · $ fin · \\b borde de palabra
+* 0+ · + 1+ · ? 0/1 · {n,m} entre n y m
+[abc] uno de · [^abc] ninguno · (grupo) captura · a|b alternativa
+Email simple: ^[\\w.+-]+@[\\w-]+\\.[\\w.]+$
+IP: \\b\\d{1,3}(\\.\\d{1,3}){3}\\b
+Fecha: \\d{4}-\\d{2}-\\d{2} · Hora: [01]\\d:[0-5]\\d`,
+    docker: `# Docker rápido
+docker ps · docker ps -a · docker images
+docker build -t miapp . · docker run -d -p 8080:80 miapp
+docker logs -f contenedor · docker exec -it contenedor sh
+docker stop/rm contenedor · docker rmi imagen
+docker compose up -d · docker compose down · docker compose logs -f
+docker volume ls · docker network ls · docker system df`
+};
+function renderCheatsheet() {
+    const kind = document.getElementById('cheatsheet-kind')?.value || 'git';
+    const out = document.getElementById('cheatsheet-output');
+    if (out) out.textContent = CHEATSHEETS[kind] || '';
+}
+
+function calculateBandwidth() {
+    const size = Number(document.getElementById('bw-size')?.value);
+    const unit = document.getElementById('bw-size-unit')?.value || 'MB';
+    const mbps = Number(document.getElementById('bw-speed')?.value);
+    const out = document.getElementById('bw-output');
+    const factors = { KB: 1e3, MB: 1e6, GB: 1e9, MiB: 1048576, GiB: 1073741824 };
+    if (!Number.isFinite(size) || size < 0 || !Number.isFinite(mbps) || mbps <= 0) {
+        out.textContent = '⚠️ Escribe un tamaño válido y una velocidad mayor que 0 Mbps.';
+        return;
+    }
+    const bytes = size * (factors[unit] || 1e6);
+    const seconds = bytes * 8 / (mbps * 1e6);
+    const fmtTime = s => s < 60 ? `${s.toFixed(1)} segundos`
+        : s < 3600 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`
+        : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+    out.textContent = `${size} ${unit} a ${mbps} Mbps (${(mbps / 8).toFixed(2)} MB/s teóricos)\n` +
+        `Tiempo ideal: ${fmtTime(seconds)} (${seconds.toFixed(1)} s)\n` +
+        `Con un 85% de eficiencia real: ${fmtTime(seconds / 0.85)}`;
+}
+
+function generateTestData(kind) {
+    const names = ['Marcos', 'Elena', 'Carlos', 'Lucía', 'Javier', 'Sofía', 'Diego', 'Carmen', 'Pablo', 'Nora'];
+    const subjects = ['Programación', 'Bases de Datos', 'Redes', 'Sistemas', 'Lenguaje de Marcas'];
+    const rows = names.map((name, i) => ({
+        id: i + 1, nombre: name, email: `${normalizeSearchText(name)}${i + 1}@ejemplo.local`,
+        asignatura: subjects[i % subjects.length], nota: Number((4 + ((i * 37) % 61) / 10).toFixed(1))
+    }));
+    const out = document.getElementById('tb-gen-output');
+    if (kind === 'sql') {
+        const esc = v => typeof v === 'number' ? v : `'${String(v).replace(/'/g, "''")}'`;
+        out.value = `CREATE TABLE alumnos (\n  id INT PRIMARY KEY,\n  nombre VARCHAR(60),\n  email VARCHAR(120),\n  asignatura VARCHAR(80),\n  nota DECIMAL(3,1)\n);\n\n` +
+            rows.map(r => `INSERT INTO alumnos (id, nombre, email, asignatura, nota) VALUES (${r.id}, ${esc(r.nombre)}, ${esc(r.email)}, ${esc(r.asignatura)}, ${r.nota});`).join('\n');
+    } else {
+        out.value = JSON.stringify(rows, null, 2);
+    }
+    showToast(`Datos de prueba ${kind.toUpperCase()} generados (ficticios)`, 'success');
+}
+
+function generateTechLorem() {
+    const phrases = [
+        'El servidor responde con una latencia mínima y el cliente renderiza la interfaz sin bloquear el hilo principal.',
+        'La base de datos indexa las consultas frecuentes y el pool de conexiones reutiliza sesiones abiertas.',
+        'El despliegue automatizado ejecuta los tests, construye la imagen y publica la nueva versión.',
+        'La red segmenta el tráfico por VLAN y el cortafuegos filtra los puertos que no se usan.',
+        'El algoritmo ordena los datos en memoria y la caché evita repetir el cálculo más caro.'
+    ];
+    const out = document.getElementById('tb-gen-output');
+    out.value = [0, 1, 2].map(i => phrases.slice(i).concat(phrases.slice(0, i)).join(' ')).join('\n\n');
+}
+
+function generateLicense() {
+    const name = document.getElementById('readme-name')?.value.trim() || 'Marcos Girol Morillo';
+    const year = getMadridDateKey(nowDate()).slice(0, 4);
+    document.getElementById('gitignore-output').value =
+`MIT License
+
+Copyright (c) ${year} ${name}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+    showToast('Licencia MIT generada', 'success');
+}
+
+/* Studio: guardar el editor activo como fragmento */
+function saveStudioSnippet() {
+    const tab = currentStudioEditorTab;
+    if (!['html', 'css', 'js'].includes(tab)) return showToast('Abre HTML, CSS o JavaScript para guardar un fragmento', 'info');
+    const code = document.getElementById(`code-${tab}`)?.value || '';
+    if (!code.trim()) return showToast('El editor está vacío', 'error');
+    const title = `${document.getElementById('studio-project-title')?.value.trim() || 'Studio'} · ${tab.toUpperCase()}`;
+    appState.customSnippets.unshift({ id: generateId('snip'), title, cat: 'Studio', cmd: code });
+    saveState();
+    dirtyWorkspaces.add('devlab');
+    showToast(`Fragmento «${title}» guardado en Dev & Lab`, 'success');
+}
+
+
+/* --------------------------------------------------------------------------
    RENDERIZADO GLOBAL E INICIALIZACIÓN
    -------------------------------------------------------------------------- */
 const ALL_WORKSPACES = ['cockpit', 'studio', 'academy', 'devlab', 'fonts'];
@@ -5729,6 +6452,8 @@ function renderWorkspace(wsName) {
         renderTasks();
         renderPomodoroTaskSelect();
         updateStudyStats();
+        renderStatsPanel();
+        renderQuickAccess();
         setNotesTab(currentNotesTab);
         const stickyEl = document.getElementById('sticky-note-input');
         if (stickyEl && document.activeElement !== stickyEl) {
@@ -5745,6 +6470,7 @@ function renderWorkspace(wsName) {
         renderBugLogs();
         renderDoubts();
         renderTeamProjects();
+        renderStudyPlanner();
     } else if (wsName === 'devlab') {
         renderUtilityCatalog();
         renderServers();
@@ -5753,6 +6479,8 @@ function renderWorkspace(wsName) {
         renderBookmarks();
         updateChmodCalc();
         explainCronExpr();
+        renderPortsTable(document.getElementById('ports-search')?.value || '');
+        renderCheatsheet();
     } else if (wsName === 'fonts') {
         renderThemeGallery();
     }
@@ -6200,5 +6928,27 @@ Object.assign(window, {
     exportData,
     importData,
     installApp,
-    applyServiceWorkerUpdate
+    applyServiceWorkerUpdate,
+    generateStudyPlanner,
+    renderStudyPlanner,
+    togglePlannerSession,
+    startPlannerSession,
+    plannerPlanToTasks,
+    clearStudyPlanner,
+    renderStatsPanel,
+    renderQuickAccess,
+    toggleFavoriteUtility,
+    previewScheduleImport,
+    applyScheduleImport,
+    exportAllNotesMarkdown,
+    printNotes,
+    tbMarkdownToHtml,
+    cronNextRuns,
+    renderPortsTable,
+    renderCheatsheet,
+    calculateBandwidth,
+    generateTestData,
+    generateTechLorem,
+    generateLicense,
+    saveStudioSnippet
 });
