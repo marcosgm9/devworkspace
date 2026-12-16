@@ -2500,3 +2500,104 @@ button:hover {
 .sch-countdown-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
 .sch-countdown-value { font-size: clamp(1.6rem, 6vw, 2.4rem); font-weight: 800; line-height: 1; color: var(--accent-green); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .sch-progress-fill { transition: none; } }
+
+/* v8.4 auditoría: scroll fluido, cabecera fija, Zen/Clase reales,
+   contraste en temas claros y truncados con … */
+html { scroll-behavior: smooth; }
+body {
+    background-image: none;
+    overscroll-behavior-y: none;
+}
+:root {
+    --shadow-card: 0 2px 10px -4px rgba(0, 0, 0, 0.45);
+    --shadow-glow: 0 0 0 1px rgba(var(--accent-cyan-rgb), 0.55);
+    --glass-blur: none;
+}
+.card { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.scroll-list-lg, .scroll-list-md, .scroll-list-sm,
+.utility-catalog, .markdown-preview-box, .console-output,
+.ports-table, .tb-highlight, .kanban-column-body {
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+.scroll-list-lg { max-height: 460px; }
+.scroll-list-md { max-height: 360px; }
+.scroll-list-sm { max-height: 260px; }
+.utility-catalog { max-height: none; overflow: visible; }
+.main-header {
+    position: sticky;
+    top: 8px;
+    z-index: 900;
+    padding: 7px 12px;
+    gap: 8px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.grid-2-col { align-items: start; }
+.ws-column { display: flex; flex-direction: column; gap: var(--space-gap); min-width: 0; }
+/* Zen: solo Pomodoro, nota rápida y salir; sin cabecera ni navegación */
+body.zen-mode-active .main-header,
+body.zen-mode-active .sub-toolbar,
+body.zen-mode-active .main-footer { display: none !important; }
+body.zen-mode-active #card-today,
+body.zen-mode-active #card-quick-access,
+body.zen-mode-active #card-stats,
+body.zen-mode-active #card-schedule,
+body.zen-mode-active #card-deliveries,
+body.zen-mode-active #card-tasks,
+body.zen-mode-active #card-kanban { display: none !important; }
+/* Clase: oculta de verdad notas, tareas, entregas, usuario y sticky */
+body.presentation-mode-active #card-notes .card-body,
+body.presentation-mode-active #card-tasks .card-body,
+body.presentation-mode-active #card-deliveries .card-body,
+body.presentation-mode-active #card-today .card-body,
+body.presentation-mode-active .sensitive-blur .card-body {
+    filter: blur(10px);
+    pointer-events: none;
+    user-select: none;
+}
+body.presentation-mode-active #user-name,
+body.presentation-mode-active #cloud-last-sync { filter: blur(6px); user-select: none; }
+/* Temas claros: texto siempre oscuro sobre fondo claro */
+[data-theme="papel"] .theme-swatch,
+[data-theme="arena"] .theme-swatch,
+[data-theme="daylight"] .theme-swatch,
+[data-theme="papel"] .btn-icon,
+[data-theme="arena"] .btn-icon,
+[data-theme="daylight"] .btn-icon { color: var(--text-main); }
+.theme-swatch { color: var(--text-main); }
+.theme-swatch-name { color: inherit; font-weight: 600; }
+/* Truncado con … en descripciones y títulos largos */
+.card-title-text, .today-block li, .deadline-card-top span,
+.kanban-card p, .mono-muted { overflow-wrap: anywhere; }
+.truncate-ellipsis, .theme-swatch-name {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+/* Toasts sin tapar el pie */
+.toast-container { bottom: 72px; max-width: min(92vw, 420px); }
+/* Visualizador sin corte */
+.audio-wave-visualizer { overflow: hidden; max-width: 100%; box-sizing: border-box; }
+/* Resumen de hoy: modal centrado sin desplazamiento */
+#daily-summary-modal { align-items: center; justify-content: center; }
+#daily-summary-output { scroll-margin-top: 0; }
+/* Números de línea Studio */
+.editor-wrapper.active { flex-direction: row; }
+.line-numbers {
+    flex: 0 0 44px;
+    padding: 14px 8px;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: #64748b;
+    background: #05080f;
+    border-right: 1px solid var(--card-border);
+    overflow: hidden;
+    white-space: pre;
+    user-select: none;
+}
+.code-editor-textarea { overscroll-behavior: contain; }
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; animation: none !important; }
+}

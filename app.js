@@ -26,7 +26,7 @@ import {
 } from './core.js';
 
 /* ==========================================================================
-   DEVWORKSPACE v8.3 · INFORMATIC EDITION ENGINE
+   DEVWORKSPACE v8.4 · INFORMATIC EDITION ENGINE
    Arquitectura modular, limpia y compatible con LocalStorage + Firebase
    ========================================================================== */
 
@@ -47,7 +47,7 @@ const CLOUD_OWNER_KEY = 'devworkspace_cloud_owner_uid';
    colors = [fondo, tarjeta, acento primario, acento secundario] para la muestra. */
 const THEME_PRESETS = [
     { id: 'cyberpunk', name: 'Cyberpunk', kind: 'Oscuro', colors: ['#060813', '#0d131f', '#38bdf8', '#a855f7'] },
-    { id: 'dracula', name: 'Dracula', kind: 'Oscuro', colors: ['#1e1f29', '#282a36', '#8be9fd', '#bd93f9'] },
+    { id: 'dracula', name: 'Drácula', kind: 'Oscuro', colors: ['#1e1f29', '#282a36', '#8be9fd', '#bd93f9'] },
     { id: 'valorant', name: 'Valorant', kind: 'Oscuro', colors: ['#0b1118', '#151d27', '#00ffcc', '#ff4655'] },
     { id: 'minecraft', name: 'Minecraft', kind: 'Oscuro', colors: ['#141414', '#212121', '#55ffff', '#55ff55'] },
     { id: 'retro', name: 'Retro CRT', kind: 'Oscuro', colors: ['#030704', '#071309', '#22d3ee', '#4ade80'] },
@@ -104,7 +104,7 @@ const defaultState = {
     tasks: [],
     kanban: [
         { id: 'kb-1', title: 'Configurar entornos y SDK', subject: 'DAM', status: 'done', priority: 'low', pomos: 1 },
-        { id: 'kb-2', title: 'Repasar Consultas SQL y Joins', subject: 'Bases de Datos', status: 'doing', priority: 'high', pomos: 3 },
+        { id: 'kb-2', title: 'Repasar Consultas SQL y Joins', subject: 'Bases de datos', status: 'doing', priority: 'high', pomos: 3 },
         { id: 'kb-3', title: 'Arquitectura REST & JSON', subject: 'Acceso a Datos', status: 'todo', priority: 'medium', pomos: 2 }
     ],
     grades: [
@@ -121,13 +121,13 @@ const defaultState = {
     ],
     flashcards: [
         { id: 'fc-1', subject: 'Redes', question: '¿Qué puerto usa SSH por defecto y qué protocolo de transporte emplea?', answer: 'Puerto 22 sobre TCP.', mastered: false },
-        { id: 'fc-2', subject: 'Bases de Datos', question: '¿Qué significan las siglas ACID en transacciones?', answer: 'Atomicidad, Consistencia, Aislamiento y Durabilidad.', mastered: false }
+        { id: 'fc-2', subject: 'Bases de datos', question: '¿Qué significan las siglas ACID en transacciones?', answer: 'Atomicidad, Consistencia, Aislamiento y Durabilidad.', mastered: false }
     ],
     bugLogs: [],
     doubts: [],
     teamProjects: [],
     notes: {
-        general: '# Bienvenido a DevWorkspace v8.2 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
+        general: '# Bienvenido a DevWorkspace v8.4 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
         comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
         clases: '# Apuntes de clase\n\n> Usa el botón **Vista previa** para visualizar tus notas formateadas.'
     },
@@ -147,7 +147,7 @@ const defaultState = {
     ],
     studioCurrent: {
         title: 'Mi Proyecto Web',
-        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.2</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
+        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.4</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
         css: '* { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  background: #060813;\n  color: #f1f5f9;\n  font-family: system-ui, sans-serif;\n  padding: 20px;\n}\n.hero-card {\n  background: #0d131f;\n  border: 1px solid #38bdf8;\n  border-radius: 14px;\n  padding: 28px;\n  max-width: 440px;\n  text-align: center;\n  box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);\n}\n.tag {\n  display: inline-block;\n  font-size: 11px;\n  letter-spacing: 1px;\n  color: #38bdf8;\n  border: 1px solid rgba(56, 189, 248, 0.4);\n  padding: 3px 8px;\n  border-radius: 6px;\n  margin-bottom: 12px;\n}\nh1 { margin-bottom: 10px; font-size: 1.6rem; }\np { color: #94a3b8; line-height: 1.5; margin-bottom: 18px; }\nbutton {\n  background: #38bdf8;\n  color: #040711;\n  border: none;\n  padding: 10px 18px;\n  border-radius: 8px;\n  font-weight: 700;\n  cursor: pointer;\n}\nbutton:hover { opacity: 0.9; }',
         js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} veces`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
     },
@@ -204,6 +204,7 @@ let isAudioPlaying = false;
 
 /* Live Code Studio */
 let studioConsoleLogs = [];
+let studioHasRun = false;
 let currentStudioEditorTab = 'html';
 let lastPreviewedGoogleFont = 'JetBrains Mono';
 let draggedKanbanId = null;
@@ -239,6 +240,8 @@ function cloneState(obj) {
     }
     return JSON.parse(JSON.stringify(obj));
 }
+
+function fmtEs(n, dec = 1) { return Number(n).toFixed(dec).replace('.', ','); }
 
 function escapeHtml(str) {
     return String(str ?? '')
@@ -360,10 +363,26 @@ function registerUndo(label, restoreFn) {
     lastUndoAction = { label, restoreFn, toast };
 }
 
+function cancelDeliveryForm() {
+    ['deliv-title', 'deliv-subject', 'deliv-datetime'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    const form = document.getElementById('form-add-delivery');
+    if (form) form.style.display = 'none';
+}
+
 function toggleForm(formId) {
     const el = document.getElementById(formId);
     if (!el) return;
     const isVisible = el.style.display === 'block';
+    if (isVisible && formId === 'form-add-delivery') {
+        const hasText = ['deliv-title', 'deliv-subject', 'deliv-datetime']
+            .some(id => (document.getElementById(id)?.value || '').trim());
+        if (hasText && !confirm('Tienes una entrega a medio escribir. ¿Descartarla?')) return;
+        if (hasText) cancelDeliveryForm();
+        return;
+    }
     el.style.display = isVisible ? 'none' : 'block';
     if (!isVisible) {
         const firstInput = el.querySelector('input, select, textarea');
@@ -650,8 +669,8 @@ function updateStorageQuotaBadge(bytesLen) {
     if (!badge) return;
     let snapshotsLen = 0;
     try { snapshotsLen = (localStorage.getItem(SNAPSHOTS_KEY) || '').length; } catch (_) { /* sin acceso */ }
-    const kb = ((bytesLen + snapshotsLen) / 1024).toFixed(1);
-    badge.textContent = `Almacenamiento: ${kb} KB`;
+    const kb = ((bytesLen + snapshotsLen) / 1024).toFixed(1).replace('.', ',');
+    badge.textContent = `Almacenamiento: ${kb} kB`;
 }
 
 /* --------------------------------------------------------------------------
@@ -709,7 +728,7 @@ function applyWorkspacePreset(preset) {
         switchWorkspace('devlab');
     }
     renderKanban();
-    showToast(`Perfil aplicado: ${{ default: 'Vista Completa', today: 'Solo Hoy', exam: 'Modo Examen', dev: 'Modo Código', sysadmin: 'Modo Redes / Lab' }[preset] || preset}`, 'info');
+    showToast(`Perfil aplicado: ${{ default: 'Vista completa', today: 'Solo hoy', exam: 'Modo examen', dev: 'Modo código', sysadmin: 'Modo Redes / Lab' }[preset] || preset}`, 'info');
 }
 
 let workspaceBeforeZen = null;
@@ -833,7 +852,7 @@ function applyCustomThemeVariables(c) {
 function warnCustomThemeContrast(c) {
     const ratio = contrastRatio(c.text, c.card);
     if (ratio < 4.5) {
-        showToast(`Aviso: tu texto sobre la tarjeta contrasta ${ratio.toFixed(1)}:1 (mínimo legible 4,5:1)`, 'error');
+        showToast(`Aviso: tu texto sobre la tarjeta contrasta ${fmtEs(ratio, 1)}:1 (mínimo legible 4,5:1)`, 'error');
     }
 }
 
@@ -950,7 +969,7 @@ function renderTodayPanel() {
         ...overdueTasks.slice(0, 3).map(t => `<li>🔴 Vencida: ${escapeHtml(t.text)}</li>`),
         ...todayTasks.slice(0, 4).map(t => `<li>✅ Hoy: ${escapeHtml(t.text)}</li>`)
     ];
-    if (!taskLines.length) taskLines.push(`<li class="today-empty">Sin tareas para hoy (${openTasks.length} abiertas en total).</li>`);
+    if (!taskLines.length) taskLines.push(`<li class="today-empty">Sin tareas para hoy (${openTasks.length} ${openTasks.length === 1 ? 'abierta' : 'abiertas'} en total).</li>`);
 
     const pendingCards = appState.flashcards.filter(c => !c.mastered).length;
     const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
@@ -960,7 +979,7 @@ function renderTodayPanel() {
         ...(planToday.length ? [`<li>🗓️ Plan de hoy: <strong>${planToday.filter(s => s.done).length}/${planToday.length}</strong> sesiones (${planToday.reduce((a, s) => a + s.mins, 0)} min)</li>`] : []),
         `<li>🃏 Repaso de hoy: <strong>${dueCards}</strong> tarjetas · por dominar: ${pendingCards} de ${appState.flashcards.length}</li>`,
         `<li>❓ Dudas sin resolver: <strong>${openDoubts}</strong></li>`,
-        `<li>🔥 Racha de estudio: ${escapeHtml(document.getElementById('stat-streak')?.textContent || '0d')}</li>`
+        `<li>Racha de estudio: ${escapeHtml((document.getElementById('stat-streak')?.textContent || '0 días').replace(/^🔥\s*/, ''))}</li>`
     ];
 
 
@@ -969,17 +988,18 @@ function renderTodayPanel() {
     const agendaItems = [];
     pendingDeliveries.forEach(d => {
         const key = d.datetime.slice(0, 10);
-        if (key > todayKey && key <= weekKey) agendaItems.push({ key, time: d.datetime.slice(11, 16), icon: d.type === 'Examen' ? '📝' : '📌', text: `${d.title} (${d.subject})` });
+        if (key >= todayKey && key < weekKey) agendaItems.push({ key, time: d.datetime.slice(11, 16), icon: d.type === 'Examen' ? '📝' : '📌', text: `${d.title} (${d.subject})` });
     });
     openTasks.forEach(t => {
-        if (t.date && t.date > todayKey && t.date <= weekKey) agendaItems.push({ key: t.date, time: '23:59', icon: '✅', text: t.text });
+        if (t.date && t.date >= todayKey && t.date < weekKey) agendaItems.push({ key: t.date, time: '23:59', icon: '✅', text: t.text });
     });
-    for (let offset = 1; offset <= 7; offset++) {
+    for (let offset = 0; offset < 7; offset++) {
         const key = madridDateKeyPlus(offset);
         const weekday = new Date(Date.UTC(...key.split('-').map((v, i) => i === 1 ? v - 1 : +v))).getUTCDay();
         const dayClasses = appState.schedule.filter(c => Number(c.day) === weekday)
             .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
-        if (dayClasses.length) agendaItems.push({ key, time: dayClasses[0].start, icon: '📅', text: `${dayClasses.length} clases · primera ${dayClasses[0].subject} ${dayClasses[0].start}` });
+        const shownClasses = offset === 0 ? dayClasses.filter(c => parseMinutes(c.end) > clock.minutes) : dayClasses;
+        if (shownClasses.length) agendaItems.push({ key, time: shownClasses[0].start, icon: '📅', text: `${shownClasses.length} ${shownClasses.length === 1 ? 'clase' : 'clases'} · primera ${shownClasses[0].subject}` });
     }
     agendaItems.sort((a, b) => (a.key + a.time).localeCompare(b.key + b.time));
     const agendaLines = agendaItems.slice(0, 8).map(i =>
@@ -1571,18 +1591,45 @@ function addScheduleClass() {
         return showToast('La hora de fin debe ser posterior a la de inicio', 'error');
     }
 
-    appState.schedule.push({ id: generateId('sch'), day, start, end, subject, room });
+    if (editingScheduleId) {
+        const existing = appState.schedule.find(c => c.id === editingScheduleId);
+        if (existing) Object.assign(existing, { day, start, end, subject, room });
+        editingScheduleId = '';
+        const btn = document.getElementById('sch-add-btn');
+        if (btn) btn.textContent = '✚ Añadir';
+    } else {
+        appState.schedule.push({ id: generateId('sch'), day, start, end, subject, room });
+    }
     document.getElementById('sch-add-subject').value = '';
+    document.getElementById('sch-add-room').value = '';
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
+    renderTodayPanel();
+}
+
+let editingScheduleId = '';
+function editScheduleClass(id) {
+    const c = appState.schedule.find(x => x.id === id);
+    if (!c) return;
+    editingScheduleId = id;
+    document.getElementById('sch-add-day').value = String(c.day);
+    document.getElementById('sch-add-start').value = c.start;
+    document.getElementById('sch-add-end').value = c.end;
+    document.getElementById('sch-add-subject').value = c.subject;
+    document.getElementById('sch-add-room').value = c.room || '';
+    const btn = document.getElementById('sch-add-btn');
+    if (btn) btn.textContent = '💾 Guardar cambios';
+    document.getElementById('sch-add-subject')?.focus();
 }
 
 function deleteScheduleClass(id) {
     appState.schedule = appState.schedule.filter(c => c.id !== id);
+    if (editingScheduleId === id) editingScheduleId = '';
     saveState();
     renderScheduleEditorList();
     renderScheduleWidget();
+    renderTodayPanel();
 }
 
 function clearSchedule() {
@@ -1662,7 +1709,8 @@ function renderScheduleEditorList() {
         <div class="deadline-card-item">
             <div class="deadline-card-top">
                 <span><strong>${DAYS_MAP[c.day]}</strong> · ${escapeHtml(c.start)}-${escapeHtml(c.end)} · <strong>${escapeHtml(c.subject)}</strong> (${escapeHtml(c.room || '-')})</span>
-                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${c.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
+                <span><button type="button" class="btn-icon" onclick="editScheduleClass('${c.id}')" title="Editar clase" aria-label="Editar clase">✏️ Editar</button>
+                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${c.id}')" title="Eliminar clase" aria-label="Eliminar clase">🗑️ Eliminar</button></span>
             </div>
         </div>
     `).join('');
@@ -1934,6 +1982,7 @@ function addTask() {
     renderTodayPanel();
     renderPomodoroTaskSelect();
     updateStudyStats();
+    renderStatsPanel();
 }
 
 function toggleTaskDone(id) {
@@ -1965,8 +2014,10 @@ function toggleTaskDone(id) {
     }
     saveState();
     renderTasks();
+    renderTodayPanel();
     renderPomodoroTaskSelect();
     updateStudyStats();
+    renderStatsPanel();
 }
 
 function deleteTask(id) {
@@ -1976,17 +2027,20 @@ function deleteTask(id) {
     if (linkedPomodoroTaskId === id) linkedPomodoroTaskId = '';
     saveState();
     renderTasks();
+    renderTodayPanel();
     renderPomodoroTaskSelect();
     updateStudyStats();
+    renderStatsPanel();
     registerUndo(`Tarea "${removed.text}" eliminada`, () => {
         appState.tasks.splice(index, 0, removed);
+        renderTodayPanel();
     });
 }
 
 function editTaskPrompt(id) {
     const t = appState.tasks.find(item => item.id === id);
     if (!t) return;
-    openEditItemModal('Editar Tarea', [
+    openEditItemModal('Editar tarea', [
         { key: 'text', label: 'Descripción', type: 'text', value: t.text },
         {
             key: 'block',
@@ -2274,8 +2328,8 @@ function updateStudyStats() {
     const ratio = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
     document.getElementById('stat-focus-today').textContent = `${todayMins}m`;
-    document.getElementById('stat-focus-total').textContent = `${totalHours}h`;
-    document.getElementById('stat-streak').textContent = `🔥 ${streak}d`;
+    document.getElementById('stat-focus-total').textContent = `${totalHours.replace('.', ',')} h`;
+    document.getElementById('stat-streak').textContent = `🔥 ${streak} ${streak === 1 ? 'día' : 'días'}`;
     document.getElementById('stat-ratio').textContent = `${ratio}%`;
 
     const barsContainer = document.getElementById('study-bars-container');
@@ -2293,7 +2347,7 @@ function updateStudyStats() {
     document.getElementById('chart-week-sum').textContent = `${weekSum} min`;
 
     barsContainer.innerHTML = last7.map(item => {
-        const hPct = Math.max(8, Math.round((item.mins / maxMins) * 100));
+        const hPct = item.mins > 0 ? Math.max(8, Math.round((item.mins / maxMins) * 100)) : 0;
         return `
             <div class="chart-bar-col" title="${item.mins} min">
                 <div class="chart-bar-fill" style="height:${hPct}%"></div>
@@ -2728,6 +2782,18 @@ function updateStudioEditorMetrics() {
     const text = document.getElementById(`code-${currentStudioEditorTab}`)?.value || '';
     const lines = text ? text.split('\n').length : 0;
     el.textContent = `${lines} líneas · ${text.length} caracteres`;
+    updateStudioLineNumbers();
+}
+
+function updateStudioLineNumbers() {
+    ['html', 'css', 'js'].forEach(tab => {
+        const area = document.getElementById(`code-${tab}`);
+        const gutter = document.getElementById(`line-numbers-${tab}`);
+        if (!area || !gutter) return;
+        const count = Math.max(1, area.value.split('\n').length);
+        gutter.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+        gutter.scrollTop = area.scrollTop;
+    });
 }
 
 function formatStudioCode() {
@@ -2818,12 +2884,28 @@ ${js}
 }
 
 function runStudioPreview() {
+    const htmlEl = document.getElementById('code-html');
+    const cssEl = document.getElementById('code-css');
+    const jsEl = document.getElementById('code-js');
+    // Si los editores aún no se han rellenado desde el estado, no pisar
+    // el proyecto guardado con vacío: primero se vuelca el estado.
+    if (htmlEl && cssEl && jsEl && !htmlEl.value && !cssEl.value && !jsEl.value &&
+        (appState.studioCurrent.html || appState.studioCurrent.css || appState.studioCurrent.js)) {
+        syncStudioInputsFromState();
+    }
     syncStudioStateFromInputs();
     const iframe = document.getElementById('studio-preview-iframe');
     if (!iframe) return;
     studioConsoleLogs = [];
+    studioHasRun = true;
     renderStudioConsole();
-    iframe.srcdoc = buildStudioSrcdoc(false);
+    const doc = buildStudioSrcdoc(false);
+    // Forzar recarga aunque el srcdoc coincida y esperar a que el panel
+    // sea visible (entrar en Studio con Auto-Run dejaba blanco).
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        iframe.srcdoc = '';
+        iframe.srcdoc = doc;
+    }));
 }
 
 function syncStudioStateFromInputs() {
@@ -2863,7 +2945,7 @@ function renderStudioConsole() {
     if (count) count.textContent = `${filtered.length} mensajes`;
     if (!out) return;
     if (!filtered.length) {
-        out.innerHTML = `<div class="mono-muted">${studioConsoleLogs.length ? 'Sin mensajes de este nivel.' : 'Consola vacía: ejecuta el proyecto para ver su salida.'}</div>`;
+        out.innerHTML = `<div class="mono-muted">${studioConsoleLogs.length ? 'Sin mensajes de este nivel.' : studioHasRun ? 'Sin mensajes de consola. Usa console.log() en tu JS para ver salida aquí.' : 'Pulsa Ejecutar para ver la salida de la consola.'}</div>`;
         return;
     }
     out.innerHTML = filtered.map(item => `
@@ -3432,14 +3514,14 @@ function renderGrades() {
             ? 'Sin notas todavía: añade tu primera prueba abajo'
             : totalWeight > 100
                 ? `⚠️ Los pesos suman ${totalWeight}% (más del 100%): revisa las pruebas`
-                : `100% evaluado · Nota final: ${earnedPoints.toFixed(2)}`;
+                : `100% evaluado · Nota final: ${fmtEs(earnedPoints, 2)}`;
         if (remainingWeight > 0) {
             const needed = ((subj.target - earnedPoints) / (remainingWeight / 100));
             simulatorText = needed <= 0
                 ? `🎉 Objetivo (${subj.target}) ya asegurado con el ${totalWeight}% evaluado`
                 : needed > 10
-                    ? `⚠️ Objetivo (${subj.target}) inalcanzable: necesitarías un ${needed.toFixed(2)} en el ${remainingWeight}% restante`
-                    : `🎯 Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${subj.target}`;
+                    ? `⚠️ Objetivo (${subj.target}) inalcanzable: necesitarías un ${fmtEs(needed, 2)} en el ${remainingWeight}% restante`
+                    : `🎯 Necesitas un ${fmtEs(needed, 2)} en el ${remainingWeight}% restante para llegar a ${subj.target}`;
         }
 
         return `
@@ -3447,7 +3529,7 @@ function renderGrades() {
                 <div class="grade-subj-header">
                     <span><strong>${escapeHtml(subj.name)}</strong> (${subj.credits}h · Obj: ${subj.target})</span>
                     <div class="filter-pills-row">
-                        <span class="grade-subj-score ${!subj.items.length ? '' : currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${subj.items.length ? currentAvg.toFixed(2) : 'Sin notas'}</span>
+                        <span class="grade-subj-score ${!subj.items.length ? '' : currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${subj.items.length ? fmtEs(currentAvg, 2) : 'Sin notas'}</span>
                         <button type="button" class="btn-icon" onclick="deleteGradeSubject('${subj.id}')" title="Eliminar asignatura" aria-label="Eliminar asignatura «${escapeHtml(subj.name)}»">🗑️</button>
                     </div>
                 </div>
@@ -3458,7 +3540,7 @@ function renderGrades() {
                     <input type="range" min="0" max="10" step="0.1" value="7" aria-label="Nota hipotética en lo que queda de ${escapeHtml(subj.name)}"
                         oninput="updateGradeSim('${subj.id}', this.value)"></label>
                     <span id="grade-sim-out-${subj.id}" class="grade-sim-out"></span>
-                    <span class="mono-muted">Escenarios: con 5 → ${(earnedPoints + 5 * remainingWeight / 100).toFixed(2)} · con 7 → ${(earnedPoints + 7 * remainingWeight / 100).toFixed(2)} · con 9 → ${(earnedPoints + 9 * remainingWeight / 100).toFixed(2)}</span>
+                    <span class="mono-muted">Escenarios: con 5 → ${fmtEs(earnedPoints + 5 * remainingWeight / 100, 2)} · con 7 → ${fmtEs(earnedPoints + 7 * remainingWeight / 100, 2)} · con 9 → ${fmtEs(earnedPoints + 9 * remainingWeight / 100, 2)}</span>
                 </div>` : ''}
                 <div class="grade-items-list">
                     ${subj.items.map(it => `
@@ -3481,7 +3563,7 @@ function renderGrades() {
     appState.grades.forEach(g => updateGradeSim(g.id, 7));
     const badge = document.getElementById('global-course-avg-badge');
     if (badge) {
-        badge.textContent = totalCredits > 0 ? `Media: ${(weightedCourseSum / totalCredits).toFixed(2)}` : 'Media: --';
+        badge.textContent = totalCredits > 0 ? `Media: ${fmtEs(weightedCourseSum / totalCredits, 2)}` : 'Media: --';
     }
 }
 
@@ -3724,7 +3806,7 @@ function finishExamSim(timeUp) {
     if (box) {
         box.classList.remove('is-hidden');
         box.innerHTML = `<div class="exam-sim-head"><strong>${timeUp ? '⏰ Tiempo agotado' : '🏁 Simulacro terminado'}</strong></div>
-            <p>Aciertos: <strong>${correct.length}/${queue.length}</strong> · Nota orientativa: <strong>${score.toFixed(1)}/10</strong>${answered < queue.length ? ` · sin responder: ${queue.length - answered}` : ''}</p>
+            <p>Aciertos: <strong>${correct.length}/${queue.length}</strong> · Nota orientativa: <strong>${fmtEs(score, 1)}/10</strong>${answered < queue.length ? ` · sin responder: ${queue.length - answered}` : ''}</p>
             ${wrong.length ? `<p>Fallos guardados en Notas · Clases y marcados para repasar hoy:</p><ul>${wrong.map(c => `<li>[${escapeHtml(c.subject)}] ${escapeHtml(c.question)}</li>`).join('')}</ul>` : '<p>🎉 Sin fallos. Las tarjetas pasan a repaso espaciado.</p>'}
             <button type="button" class="btn-ghost btn-sm" onclick="cancelExamSim()">Cerrar</button>`;
     }
@@ -3746,9 +3828,9 @@ function updateGradeSim(subjId, value) {
     const val = document.getElementById(`grade-sim-val-${subjId}`);
     if (!subj || !out) return;
     const hyp = Math.min(10, Math.max(0, Number(value) || 0));
-    if (val) val.textContent = hyp.toFixed(1);
+    if (val) val.textContent = fmtEs(hyp, 1);
     const final = gradeSimFinal(subj, hyp);
-    out.textContent = `→ nota final ${final.toFixed(2)} ${final >= subj.target ? '✅ llegas al objetivo' : '⚠️ no llegas al objetivo'}`;
+    out.textContent = `→ nota final ${fmtEs(final, 2)} ${final >= subj.target ? '✅ llegas al objetivo' : '⚠️ no llegas al objetivo'}`;
 }
 
 function addBugLog() {
@@ -3882,7 +3964,7 @@ function calculateStudyPlan() {
     const minsPerDay = Math.ceil(totalMins / diffDays);
     const pomosPerDay = Math.ceil(minsPerDay / 25);
 
-    out.textContent = `📅 Queda${diffDays === 1 ? '' : 'n'} ${diffDays} día${diffDays === 1 ? '' : 's'} · Total: ${(totalMins / 60).toFixed(1)}h · Ritmo recomendado: ${minsPerDay} min/día (~${pomosPerDay} pomodoros/día).`;
+    out.textContent = `📅 Queda${diffDays === 1 ? '' : 'n'} ${diffDays} día${diffDays === 1 ? '' : 's'} · Total: ${fmtEs(totalMins / 60, 1)} h · Ritmo recomendado: ${minsPerDay} min/día (~${pomosPerDay} pomodoros/día).`;
 }
 
 function addTeamProject() {
@@ -4955,6 +5037,17 @@ function buildSearchItems() {
         context: [d.subject, formatDateTimeEs(d.datetime), d.done ? 'Entregada' : 'Pendiente'].filter(Boolean).join(' · '),
         done: d.done
     }));
+    [['Horario', 'Clases y tiempo de clase restante', 'cockpit', 'card-schedule', 'horario clases clase restante agenda'],
+     ['Agenda', 'Próximos 7 días', 'cockpit', 'card-today', 'agenda calendario semana'],
+     ['Tareas', 'Lista de tareas', 'cockpit', 'card-tasks', 'tareas pendientes'],
+     ['Entregas y exámenes', 'Fechas de entrega', 'cockpit', 'card-deliveries', 'entregas examenes fechas'],
+     ['Estadísticas', 'Racha y minutos de foco', 'cockpit', 'card-stats', 'estadisticas racha foco'],
+     ['Notas', 'Notas y nota rápida', 'cockpit', 'card-notes', 'notas apuntes'],
+     ['Live Code Studio', 'Editor HTML CSS JS', 'studio', null, 'studio codigo editor preview'],
+     ['Academia', 'Kanban, notas, flashcards y planificador', 'academy', null, 'academia estudio planificador flashcards'],
+     ['Dev & Lab', 'Utilidades, servidores y fragmentos', 'devlab', 'card-dev-toolbox', 'dev lab utilidades servidores snippets'],
+     ['Fuentes y temas', 'Tipografías y temas visuales', 'fonts', null, 'fuentes temas apariencia papel']
+    ].forEach(([title, context, ws, card, search]) => push({ type: 'Sección', title, ws, card, context, search }));
     const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     appState.schedule.forEach(c => push({
         type: 'Clase', title: c.subject, ws: 'cockpit', card: 'card-schedule',
@@ -5102,10 +5195,10 @@ function filterGlobalSearch() {
     lastSearchMatches = [...commands, ...scored.slice(0, 20).map(entry => entry.item)].slice(0, 20);
     globalSearchSelected = 0;
     if (!lastSearchMatches.length) {
-        resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(rawQuery)}". Prueba sin acentos o con otra palabra.</li>`;
+        resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(rawQuery)}". Prueba con otra palabra, por ejemplo «horario» o «tarea».</li>`;
         return;
     }
-    const wsLabels = { cockpit: 'Panel', studio: 'Estudio', academy: 'Academia', devlab: 'Laboratorio', fonts: 'Fuentes' };
+    const wsLabels = { cockpit: 'Cockpit', studio: 'Live Code Studio', academy: 'Academia', devlab: 'Dev & Lab', fonts: 'Fuentes y temas' };
     resultsEl.innerHTML = lastSearchMatches.map((m, idx) => `
         <li class="search-result-item ${idx === 0 ? 'selected' : ''}" role="option" aria-selected="${idx === 0}"
             onclick="goToSearchResult(${idx})" onmouseenter="selectSearchResult(${idx})">
@@ -5352,7 +5445,7 @@ function generateDailySummaryModal() {
     const pendingTasks = appState.tasks.filter(t => !t.done).map(t => `- [ ] ${t.text}`);
 
     const summary = [
-        `# Resumen de Jornada — ${todayKey}`,
+        `# Resumen de jornada — ${todayKey}`,
         `- **Tiempo de foco hoy:** ${focusMins} min`,
         `- **Tareas completadas (total histórico):** ${doneTasks.length}`,
         `- **Tareas pendientes:** ${pendingTasks.length}`,
@@ -5821,7 +5914,8 @@ function buildStudyPlan(options = {}) {
     const hoursPerDay = Math.min(12, Math.max(0.5, Number(options.hoursPerDay) || 2));
     const sessionMins = Math.min(90, Math.max(10, Math.round(Number(options.sessionMins) || 25)));
     const horizonDays = Math.min(30, Math.max(1, Math.round(Number(options.horizonDays) || 7)));
-    const sessionsPerDay = Math.max(1, Math.floor(hoursPerDay * 60 / sessionMins));
+    const totalMinsPerDay = Math.round(hoursPerDay * 60);
+    const sessionsPerDay = Math.max(1, Math.ceil(totalMinsPerDay / sessionMins));
     const scores = new Map();
     const add = (subject, points, reason) => {
         const key = (subject || 'General').trim() || 'General';
@@ -5885,7 +5979,9 @@ function buildStudyPlan(options = {}) {
         date: dateKeyPlusFrom(todayKey, Math.floor(i / sessionsPerDay)),
         subject: q.subject,
         title: `Estudiar ${q.subject}`,
-        mins: sessionMins,
+        mins: (i % sessionsPerDay === sessionsPerDay - 1)
+            ? Math.max(5, totalMinsPerDay - sessionMins * (sessionsPerDay - 1))
+            : sessionMins,
         done: false,
         reason: q.reasons[0] || 'Repaso planificado'
     }));
@@ -6032,7 +6128,7 @@ function renderStatsPanel() {
     const st = computeStats();
     const max = Math.max(30, ...st.last14.map(d => d.mins));
     const bars = st.last14.map(d => {
-        const h = Math.max(6, Math.round(d.mins / max * 100));
+        const h = d.mins > 0 ? Math.max(6, Math.round(d.mins / max * 100)) : 0;
         return `<div class="stats-bar-col" title="${escapeHtml(formatDateEs(d.key))}: ${d.mins} min"><div class="stats-bar-fill" style="height:${h}%"></div><span>${d.key.slice(8)}</span></div>`;
     }).join('');
     const subjects = Object.entries(st.bySubject).sort((a, b) => b[1].total - a[1].total).slice(0, 6)
@@ -6042,10 +6138,10 @@ function renderStatsPanel() {
         }).join('') || '<p class="mono-muted">Sin flashcards todavía.</p>';
     box.innerHTML = `
         <div class="stats-grid-4">
-            <div class="stat-box"><div class="stat-val">🔥 ${st.streak}d</div><div class="stat-lbl">Racha</div></div>
+            <div class="stat-box"><div class="stat-val">🔥 ${st.streak} ${st.streak === 1 ? 'día' : 'días'}</div><div class="stat-lbl">Racha</div></div>
             <div class="stat-box"><div class="stat-val">${st.weekMins}m</div><div class="stat-lbl">Foco 7 días</div></div>
             <div class="stat-box"><div class="stat-val">${st.monthMins}m</div><div class="stat-lbl">Foco 28 días</div></div>
-            <div class="stat-box"><div class="stat-val">${(st.totalMins / 60).toFixed(1)}h</div><div class="stat-lbl">Foco total</div></div>
+            <div class="stat-box"><div class="stat-val">${(st.totalMins / 60).toFixed(1).replace('.', ',')} h</div><div class="stat-lbl">Foco total</div></div>
             <div class="stat-box"><div class="stat-val">${st.tasksDone}/${st.tasksTotal}</div><div class="stat-lbl">Tareas hechas</div></div>
             <div class="stat-box"><div class="stat-val">${st.doneWeek}</div><div class="stat-lbl">Tareas esta semana</div></div>
             <div class="stat-box"><div class="stat-val">${st.onTimePct === null ? '—' : st.onTimePct + '%'}</div><div class="stat-lbl">Entregas a tiempo</div></div>
@@ -6098,10 +6194,6 @@ function renderQuickAccess() {
     const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
     const planToday = (appState.studyPlanner.plan || []).filter(s => s.date === todayKey && !s.done).length;
     box.innerHTML = `<div class="quick-access-row">
-        <button type="button" class="quick-access-btn" onclick="openQuickCapture()">➕ Captura rápida</button>
-        <button type="button" class="quick-access-btn" onclick="switchWorkspace('academy');document.getElementById('card-study-planner')?.scrollIntoView({behavior:'smooth'})">🗓️ Plan de estudio${planToday ? ` (${planToday} hoy)` : ''}</button>
-        <button type="button" class="quick-access-btn" onclick="reviewDueFlashcards()">🃏 Repasar hoy (${dueCards})</button>
-        <button type="button" class="quick-access-btn" onclick="startExamSimFromToday()">📝 Simulacro</button>
         <button type="button" class="quick-access-btn" onclick="switchWorkspace('devlab');setToolboxTab('more')">🔌 Puertos y cheatsheets</button>
         ${favs.map(i => `<button type="button" class="quick-access-btn quick-access-fav" onclick="openUtility(${i})">⭐ ${escapeHtml(UTILITY_CATALOG[i].name)}</button>`).join('')}
     </div>${favs.length ? '' : '<p class="mono-muted">Aún sin utilidades favoritas: en Dev &amp; Lab pulsa ⭐ junto a una utilidad para fijarla aquí.</p>'}`;
@@ -6384,11 +6476,11 @@ function calculateBandwidth() {
     }
     const bytes = size * (factors[unit] || 1e6);
     const seconds = bytes * 8 / (mbps * 1e6);
-    const fmtTime = s => s < 60 ? `${s.toFixed(1)} segundos`
+    const fmtTime = s => s < 60 ? `${fmtEs(s, 1)} segundos`
         : s < 3600 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`
         : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
-    out.textContent = `${size} ${unit} a ${mbps} Mbps (${(mbps / 8).toFixed(2)} MB/s teóricos)\n` +
-        `Tiempo ideal: ${fmtTime(seconds)} (${seconds.toFixed(1)} s)\n` +
+    out.textContent = `${size} ${unit} a ${mbps} Mbps (${fmtEs(mbps / 8, 2)} MB/s teóricos)\n` +
+        `Tiempo ideal: ${fmtTime(seconds)} (${fmtEs(seconds, 1)} s)\n` +
         `Con un 85% de eficiencia real: ${fmtTime(seconds / 0.85)}`;
 }
 
@@ -6794,10 +6886,12 @@ Object.assign(window, {
     closeScheduleModal,
     addScheduleClass,
     deleteScheduleClass,
+    editScheduleClass,
     clearSchedule,
     exportScheduleJson,
     importScheduleJson,
     toggleForm,
+    cancelDeliveryForm,
     enableDeadlineNotifications,
     setDeliveriesFilter,
     addDelivery,

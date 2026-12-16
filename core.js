@@ -229,7 +229,7 @@ export function parseBaseValue(base, rawValue) {
 }
 
 /* --------------------------------------------------------------------------
-   UTILIDADES INFORMATIC EDITION v8.2 (cálculo local, sin red)
+   UTILIDADES INFORMATIC EDITION v8.4 (cálculo local, sin red)
    -------------------------------------------------------------------------- */
 export function ipv4Scope(octets) {
     const [a, b] = octets;

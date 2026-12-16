@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DevWorkspace v8.3 · Informatic Edition</title>
-    <meta name="description" content="DevWorkspace Informatic Edition v8.3: organiza tus estudios de informática y usa utilidades locales de redes, programación, bases de datos, web y seguridad.">
+    <title>DevWorkspace v8.4 · Informatic Edition</title>
+    <meta name="description" content="DevWorkspace Informatic Edition v8.4: organiza tus estudios de informática y usa utilidades locales de redes, programación, bases de datos, web y seguridad.">
     <meta name="theme-color" content="#060813">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,7 +23,7 @@
             <div class="brand-box">
                 <span class="brand-logo">&gt;_</span>
                 <h1>DevWorkspace <span class="brand-edition">Informatic Edition</span></h1>
-                <span class="badge-version">v8.3</span>
+                <span class="badge-version">v8.4</span>
             </div>
 
             <div id="user-profile-widget" class="user-profile-widget is-hidden">
@@ -31,8 +31,8 @@
                 <span id="user-name">Conectado</span>
                 <span id="cloud-sync-indicator" class="sync-badge">Nube OK</span>
                 <span id="cloud-last-sync" class="mono-muted">Sin cambios pendientes</span>
-                <button type="button" id="btn-force-sync" onclick="forceCloudSyncNow()" class="btn-icon" title="Forzar sincronización ahora" aria-label="Forzar sincronización">🔄</button>
-                <button type="button" onclick="logoutUser()" class="btn-icon" title="Cerrar Sesión" aria-label="Cerrar Sesión">🚪</button>
+                <button type="button" id="btn-force-sync" onclick="forceCloudSyncNow()" class="btn-icon" title="Forzar sincronización ahora" aria-label="Forzar sincronización">🔄 Sincronizar</button>
+                <button type="button" onclick="logoutUser()" class="btn-icon" title="Cerrar sesión" aria-label="Cerrar sesión">🚪 Salir</button>
             </div>
 
             <button type="button" id="btn-cloud-login" onclick="openAuthModal()" class="btn-pill-header" title="Sincronizar con Firebase">
@@ -55,7 +55,7 @@
                 🛠️ Dev &amp; Lab
             </button>
             <button type="button" class="ws-tab" data-ws="fonts" onclick="switchWorkspace('fonts')">
-                🎨 Fonts &amp; Temas
+                🎨 Fuentes y temas
             </button>
         </nav>
 
@@ -73,7 +73,7 @@
             </button>
 
             <button type="button" onclick="openShortcutsModal()" class="btn-pill-header" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
-                ⌨️
+                ⌨️ Atajos
             </button>
             <button type="button" id="app-install-button" onclick="installApp()" class="btn-pill-header is-hidden">
                 📲 Instalar
@@ -98,10 +98,10 @@
             </button>
             <span class="toolbar-label">Perfil:</span>
             <select id="workspace-preset-select" onchange="applyWorkspacePreset(this.value)" class="compact-select" aria-label="Perfil de vista">
-                <option value="default">🌐 Vista Completa</option>
-                <option value="today">📅 Solo Hoy</option>
-                <option value="exam">📝 Modo Examen</option>
-                <option value="dev">💻 Modo Código</option>
+                <option value="default">🌐 Vista completa</option>
+                <option value="today">📅 Solo hoy</option>
+                <option value="exam">📝 Modo examen</option>
+                <option value="dev">💻 Modo código</option>
                 <option value="sysadmin">🖥️ Modo Redes / Lab</option>
             </select>
 
@@ -110,7 +110,7 @@
             </button>
 
             <button type="button" onclick="generateDailySummaryModal()" class="btn-pill-sub" title="Generar resumen de jornada">
-                📊 Resumen Hoy
+                📊 Resumen de hoy
             </button>
 
             <button type="button" onclick="openQuickCapture()" class="btn-pill-sub" title="Captura rápida de tarea, entrega o duda (Alt + C)">
@@ -121,7 +121,7 @@
         <div class="sub-toolbar-right">
             <select id="theme-select" class="compact-select" title="Tema visual" aria-label="Tema visual">
                 <option value="cyberpunk">⚡ Cyberpunk</option>
-                <option value="dracula">🧛 Dracula</option>
+                <option value="dracula">🧛 Drácula</option>
                 <option value="valorant">🎯 Valorant</option>
                 <option value="minecraft">🟩 Minecraft</option>
                 <option value="retro">📟 Retro CRT</option>
@@ -154,9 +154,6 @@
         <section class="card today-panel" id="card-today">
             <div class="card-header">
                 <span class="card-title-text">🎯 Hoy de un vistazo</span>
-                <div class="card-actions">
-                    <button type="button" class="btn-green btn-sm" onclick="openQuickCapture()">➕ Captura rápida</button>
-                </div>
             </div>
             <div class="card-body">
                 <div id="today-panel-body"></div>
@@ -175,7 +172,7 @@
                 <!-- HORARIO & CLASE ACTUAL -->
                 <section class="card" id="card-schedule">
                     <div class="card-header">
-                        <span class="card-title-text">📅 Horario &amp; Clase Actual</span>
+                        <span class="card-title-text">📅 Horario y clase actual</span>
                         <div class="card-actions">
                             <button type="button" class="btn-ghost btn-sm" onclick="toggleScheduleViewMode()">Tabla / Actual</button>
                             <button type="button" class="btn-cyan btn-sm" onclick="openScheduleModal()">⚙️ Configurar</button>
@@ -189,10 +186,10 @@
                 <!-- ENTREGAS Y EXÁMENES -->
                 <section class="card" id="card-deliveries">
                     <div class="card-header">
-                        <span class="card-title-text">⏳ Entregas &amp; Exámenes</span>
+                        <span class="card-title-text">⏳ Entregas y exámenes</span>
                         <div class="card-actions">
                             <button type="button" id="btn-enable-notifications" class="btn-ghost btn-sm" onclick="enableDeadlineNotifications()">🔔 Activar avisos</button>
-                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-delivery')">✚ Nueva Entrega</button>
+                            <button type="button" class="btn-green btn-sm" onclick="toggleForm('form-add-delivery')">✚ Nueva entrega</button>
                         </div>
                     </div>
                     <div class="card-body">
@@ -206,14 +203,14 @@
 
                         <div id="form-add-delivery" class="collapsible-panel">
                             <div class="form-grid-2">
-                                <input type="text" id="deliv-title" placeholder="Título (ej. Práctica API REST)" aria-label="Título de entrega">
-                                <input type="text" id="deliv-subject" placeholder="Módulo (ej. Acceso a Datos)" aria-label="Módulo de entrega">
-                                <select id="deliv-type" aria-label="Tipo de entrega">
+                                <label class="tb-field">Título <input type="text" id="deliv-title" placeholder="Ej. Práctica API REST"></label>
+                                <label class="tb-field">Módulo <input type="text" id="deliv-subject" placeholder="Ej. Acceso a datos"></label>
+                                <label class="tb-field">Tipo <select id="deliv-type">
                                     <option value="Práctica">Práctica</option>
                                     <option value="Examen">Examen</option>
                                     <option value="Proyecto">Proyecto</option>
-                                </select>
-                                <input type="datetime-local" id="deliv-datetime" aria-label="Fecha y hora de entrega">
+                                </select></label>
+                                <label class="tb-field">Fecha y hora <input type="datetime-local" id="deliv-datetime"></label>
                             </div>
                             <div class="form-inline-end">
                                 <select id="deliv-alert-mins" title="Alerta nativa previa" aria-label="Alerta previa">
@@ -222,7 +219,8 @@
                                     <option value="60">Avisar 1h antes</option>
                                     <option value="1440">Avisar 24h antes</option>
                                 </select>
-                                <button type="button" class="btn-green" onclick="addDelivery()">Guardar</button>
+                                <button type="button" class="btn-ghost" onclick="cancelDeliveryForm()">Cancelar</button>
+                                <button type="button" class="btn-green" onclick="addDelivery()">Guardar entrega</button>
                             </div>
                         </div>
 
@@ -233,7 +231,7 @@
                 <!-- TAREAS CON BLOQUES DE JORNADA -->
                 <section class="card" id="card-tasks">
                     <div class="card-header">
-                        <span class="card-title-text">✅ Tareas &amp; Bloques del Día</span>
+                        <span class="card-title-text">✅ Tareas y bloques del día</span>
                         <div class="card-actions">
                             <button type="button" class="btn-ghost btn-sm" onclick="exportTasksMarkdown()" title="Copiar en Markdown">📤 MD</button>
                         </div>
@@ -257,7 +255,7 @@
                                 <select onchange="setTaskSort(this.value)" class="compact-select" aria-label="Ordenar tareas">
                                     <option value="created">Recientes</option>
                                     <option value="priority">Prioridad</option>
-                                    <option value="block">Bloque Día</option>
+                                    <option value="block">Bloque del día</option>
                                     <option value="date">Fecha</option>
                                 </select>
                             </div>
@@ -324,11 +322,11 @@
                         <div class="audio-strip">
                             <button type="button" id="btn-audio-toggle" class="btn-cyan btn-sm" onclick="toggleNoiseGenerator()">▶ Audio</button>
                             <select id="audio-sound-type" onchange="handleAudioTypeChange()" class="compact-select" aria-label="Tipo de sonido ambiente">
-                                <option value="brown">🌊 Ruido Marrón</option>
-                                <option value="pink">🌸 Ruido Rosa</option>
+                                <option value="brown">🌊 Ruido marrón</option>
+                                <option value="pink">🌸 Ruido rosa</option>
                                 <option value="rain">🌧️ Lluvia Suave</option>
-                                <option value="binaural-alpha">🧠 Alpha 10Hz</option>
-                                <option value="binaural-theta">🌌 Theta 6Hz</option>
+                                <option value="binaural-alpha">🧠 Alfa 10 Hz</option>
+                                <option value="binaural-theta">🌌 Theta 6 Hz</option>
                             </select>
                             <input type="range" id="audio-volume" min="5" max="100" value="40" oninput="updateAudioVolume(this.value)" aria-label="Volumen de audio">
                             <span id="audio-vol-text" class="mono-muted">40%</span>
@@ -343,11 +341,11 @@
                                 <div class="stat-lbl">Hoy</div>
                             </div>
                             <div class="stat-box">
-                                <div id="stat-focus-total" class="stat-val">0.0h</div>
+                                <div id="stat-focus-total" class="stat-val">0,0 h</div>
                                 <div class="stat-lbl">Total</div>
                             </div>
                             <div class="stat-box">
-                                <div id="stat-streak" class="stat-val">🔥 0d</div>
+                                <div id="stat-streak" class="stat-val">🔥 0 días</div>
                                 <div class="stat-lbl">Racha</div>
                             </div>
                             <div class="stat-box">
@@ -432,7 +430,7 @@
                                     <button type="button" class="btn-icon" onclick="clearStickyNote()" aria-label="Limpiar nota rápida">🗑️</button>
                                 </div>
                             </div>
-                            <textarea id="sticky-note-input" class="notes-area sticky-area" placeholder="Pega aquí tokens temporales, comandos o textos rápidos..." aria-label="Nota rápida"></textarea>
+                            <textarea id="sticky-note-input" class="notes-area sticky-area" placeholder="Nota rápida: comandos o textos breves. No pegues contraseñas ni tokens, se sincroniza con la nube." aria-label="Nota rápida"></textarea>
                         </div>
                     </div>
                 </section>
@@ -509,14 +507,17 @@
                 </div>
 
                 <div id="ed-pane-html" class="editor-wrapper active">
+                    <div class="line-numbers" id="line-numbers-html" aria-hidden="true">1</div>
                     <textarea id="code-html" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tu código HTML aquí..." aria-label="Editor HTML"></textarea>
                 </div>
 
                 <div id="ed-pane-css" class="editor-wrapper">
+                    <div class="line-numbers" id="line-numbers-css" aria-hidden="true">1</div>
                     <textarea id="code-css" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tus estilos CSS aquí..." aria-label="Editor CSS"></textarea>
                 </div>
 
                 <div id="ed-pane-js" class="editor-wrapper">
+                    <div class="line-numbers" id="line-numbers-js" aria-hidden="true">1</div>
                     <textarea id="code-js" class="code-editor-textarea" spellcheck="false" placeholder="Escribe tu JavaScript aquí..." aria-label="Editor JavaScript"></textarea>
                 </div>
 
@@ -810,13 +811,14 @@
                     <div class="card-body">
                         <p class="tb-privacy-note">🔒 Todo se calcula en tu dispositivo: contraseñas, JWT y hashes no salen de aquí ni se guardan.</p>
                         <input type="search" id="tb-utility-search" placeholder="Buscar utilidad: subred, base64, contraseña, color, timestamp…" aria-label="Buscar utilidad" oninput="filterUtilityCatalog(this.value)">
+                        <p class="mono-muted">Acceso directo a una utilidad:</p>
                         <div id="tb-utility-catalog" class="utility-catalog" aria-label="Catálogo de utilidades"></div>
                         <div class="filter-pills-row">
                             <button type="button" id="tb-tab-format" class="pill-btn active" onclick="setToolboxTab('format')">JSON / CSV / SQL</button>
                             <button type="button" id="tb-tab-encode" class="pill-btn" onclick="setToolboxTab('encode')">Base64 / JWT / Hash</button>
-                            <button type="button" id="tb-tab-regex" class="pill-btn" onclick="setToolboxTab('regex')">Regex &amp; Diff</button>
-                            <button type="button" id="tb-tab-net" class="pill-btn" onclick="setToolboxTab('net')">Subredes &amp; Bases</button>
-                            <button type="button" id="tb-tab-sys" class="pill-btn" onclick="setToolboxTab('sys')">Chmod &amp; Cron</button>
+                            <button type="button" id="tb-tab-regex" class="pill-btn" onclick="setToolboxTab('regex')">Regex y diff</button>
+                            <button type="button" id="tb-tab-net" class="pill-btn" onclick="setToolboxTab('net')">Subredes y bases</button>
+                            <button type="button" id="tb-tab-sys" class="pill-btn" onclick="setToolboxTab('sys')">Chmod y cron</button>
                             <button type="button" id="tb-tab-gen" class="pill-btn" onclick="setToolboxTab('gen')">Generadores y contraseñas</button>
                             <button type="button" id="tb-tab-conv" class="pill-btn" onclick="setToolboxTab('conv')">Conversores y color</button>
                             <button type="button" id="tb-tab-extra" class="pill-btn" onclick="setToolboxTab('extra')">ASCII · CSS · Paletas · Git</button>
@@ -1130,9 +1132,9 @@
                     </div>
                     <div class="card-body">
                         <div class="form-grid-3">
-                            <input type="text" id="cli-var-user" value="root" oninput="renderSnippets()" title="{{USER}}" aria-label="Variable USER">
-                            <input type="text" id="cli-var-ip" value="192.168.1.10" oninput="renderSnippets()" title="{{IP}}" aria-label="Variable IP">
-                            <input type="text" id="cli-var-port" value="22" oninput="renderSnippets()" title="{{PORT}}" aria-label="Variable PORT">
+                            <label class="tb-field">Usuario <input type="text" id="cli-var-user" value="root" oninput="renderSnippets()" title="{{USER}}" aria-label="Variable USER"></label>
+                            <label class="tb-field">IP/host <input type="text" id="cli-var-ip" value="192.168.1.10" oninput="renderSnippets()" title="{{IP}}" aria-label="Variable IP"></label>
+                            <label class="tb-field">Puerto <input type="text" id="cli-var-port" value="22" oninput="renderSnippets()" title="{{PORT}}" aria-label="Variable PORT"></label>
                         </div>
                         <input type="text" id="snippet-search" placeholder="Buscar comando Linux, Docker, Git, SQL..." oninput="renderSnippets()">
 
@@ -1187,7 +1189,7 @@
 
                     <div class="form-inline-row">
                         <input type="text" id="gf-input-name" placeholder="Nombre de la fuente en Google Fonts..." onkeydown="if(event.key==='Enter') loadGoogleFontByName()">
-                        <button type="button" class="btn-cyan" onclick="loadGoogleFontByName()">⬇️ Cargar Fuente</button>
+                        <button type="button" class="btn-cyan" onclick="loadGoogleFontByName()">⬇️ Cargar fuente</button>
                         <button type="button" class="btn-green" onclick="saveGoogleFontFavorite()">⭐ Guardar</button>
                     </div>
 
@@ -1210,7 +1212,7 @@
                                 </label>
                             </div>
                         </div>
-                        <textarea id="gf-preview-sample" class="notes-area min-h-85">DevWorkspace v8.3 Informatic Edition — 0123456789 {} [] () =&gt; const x = "Hola Mundo";</textarea>
+                        <textarea id="gf-preview-sample" class="notes-area min-h-85">DevWorkspace v8.4 Informatic Edition — 0123456789 {} [] () =&gt; const x = "Hola Mundo";</textarea>
                         <div class="filter-pills-row">
                             <button type="button" class="btn-cyan btn-sm" onclick="applyLoadedFontToUi('sans')">Aplicar a Interfaz (UI)</button>
                             <button type="button" class="btn-violet btn-sm" onclick="applyLoadedFontToUi('mono')">Aplicar a Código / Terminal</button>
@@ -1219,7 +1221,7 @@
                     </div>
 
                     <div>
-                        <span class="mono-muted">⭐ Mis Fuentes Guardadas:</span>
+                        <span class="mono-muted">⭐ Mis fuentes guardadas:</span>
                         <div id="gf-favorites-list" class="filter-pills-row mt-6"></div>
                     </div>
                 </div>
@@ -1228,7 +1230,7 @@
             <!-- PERSONALIZACIÓN DE TEMA Y ESCALA UI -->
             <section class="card">
                 <div class="card-header">
-                    <span class="card-title-text">🎨 Personalización de Tema &amp; Escala</span>
+                    <span class="card-title-text">🎨 Personalización de tema y escala</span>
                 </div>
                 <div class="card-body">
                     <div class="form-grid-2">
@@ -1242,7 +1244,7 @@
                             </select>
                         </div>
                         <div>
-                            <label class="mono-muted" for="custom-theme-name">Nombre de Tema Personalizado:</label>
+                            <label class="mono-muted" for="custom-theme-name">Nombre del tema personalizado:</label>
                             <input type="text" id="custom-theme-name" value="Mi Tema" class="w-full mt-4">
                         </div>
                     </div>
@@ -1285,7 +1287,7 @@
                 <h2 id="global-search-title">🔍 Buscador Global (Ctrl + K)</h2>
                 <button type="button" class="btn-icon" onclick="closeGlobalSearch()" aria-label="Cerrar buscador">✖</button>
             </div>
-            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar o comando: nueva tarea, pomodoro 25, tema papel, simulacro…" oninput="scheduleGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
+            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar: horario, tarea, pomodoro 25, tema papel…" oninput="scheduleGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
             <ul id="global-search-results" class="global-search-results" role="listbox" aria-label="Resultados de búsqueda"></ul>
         </div>
     </div>
@@ -1304,12 +1306,14 @@
                     <option value="3">Miércoles</option>
                     <option value="4">Jueves</option>
                     <option value="5">Viernes</option>
+                    <option value="6">Sábado</option>
+                    <option value="0">Domingo</option>
                 </select>
                 <input type="time" id="sch-add-start" value="08:30" aria-label="Hora de inicio">
                 <input type="time" id="sch-add-end" value="09:25" aria-label="Hora de fin">
                 <input type="text" id="sch-add-subject" placeholder="Asignatura">
                 <input type="text" id="sch-add-room" placeholder="Aula" class="w-90">
-                <button type="button" class="btn-green" onclick="addScheduleClass()" aria-label="Añadir clase">✚</button>
+                <button type="button" id="sch-add-btn" class="btn-green" onclick="addScheduleClass()" aria-label="Añadir clase">✚ Añadir</button>
             </div>
             <div class="schedule-import-box">
                 <label class="mono-muted" for="schedule-import-text">Importar desde texto o CSV: una clase por línea, ej. <code>Lunes 08:10-10:00 Programación Aula 12</code> o <code>Martes;10:00;10:55;Lenguaje de Marcas;Lab</code></label>
@@ -1324,7 +1328,7 @@
             <div id="schedule-list-editor" class="scroll-list-md"></div>
             <div class="modal-footer-actions">
                 <div class="filter-pills-row">
-                    <button type="button" class="btn-danger btn-sm" onclick="clearSchedule()">Vaciar Horario</button>
+                    <button type="button" class="btn-danger btn-sm" onclick="clearSchedule()">Vaciar horario</button>
                     <button type="button" class="btn-ghost btn-sm" onclick="exportScheduleJson()">💾 Exportar</button>
                     <label class="btn-ghost btn-sm file-btn-label">
                         📂 Importar
@@ -1405,7 +1409,7 @@
     <div id="daily-summary-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="daily-summary-title" onclick="if(event.target===this) closeDailySummaryModal()">
         <div class="modal-content">
             <div class="modal-header">
-                <h2 id="daily-summary-title">📊 Resumen de Jornada</h2>
+                <h2 id="daily-summary-title">📊 Resumen de jornada</h2>
                 <button type="button" class="btn-icon" onclick="closeDailySummaryModal()" aria-label="Cerrar resumen">✖</button>
             </div>
             <textarea id="daily-summary-output" class="notes-area min-h-180"></textarea>
@@ -1481,8 +1485,8 @@
             <input type="file" id="import-file" accept=".json" class="is-hidden" onchange="importData(event)">
         </div>
         <div class="footer-right">
-            <span id="storage-quota-badge" class="badge-version">Almacenamiento: 0 KB</span>
-            <span>DevWorkspace v8.3 · Informatic Edition</span>
+            <span id="storage-quota-badge" class="badge-version">Almacenamiento: 0 kB</span>
+            <span>DevWorkspace v8.4 · Informatic Edition</span>
         </div>
     </footer>
 

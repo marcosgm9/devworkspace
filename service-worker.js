@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devworkspace-v8-3-informatic-shell';
+const CACHE_NAME = 'devworkspace-v8.4-informatic-shell';
 const APP_SHELL = [
     './',
     './index.html',
