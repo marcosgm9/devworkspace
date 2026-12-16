@@ -112,6 +112,10 @@
             <button type="button" onclick="generateDailySummaryModal()" class="btn-pill-sub" title="Generar resumen de jornada">
                 📊 Resumen Hoy
             </button>
+
+            <button type="button" onclick="openQuickCapture()" class="btn-pill-sub" title="Captura rápida de tarea, entrega o duda (Alt + C)">
+                ➕ Captura rápida
+            </button>
         </div>
 
         <div class="sub-toolbar-right">
@@ -122,6 +126,14 @@
                 <option value="minecraft">🟩 Minecraft</option>
                 <option value="retro">📟 Retro CRT</option>
                 <option value="daylight">☀️ Alto Contraste Día</option>
+                <option value="papel">📄 Papel</option>
+                <option value="arena">🏖️ Arena</option>
+                <option value="oceano">🌊 Océano</option>
+                <option value="bosque">🌲 Bosque</option>
+                <option value="atardecer">🌇 Atardecer</option>
+                <option value="rosa">🌸 Rosa Pastel</option>
+                <option value="terminal">💻 Terminal Verde</option>
+                <option value="contraste">◐ Alto Contraste</option>
                 <option value="custom">🎨 Personalizado</option>
             </select>
 
@@ -139,6 +151,17 @@
          WORKSPACE 1: COCKPIT DIARIO
          ========================================================== -->
     <main id="ws-cockpit" class="workspace-view active">
+        <section class="card today-panel" id="card-today">
+            <div class="card-header">
+                <span class="card-title-text">🎯 Hoy de un vistazo</span>
+                <div class="card-actions">
+                    <button type="button" class="btn-green btn-sm" onclick="openQuickCapture()">➕ Captura rápida</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="today-panel-body"></div>
+            </div>
+        </section>
         <div class="grid-2-col">
             <!-- COLUMNA IZQUIERDA -->
             <div class="ws-column">
@@ -988,6 +1011,11 @@
                         </div>
                     </div>
 
+                    <div>
+                        <span class="mono-muted">Galería de temas (pulsa para aplicar):</span>
+                        <div id="theme-gallery" class="theme-gallery"></div>
+                    </div>
+
                     <div class="color-pickers-grid">
                         <label>Fondo Principal <input type="color" id="cp-bg" value="#060813" oninput="previewCustomThemeColors()"></label>
                         <label>Fondo Tarjeta <input type="color" id="cp-card" value="#0d131f" oninput="previewCustomThemeColors()"></label>
@@ -1142,6 +1170,36 @@
         </div>
     </div>
 
+    <!-- CAPTURA RÁPIDA -->
+    <div id="quick-capture-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quick-capture-title" onclick="if(event.target===this) closeQuickCapture()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="quick-capture-title">➕ Captura rápida</h2>
+                <button type="button" class="btn-icon" onclick="closeQuickCapture()" aria-label="Cerrar captura rápida">✖</button>
+            </div>
+            <div class="capture-kind-row" role="group" aria-label="Tipo de captura">
+                <button type="button" id="capture-kind-task" class="pill-btn active" aria-pressed="true" onclick="setQuickCaptureKind('task')">✅ Tarea</button>
+                <button type="button" id="capture-kind-delivery" class="pill-btn" aria-pressed="false" onclick="setQuickCaptureKind('delivery')">⏳ Entrega</button>
+                <button type="button" id="capture-kind-doubt" class="pill-btn" aria-pressed="false" onclick="setQuickCaptureKind('doubt')">❓ Duda</button>
+            </div>
+            <input type="text" id="capture-text" class="global-search-input" placeholder="Ej. Estudiar SQL mañana · Práctica redes viernes 18:00" aria-label="Texto de la captura" onkeydown="if(event.key==='Enter') submitQuickCapture()">
+            <div class="form-grid-2">
+                <input type="text" id="capture-subject" placeholder="Asignatura (opcional)" aria-label="Asignatura">
+                <select id="capture-when" aria-label="Cuándo">
+                    <option value="">Sin fecha (o escríbela en el texto)</option>
+                    <option value="today">Hoy</option>
+                    <option value="tomorrow">Mañana</option>
+                    <option value="week">En 7 días</option>
+                </select>
+            </div>
+            <p class="capture-hint">Fecha en el texto: hoy, mañana, pasado mañana, lunes…domingo, en N días, y hora tipo 18:00. Ej.: «Examen BD viernes 9:05».</p>
+            <div class="form-inline-end">
+                <button type="button" class="btn-ghost" onclick="closeQuickCapture()">Cancelar</button>
+                <button type="button" class="btn-green" onclick="submitQuickCapture()">Guardar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ATAJOS DE TECLADO -->
     <div id="shortcuts-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" onclick="if(event.target===this) closeShortcutsModal()">
         <div class="modal-content">
@@ -1152,6 +1210,7 @@
             <div class="shortcuts-list-grid">
                 <div><kbd>Ctrl + K</kbd> Buscador Global</div>
                 <div><kbd>Alt + N</kbd> Nueva Tarea</div>
+                <div><kbd>Alt + C</kbd> Captura Rápida</div>
                 <div><kbd>Alt + P</kbd> Iniciar/Pausar Pomodoro</div>
                 <div><kbd>Alt + 1..5</kbd> Cambiar Workspace</div>
                 <div><kbd>Alt + Z</kbd> Modo Zen</div>

@@ -30,6 +30,25 @@ const LEGACY_STORAGE_KEYS = [
 ];
 const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
 const CLOUD_OWNER_KEY = 'devworkspace_cloud_owner_uid';
+/* Registro único de temas: selector, galería y validación salen de aquí.
+   colors = [fondo, tarjeta, acento primario, acento secundario] para la muestra. */
+const THEME_PRESETS = [
+    { id: 'cyberpunk', name: 'Cyberpunk', kind: 'Oscuro', colors: ['#060813', '#0d131f', '#38bdf8', '#a855f7'] },
+    { id: 'dracula', name: 'Dracula', kind: 'Oscuro', colors: ['#1e1f29', '#282a36', '#8be9fd', '#bd93f9'] },
+    { id: 'valorant', name: 'Valorant', kind: 'Oscuro', colors: ['#0b1118', '#151d27', '#00ffcc', '#ff4655'] },
+    { id: 'minecraft', name: 'Minecraft', kind: 'Oscuro', colors: ['#141414', '#212121', '#55ffff', '#55ff55'] },
+    { id: 'retro', name: 'Retro CRT', kind: 'Oscuro', colors: ['#030704', '#071309', '#22d3ee', '#4ade80'] },
+    { id: 'daylight', name: 'Alto Contraste Día', kind: 'Claro', colors: ['#e8eef5', '#ffffff', '#0369a1', '#6d28d9'] },
+    { id: 'papel', name: 'Papel', kind: 'Claro', colors: ['#f5efe3', '#fffaf0', '#9a3412', '#6d28d9'] },
+    { id: 'arena', name: 'Arena', kind: 'Claro', colors: ['#e9e2d5', '#f7f2e7', '#0f766e', '#7c2d12'] },
+    { id: 'oceano', name: 'Océano', kind: 'Oscuro', colors: ['#04141f', '#082635', '#2dd4bf', '#38bdf8'] },
+    { id: 'bosque', name: 'Bosque', kind: 'Oscuro', colors: ['#0a1710', '#12261a', '#a3e635', '#fbbf24'] },
+    { id: 'atardecer', name: 'Atardecer', kind: 'Oscuro', colors: ['#1d0f1e', '#2b1626', '#fb923c', '#f472b6'] },
+    { id: 'rosa', name: 'Rosa Pastel', kind: 'Oscuro', colors: ['#1c1018', '#2a1824', '#f9a8d4', '#c4b5fd'] },
+    { id: 'terminal', name: 'Terminal Verde', kind: 'Oscuro', colors: ['#000000', '#061206', '#4ade80', '#a3e635'] },
+    { id: 'contraste', name: 'Alto Contraste', kind: 'Oscuro', colors: ['#000000', '#0a0a0a', '#facc15', '#67e8f9'] }
+];
+const THEME_IDS = [...THEME_PRESETS.map(t => t.id), 'custom'];
 const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet', '--accent-cyan-rgb', '--accent-violet-rgb', '--text-muted', '--text-dim', '--card-header-bg', '--surface-input', '--surface-subtle'];
 const STUDIO_IFRAME_ORIGIN = 'null';
 const SYNC_DEBOUNCE_MS = 1200;
@@ -453,7 +472,7 @@ function normalizeLoadedState(state) {
     state.stickyNote = str(state.stickyNote);
     if (!['cockpit', 'studio', 'academy', 'devlab', 'fonts'].includes(state.activeWorkspace)) state.activeWorkspace = 'cockpit';
     if (!['airy', 'compact'].includes(state.density)) state.density = 'airy';
-    if (!['cyberpunk', 'dracula', 'valorant', 'minecraft', 'retro', 'daylight', 'custom'].includes(state.theme)) state.theme = 'cyberpunk';
+    if (!THEME_IDS.includes(state.theme)) state.theme = 'cyberpunk';
 
     cleanList('schedule', 'sch', c => {
         c.day = Math.min(6, Math.max(0, Math.trunc(num(c.day, 1))));
@@ -690,7 +709,7 @@ function applyDensityMode() {
    TEMAS Y GOOGLE FONTS DINÁMICOS
    -------------------------------------------------------------------------- */
 function applyTheme(themeName, options = {}) {
-    if (!['cyberpunk', 'dracula', 'valorant', 'minecraft', 'retro', 'daylight', 'custom'].includes(themeName)) themeName = 'cyberpunk';
+    if (!THEME_IDS.includes(themeName)) themeName = 'cyberpunk';
     appState.theme = themeName;
     document.documentElement.setAttribute('data-theme', themeName);
     const select = document.getElementById('theme-select');
@@ -701,7 +720,22 @@ function applyTheme(themeName, options = {}) {
     } else {
         CUSTOM_THEME_VARS.forEach(v => document.documentElement.style.removeProperty(v));
     }
+    document.querySelectorAll('.theme-swatch').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.theme === themeName));
+    });
     if (options.save !== false) saveState();
+}
+
+function renderThemeGallery() {
+    const box = document.getElementById('theme-gallery');
+    if (!box) return;
+    box.innerHTML = THEME_PRESETS.map(t => `
+        <button type="button" class="theme-swatch" data-theme="${t.id}" aria-pressed="${appState.theme === t.id}"
+            aria-label="Aplicar tema ${escapeHtml(t.name)}" onclick="applyTheme('${t.id}')">
+            <span class="theme-swatch-colors">${t.colors.map(c => `<span style="background:${c}"></span>`).join('')}</span>
+            <span class="theme-swatch-name">${escapeHtml(t.name)}</span>
+            <span class="theme-swatch-kind">${escapeHtml(t.kind)}</span>
+        </button>`).join('');
 }
 
 function syncCustomThemeInputs() {
@@ -821,6 +855,183 @@ function importCustomThemeJson(event) {
         }
     };
     reader.readAsText(file);
+}
+
+/* --------------------------------------------------------------------------
+   PANEL HOY Y CAPTURA RÁPIDA
+   -------------------------------------------------------------------------- */
+function madridDateKeyPlus(days) {
+    const base = getMadridDateKey(nowDate());
+    const [y, m, d] = base.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    return dt.toISOString().slice(0, 10);
+}
+
+function renderTodayPanel() {
+    const box = document.getElementById('today-panel-body');
+    if (!box) return;
+    const todayKey = getMadridDateKey(nowDate());
+    const weekKey = madridDateKeyPlus(7);
+    const clock = getMadridClock(nowDate());
+    const todayClasses = appState.schedule
+        .filter(c => Number(c.day) === clock.day)
+        .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
+    const active = todayClasses.find(c => clock.minutes >= parseMinutes(c.start) && clock.minutes < parseMinutes(c.end));
+    const next = todayClasses.find(c => parseMinutes(c.start) > clock.minutes);
+    const classLines = !appState.schedule.length
+        ? ['<li class="today-empty">Sin horario configurado todavía.</li>']
+        : active
+            ? [`<li>🟢 Ahora: <strong>${escapeHtml(active.subject)}</strong> hasta ${escapeHtml(active.end)}</li>`,
+               next ? `<li>⏭️ Después: ${escapeHtml(next.subject)} a las ${escapeHtml(next.start)}</li>` : '<li class="today-empty">Es la última clase de hoy.</li>']
+            : next
+                ? [`<li>⏳ Próxima: <strong>${escapeHtml(next.subject)}</strong> a las ${escapeHtml(next.start)}</li>`]
+                : [todayClasses.length ? '<li>✅ Clases de hoy terminadas.</li>' : '<li>🎉 Hoy no tienes clases.</li>'];
+
+    const pendingDeliveries = appState.deliveries.filter(d => !d.done && d.datetime);
+    const dueToday = pendingDeliveries.filter(d => d.datetime.slice(0, 10) === todayKey);
+    const dueWeek = pendingDeliveries
+        .filter(d => d.datetime.slice(0, 10) > todayKey && d.datetime.slice(0, 10) <= weekKey)
+        .sort((a, b) => a.datetime.localeCompare(b.datetime));
+    const overdueDeliveries = pendingDeliveries.filter(d => d.datetime.slice(0, 10) < todayKey);
+    const deliveryLines = [
+        ...overdueDeliveries.map(d => `<li>🔴 Vencida: ${escapeHtml(d.title)} (${escapeHtml(d.subject)})</li>`),
+        ...dueToday.map(d => `<li>📌 Hoy ${escapeHtml(d.datetime.slice(11, 16))}: <strong>${escapeHtml(d.title)}</strong> (${escapeHtml(d.subject)})</li>`),
+        ...dueWeek.slice(0, 4).map(d => `<li>🗓️ ${escapeHtml(formatDateTimeEs(d.datetime))}: ${escapeHtml(d.title)}</li>`)
+    ];
+    if (!deliveryLines.length) deliveryLines.push('<li class="today-empty">Nada en los próximos 7 días. 🎉</li>');
+
+    const openTasks = appState.tasks.filter(t => !t.done);
+    const overdueTasks = openTasks.filter(t => t.date && t.date < todayKey);
+    const todayTasks = openTasks.filter(t => t.date === todayKey);
+    const taskLines = [
+        ...overdueTasks.slice(0, 3).map(t => `<li>🔴 Vencida: ${escapeHtml(t.text)}</li>`),
+        ...todayTasks.slice(0, 4).map(t => `<li>✅ Hoy: ${escapeHtml(t.text)}</li>`)
+    ];
+    if (!taskLines.length) taskLines.push(`<li class="today-empty">Sin tareas para hoy (${openTasks.length} abiertas en total).</li>`);
+
+    const pendingCards = appState.flashcards.filter(c => !c.mastered).length;
+    const openDoubts = appState.doubts.filter(d => !d.resolved).length;
+    const studyLines = [
+        `<li>🃏 Flashcards por dominar: <strong>${pendingCards}</strong> de ${appState.flashcards.length}</li>`,
+        `<li>❓ Dudas sin resolver: <strong>${openDoubts}</strong></li>`,
+        `<li>🔥 Racha de estudio: ${escapeHtml(document.getElementById('stat-streak')?.textContent || '0d')}</li>`
+    ];
+
+    const block = (title, lines) => `<div class="today-block"><h3>${title}</h3><ul>${lines.join('')}</ul></div>`;
+    box.innerHTML = `<div class="today-grid">
+        ${block('📅 Clases', classLines)}
+        ${block('⏳ Entregas y exámenes', deliveryLines)}
+        ${block('✅ Tareas', taskLines)}
+        ${block('📚 Estudio', studyLines)}
+    </div>
+    <div class="today-actions">
+        <button type="button" class="btn-green btn-sm" onclick="openQuickCapture('task')">✚ Tarea</button>
+        <button type="button" class="btn-cyan btn-sm" onclick="openQuickCapture('delivery')">✚ Entrega</button>
+        <button type="button" class="btn-violet btn-sm" onclick="openQuickCapture('doubt')">✚ Duda</button>
+        <button type="button" class="btn-ghost btn-sm" onclick="switchWorkspace('academy')">🃏 Repasar flashcards</button>
+    </div>`;
+}
+
+let quickCaptureKind = 'task';
+
+function setQuickCaptureKind(kind) {
+    quickCaptureKind = ['task', 'delivery', 'doubt'].includes(kind) ? kind : 'task';
+    ['task', 'delivery', 'doubt'].forEach(k => {
+        const btn = document.getElementById(`capture-kind-${k}`);
+        if (btn) {
+            btn.classList.toggle('active', k === quickCaptureKind);
+            btn.setAttribute('aria-pressed', String(k === quickCaptureKind));
+        }
+    });
+}
+
+function openQuickCapture(kind = 'task') {
+    setQuickCaptureKind(kind);
+    const modal = document.getElementById('quick-capture-modal');
+    if (modal) modal.style.display = 'flex';
+    document.getElementById('capture-text')?.focus();
+}
+
+function closeQuickCapture() {
+    const modal = document.getElementById('quick-capture-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+/* Fecha en lenguaje natural simple dentro del texto de captura.
+   Devuelve { dateKey, time, cleanText } sin inventar: si no reconoce
+   nada, dateKey queda vacío y el texto intacto. */
+function parseQuickCaptureDate(rawText) {
+    let text = String(rawText || '').trim();
+    let dateKey = '';
+    let time = '';
+    const timeMatch = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text);
+    if (timeMatch) {
+        time = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+        text = text.replace(timeMatch[0], ' ');
+    }
+    const norm = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const strip = (re) => { text = text.replace(re, ' '); };
+    const inDays = /\ben\s+(\d{1,2})\s+dias?\b/.exec(norm);
+    if (/\bpasado\s+manana\b/.test(norm)) { dateKey = madridDateKeyPlus(2); strip(/\bpasado\s+mañana\b/i); }
+    else if (/\bmanana\b/.test(norm)) { dateKey = madridDateKeyPlus(1); strip(/\bmañana\b/i); }
+    else if (/\bhoy\b/.test(norm)) { dateKey = madridDateKeyPlus(0); strip(/\bhoy\b/i); }
+    else if (inDays) { dateKey = madridDateKeyPlus(Number(inDays[1])); strip(/\ben\s+\d{1,2}\s+d[ií]as?\b/i); }
+    else {
+        const days = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+        const dayMatch = /\b(domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/.exec(norm);
+        if (dayMatch) {
+            const today = getMadridClock(nowDate()).day;
+            let delta = (days[dayMatch[1]] - today + 7) % 7;
+            if (delta === 0) delta = 7;
+            dateKey = madridDateKeyPlus(delta);
+            strip(/\b(domingo|lunes|martes|miércoles|jueves|viernes|sábado)\b/i);
+        }
+    }
+    return { dateKey, time, cleanText: text.replace(/\s+/g, ' ').trim() };
+}
+
+function submitQuickCapture() {
+    const textEl = document.getElementById('capture-text');
+    const raw = textEl?.value.trim() || '';
+    if (!raw) {
+        showToast('Escribe algo primero', 'error');
+        textEl?.focus();
+        return;
+    }
+    const subject = document.getElementById('capture-subject')?.value.trim() || '';
+    const when = document.getElementById('capture-when')?.value || '';
+    const parsed = parseQuickCaptureDate(raw);
+    let dateKey = parsed.dateKey;
+    if (!dateKey && when === 'today') dateKey = madridDateKeyPlus(0);
+    if (!dateKey && when === 'tomorrow') dateKey = madridDateKeyPlus(1);
+    if (!dateKey && when === 'week') dateKey = madridDateKeyPlus(7);
+    const title = parsed.cleanText || raw;
+
+    if (quickCaptureKind === 'delivery') {
+        appState.deliveries.push({
+            id: generateId('deliv'), title, subject: subject || 'General', type: 'Práctica',
+            datetime: `${dateKey || madridDateKeyPlus(1)}T${parsed.time || '23:59'}`,
+            alertMins: 0, notified: false, done: false
+        });
+        renderDeliveries();
+        showToast(`Entrega guardada para el ${formatDateEs(dateKey || madridDateKeyPlus(1))}`, 'success');
+    } else if (quickCaptureKind === 'doubt') {
+        appState.doubts.unshift({ id: generateId('dbt'), subj: subject || 'Clase', text: title, resolved: false });
+        dirtyWorkspaces.add('academy');
+        showToast('Duda guardada', 'success');
+    } else {
+        appState.tasks.unshift({
+            id: generateId('task'), text: title, block: 'afternoon', priority: 'medium',
+            date: dateKey, repeat: '', done: false, pomosSpent: 0, subtasks: [], createdAt: Date.now()
+        });
+        renderTasks();
+        renderPomodoroTaskSelect();
+        showToast(dateKey ? `Tarea guardada para el ${formatDateEs(dateKey)}` : 'Tarea guardada', 'success');
+    }
+    saveState();
+    renderTodayPanel();
+    if (textEl) textEl.value = '';
+    closeQuickCapture();
 }
 
 function buildGoogleFontUrl(fontFamily) {
@@ -1423,6 +1634,7 @@ function addDelivery() {
     document.getElementById('deliv-title').value = '';
     saveState();
     renderDeliveries();
+    renderTodayPanel();
     checkDueDeliveryNotifications();
     showToast('Entrega añadida', 'success');
 }
@@ -1643,6 +1855,7 @@ function addTask() {
     textEl.value = '';
     saveState();
     renderTasks();
+    renderTodayPanel();
     renderPomodoroTaskSelect();
     updateStudyStats();
 }
@@ -4431,7 +4644,8 @@ function closeAllOpenModals() {
         'note-history-modal',
         'edit-item-modal',
         'daily-summary-modal',
-        'shortcuts-modal'
+        'shortcuts-modal',
+        'quick-capture-modal'
     ].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -4857,6 +5071,7 @@ let dirtyWorkspaces = new Set(ALL_WORKSPACES);
 function renderWorkspace(wsName) {
     dirtyWorkspaces.delete(wsName);
     if (wsName === 'cockpit') {
+        renderTodayPanel();
         renderScheduleWidget();
         renderDeliveries();
         renderTasks();
@@ -4885,8 +5100,10 @@ function renderWorkspace(wsName) {
         renderBookmarks();
         updateChmodCalc();
         explainCronExpr();
+    } else if (wsName === 'fonts') {
+        renderThemeGallery();
     }
-    // 'fonts' no tiene listas que pintar: tema y apariencia van en renderAll.
+    // Tema y apariencia generales van en renderAll.
 }
 
 function syncStudioInputsFromState() {
@@ -5087,6 +5304,9 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             switchWorkspace('cockpit');
             document.getElementById('task-text')?.focus();
+        } else if (altKey && (e.code === 'KeyC' || e.key.toLowerCase() === 'c')) {
+            e.preventDefault();
+            openQuickCapture();
         } else if (altKey && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
             e.preventDefault();
             if (pomoInterval) togglePomodoroPause();
@@ -5121,6 +5341,13 @@ Object.assign(window, {
     generateDailySummaryModal,
     closeDailySummaryModal,
     openGlobalSearch,
+    openQuickCapture,
+    closeQuickCapture,
+    setQuickCaptureKind,
+    submitQuickCapture,
+    renderTodayPanel,
+    renderThemeGallery,
+    applyTheme,
     closeGlobalSearch,
     filterGlobalSearch,
     scheduleGlobalSearch,
