@@ -2443,3 +2443,20 @@ button:hover {
     .utility-catalog { max-height: 92px; }
     .utility-chip { min-height: 40px; }
 }
+
+/* Repetición espaciada, simulacro, simulador de notas y utilidades extra */
+.fc-subject-stats { margin-top: 8px; font-size: 0.82rem; }
+.exam-sim-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.exam-sim-box { margin-top: 12px; padding: 14px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface-subtle); }
+.exam-sim-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.grade-sim { display: grid; gap: 6px; margin: 8px 0; }
+.grade-sim input[type="range"] { width: 100%; min-height: 40px; }
+.grade-sim-out { font-weight: 700; color: var(--text-main); }
+.ascii-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; margin: 10px 0 16px; }
+.ascii-cell { display: grid; gap: 2px; padding: 6px 2px; min-height: 44px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--surface-input); color: var(--text-main); cursor: pointer; }
+.ascii-cell span { color: var(--text-dim); font-size: 0.72rem; }
+.palette-output { display: grid; gap: 8px; margin: 10px 0 16px; }
+.palette-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.palette-row > span { min-width: 110px; color: var(--text-muted); }
+.palette-swatch { min-width: 92px; min-height: 44px; border: 1px solid var(--card-border); border-radius: 10px; cursor: pointer; display: grid; place-items: end center; padding: 4px; }
+.palette-swatch span { background: rgba(0,0,0,0.55); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 0.72rem; }

@@ -535,6 +535,10 @@ function normalizeLoadedState(state) {
     cleanList('flashcards', 'fc', f => {
         f.subject = str(f.subject, 'General'); f.question = str(f.question); f.answer = str(f.answer);
         f.mastered = Boolean(f.mastered);
+        f.due = /^\d{4}-\d{2}-\d{2}$/.test(f.due) ? f.due : '';
+        f.interval = Math.min(90, Math.max(0, Math.round(num(f.interval, 0))));
+        f.reps = Math.max(0, Math.round(num(f.reps, 0)));
+        f.lapses = Math.max(0, Math.round(num(f.lapses, 0)));
     });
     cleanList('bugLogs', 'bug', b => {
         b.subject = str(b.subject, 'Dev'); b.error = str(b.error); b.cause = str(b.cause, '-');
@@ -920,9 +924,10 @@ function renderTodayPanel() {
     if (!taskLines.length) taskLines.push(`<li class="today-empty">Sin tareas para hoy (${openTasks.length} abiertas en total).</li>`);
 
     const pendingCards = appState.flashcards.filter(c => !c.mastered).length;
+    const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
     const openDoubts = appState.doubts.filter(d => !d.resolved).length;
     const studyLines = [
-        `<li>🃏 Flashcards por dominar: <strong>${pendingCards}</strong> de ${appState.flashcards.length}</li>`,
+        `<li>🃏 Repaso de hoy: <strong>${dueCards}</strong> tarjetas · por dominar: ${pendingCards} de ${appState.flashcards.length}</li>`,
         `<li>❓ Dudas sin resolver: <strong>${openDoubts}</strong></li>`,
         `<li>🔥 Racha de estudio: ${escapeHtml(document.getElementById('stat-streak')?.textContent || '0d')}</li>`
     ];
@@ -938,7 +943,8 @@ function renderTodayPanel() {
         <button type="button" class="btn-green btn-sm" onclick="openQuickCapture('task')">✚ Tarea</button>
         <button type="button" class="btn-cyan btn-sm" onclick="openQuickCapture('delivery')">✚ Entrega</button>
         <button type="button" class="btn-violet btn-sm" onclick="openQuickCapture('doubt')">✚ Duda</button>
-        <button type="button" class="btn-ghost btn-sm" onclick="switchWorkspace('academy')">🃏 Repasar flashcards</button>
+        <button type="button" class="btn-ghost btn-sm" onclick="reviewDueFlashcards()">🃏 Repasar hoy (${dueCards})</button>
+        <button type="button" class="btn-ghost btn-sm" onclick="startExamSimFromToday()">📝 Simulacro</button>
     </div>`;
 }
 
@@ -3379,6 +3385,13 @@ function renderGrades() {
                 </div>
                 <div class="grade-progress-bar-bg"><div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div></div>
                 <div class="grade-needed-banner">${simulatorText}</div>
+                ${remainingWeight > 0 && totalWeight <= 100 ? `<div class="grade-sim">
+                    <label>Si en lo que queda saco un <strong id="grade-sim-val-${subj.id}">7.0</strong>
+                    <input type="range" min="0" max="10" step="0.1" value="7" aria-label="Nota hipotética en lo que queda de ${escapeHtml(subj.name)}"
+                        oninput="updateGradeSim('${subj.id}', this.value)"></label>
+                    <span id="grade-sim-out-${subj.id}" class="grade-sim-out"></span>
+                    <span class="mono-muted">Escenarios: con 5 → ${(earnedPoints + 5 * remainingWeight / 100).toFixed(2)} · con 7 → ${(earnedPoints + 7 * remainingWeight / 100).toFixed(2)} · con 9 → ${(earnedPoints + 9 * remainingWeight / 100).toFixed(2)}</span>
+                </div>` : ''}
                 <div class="grade-items-list">
                     ${subj.items.map(it => `
                         <div class="grade-item-row">
@@ -3397,6 +3410,7 @@ function renderGrades() {
         `;
     }).join('');
 
+    appState.grades.forEach(g => updateGradeSim(g.id, 7));
     const badge = document.getElementById('global-course-avg-badge');
     if (badge) {
         badge.textContent = totalCredits > 0 ? `Media: ${(weightedCourseSum / totalCredits).toFixed(2)}` : 'Media: --';
@@ -3421,7 +3435,7 @@ function addFlashcard() {
         return;
     }
 
-    appState.flashcards.push({ id: generateId('fc'), subject, question, answer, mastered: false });
+    appState.flashcards.push({ id: generateId('fc'), subject, question, answer, mastered: false, due: getMadridDateKey(nowDate()), interval: 0, reps: 0, lapses: 0 });
     document.getElementById('fc-new-q').value = '';
     document.getElementById('fc-new-a').value = '';
     saveState();
@@ -3431,11 +3445,13 @@ function addFlashcard() {
 function getFilteredFlashcards() {
     const subjFilter = document.getElementById('fc-filter-subject')?.value || 'all';
     const unmasteredOnly = Boolean(document.getElementById('fc-unmastered-only')?.checked);
+    const dueOnly = Boolean(document.getElementById('fc-due-only')?.checked);
     return appState.flashcards.filter(c => {
         if (subjFilter !== 'all' && c.subject !== subjFilter) return false;
         if (unmasteredOnly && c.mastered) return false;
+        if (dueOnly && !flashcardDueToday(c)) return false;
         return true;
-    });
+    }).sort((a, b) => (a.due || '') .localeCompare(b.due || ''));
 }
 
 function renderFlashcards() {
@@ -3463,9 +3479,22 @@ function renderFlashcards() {
     const masteredCount = deck.filter(c => c.mastered).length;
     if (statsEl) statsEl.textContent = `${currentFlashcardIndex + 1}/${deck.length} (✅ ${masteredCount})`;
 
+    const dueLabel = flashcardDueToday(card) ? '📅 toca hoy' : `📅 próximo repaso ${formatDateEs(card.due)}`;
     stage.innerHTML = currentFlashcardFlipped
         ? `<div class="fc-hint">[${escapeHtml(card.subject)}] Respuesta:</div><div class="fc-answer-text">${escapeHtml(card.answer)}</div>`
-        : `<div class="fc-hint">[${escapeHtml(card.subject)}] ${card.mastered ? '✅ Dominada' : '🔄 Pendiente'} · Clic para voltear</div><div class="fc-question-text">${escapeHtml(card.question)}</div>`;
+        : `<div class="fc-hint">[${escapeHtml(card.subject)}] ${card.mastered ? '✅ Dominada' : '🔄 Pendiente'} · ${dueLabel} · Clic para voltear</div><div class="fc-question-text">${escapeHtml(card.question)}</div>`;
+    const subjStats = document.getElementById('fc-subject-stats');
+    if (subjStats) {
+        const bySubj = {};
+        appState.flashcards.forEach(c => {
+            bySubj[c.subject] = bySubj[c.subject] || { total: 0, mastered: 0, due: 0 };
+            bySubj[c.subject].total++;
+            if (c.mastered) bySubj[c.subject].mastered++;
+            if (flashcardDueToday(c)) bySubj[c.subject].due++;
+        });
+        subjStats.textContent = Object.entries(bySubj)
+            .map(([s, v]) => `${s}: ${v.mastered}/${v.total} dominadas · ${v.due} hoy`).join('  ·  ');
+    }
 }
 
 function flipCurrentFlashcard() {
@@ -3491,8 +3520,10 @@ function markFlashcardStatus(mastered) {
         return;
     }
     const card = deck[currentFlashcardIndex % deck.length];
-    card.mastered = mastered;
+    scheduleFlashcard(card, mastered === 'good' ? 'good' : mastered ? 'easy' : 'again');
     saveState();
+    showToast(mastered ? `Próximo repaso en ${card.interval} día${card.interval === 1 ? '' : 's'}` : 'Marcada para repasar hoy', 'info');
+    renderTodayPanel();
     nextFlashcard();
 }
 
@@ -3512,6 +3543,144 @@ function deleteCurrentFlashcard() {
     registerUndo('Flashcard eliminada', () => {
         appState.flashcards.splice(index, 0, removed);
     });
+}
+
+
+/* Repetición espaciada simple: otra vez hoy, bien 1→3→7→14→30 días */
+const SR_INTERVALS = [1, 3, 7, 14, 30];
+function flashcardDueToday(card, todayKey = getMadridDateKey(nowDate())) {
+    return !card.due || card.due <= todayKey;
+}
+function scheduleFlashcard(card, grade) {
+    // grade: 'again' | 'good' | 'easy'
+    if (grade === 'again') {
+        card.reps = 0; card.interval = 0; card.lapses = (card.lapses || 0) + 1;
+        card.mastered = false; card.due = madridDateKeyPlus(0);
+    } else {
+        card.reps = (card.reps || 0) + 1;
+        const idx = Math.min(SR_INTERVALS.length - 1, card.reps - 1 + (grade === 'easy' ? 1 : 0));
+        card.interval = SR_INTERVALS[idx];
+        card.due = madridDateKeyPlus(card.interval);
+        card.mastered = card.interval >= 7;
+    }
+    return card;
+}
+function reviewDueFlashcards() {
+    switchWorkspace('academy');
+    setStudyHubTab('flashcards');
+    const due = document.getElementById('fc-due-only');
+    if (due) due.checked = true;
+    currentFlashcardIndex = 0; currentFlashcardFlipped = false;
+    renderFlashcards();
+    document.getElementById('card-study-hub')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function startExamSimFromToday() {
+    switchWorkspace('academy');
+    setStudyHubTab('flashcards');
+    startExamSim();
+}
+
+/* Simulacro: preguntas de flashcards, temporizador y resumen de fallos */
+let examSim = null;
+function startExamSim() {
+    const pool = getFilteredFlashcards().length ? getFilteredFlashcards() : [...appState.flashcards];
+    if (!pool.length) { showToast('Crea primero alguna flashcard para el simulacro', 'error'); return; }
+    const mins = Math.min(60, Math.max(1, Number(document.getElementById('exam-sim-mins')?.value) || 10));
+    const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 10);
+    examSim = { queue: shuffled, index: 0, correct: [], wrong: [], revealed: false,
+        endsAt: nowMs() + mins * 60000, timer: null, mins };
+    clearInterval(examSim.timer);
+    examSim.timer = setInterval(tickExamSim, 1000);
+    renderExamSim();
+}
+function tickExamSim() {
+    if (!examSim) return;
+    if (nowMs() >= examSim.endsAt) { finishExamSim(true); return; }
+    const el = document.getElementById('exam-sim-clock');
+    if (el) el.textContent = examSimClockText();
+}
+function examSimClockText() {
+    const sec = Math.max(0, Math.round((examSim.endsAt - nowMs()) / 1000));
+    return `⏱️ ${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+}
+function renderExamSim() {
+    const box = document.getElementById('exam-sim-box');
+    if (!box || !examSim) return;
+    const card = examSim.queue[examSim.index];
+    if (!card) { finishExamSim(false); return; }
+    box.classList.remove('is-hidden');
+    box.innerHTML = `<div class="exam-sim-head"><strong>📝 Simulacro</strong>
+        <span>Pregunta ${examSim.index + 1}/${examSim.queue.length}</span>
+        <span id="exam-sim-clock">${examSimClockText()}</span>
+        <button type="button" class="btn-ghost btn-sm" onclick="cancelExamSim()">Cancelar</button></div>
+        <div class="fc-hint">[${escapeHtml(card.subject)}]</div>
+        <div class="fc-question-text">${escapeHtml(card.question)}</div>
+        ${examSim.revealed
+            ? `<div class="fc-answer-text">${escapeHtml(card.answer)}</div>
+               <div class="filter-pills-row">
+                 <button type="button" class="btn-danger btn-sm" onclick="answerExamSim(false)">❌ No la sabía</button>
+                 <button type="button" class="btn-green btn-sm" onclick="answerExamSim(true)">✅ La sabía</button>
+               </div>`
+            : `<button type="button" class="btn-cyan btn-sm" onclick="revealExamSim()">Ver respuesta</button>`}`;
+}
+function revealExamSim() { if (examSim) { examSim.revealed = true; renderExamSim(); } }
+function answerExamSim(knew) {
+    if (!examSim) return;
+    const card = examSim.queue[examSim.index];
+    (knew ? examSim.correct : examSim.wrong).push(card);
+    scheduleFlashcard(card, knew ? 'good' : 'again');
+    examSim.index++; examSim.revealed = false;
+    saveState();
+    if (examSim.index >= examSim.queue.length) finishExamSim(false);
+    else renderExamSim();
+}
+function cancelExamSim() {
+    if (examSim) clearInterval(examSim.timer);
+    examSim = null;
+    document.getElementById('exam-sim-box')?.classList.add('is-hidden');
+    renderFlashcards();
+}
+function finishExamSim(timeUp) {
+    if (!examSim) return;
+    clearInterval(examSim.timer);
+    const { correct, wrong, queue } = examSim;
+    const answered = correct.length + wrong.length;
+    const score = queue.length ? (correct.length / queue.length * 10) : 0;
+    if (wrong.length) {
+        const todayKey = getMadridDateKey(nowDate());
+        const lines = wrong.map(c => `- [${c.subject}] ${c.question} → ${c.answer}`).join('\n');
+        appState.notes.clases = `${appState.notes.clases || ''}\n\n## Fallos del simulacro ${todayKey}\n${lines}\n`;
+        saveState();
+    }
+    const box = document.getElementById('exam-sim-box');
+    if (box) {
+        box.classList.remove('is-hidden');
+        box.innerHTML = `<div class="exam-sim-head"><strong>${timeUp ? '⏰ Tiempo agotado' : '🏁 Simulacro terminado'}</strong></div>
+            <p>Aciertos: <strong>${correct.length}/${queue.length}</strong> · Nota orientativa: <strong>${score.toFixed(1)}/10</strong>${answered < queue.length ? ` · sin responder: ${queue.length - answered}` : ''}</p>
+            ${wrong.length ? `<p>Fallos guardados en Notas · Clases y marcados para repasar hoy:</p><ul>${wrong.map(c => `<li>[${escapeHtml(c.subject)}] ${escapeHtml(c.question)}</li>`).join('')}</ul>` : '<p>🎉 Sin fallos. Las tarjetas pasan a repaso espaciado.</p>'}
+            <button type="button" class="btn-ghost btn-sm" onclick="cancelExamSim()">Cerrar</button>`;
+    }
+    examSim = null;
+    renderFlashcards();
+    renderTodayPanel();
+}
+
+/* Simulador de notas: qué pasa si saco X en lo que queda (sin guardar) */
+function gradeSimFinal(subj, hypothetical) {
+    const totalWeight = subj.items.reduce((a, it) => a + it.weight, 0);
+    const earned = subj.items.reduce((a, it) => a + it.score * it.weight / 100, 0);
+    const remaining = Math.max(0, 100 - totalWeight);
+    return earned + hypothetical * remaining / 100;
+}
+function updateGradeSim(subjId, value) {
+    const subj = appState.grades.find(g => g.id === subjId);
+    const out = document.getElementById(`grade-sim-out-${subjId}`);
+    const val = document.getElementById(`grade-sim-val-${subjId}`);
+    if (!subj || !out) return;
+    const hyp = Math.min(10, Math.max(0, Number(value) || 0));
+    if (val) val.textContent = hyp.toFixed(1);
+    const final = gradeSimFinal(subj, hyp);
+    out.textContent = `→ nota final ${final.toFixed(2)} ${final >= subj.target ? '✅ llegas al objetivo' : '⚠️ no llegas al objetivo'}`;
 }
 
 function addBugLog() {
@@ -3712,10 +3881,11 @@ function renderTeamProjects() {
    -------------------------------------------------------------------------- */
 function setToolboxTab(tab) {
     renderUtilityCatalog();
-    ['format', 'encode', 'regex', 'net', 'sys', 'gen', 'conv'].forEach(t => {
+    ['format', 'encode', 'regex', 'net', 'sys', 'gen', 'conv', 'extra'].forEach(t => {
         document.getElementById(`tb-tab-${t}`)?.classList.toggle('active', t === tab);
         document.getElementById(`tb-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
     });
+    if (tab === 'extra') { renderAsciiTable(); convertCssUnits(); generatePalette(); generateGitignore(); }
 }
 
 function tbFormatJson(minify) {
@@ -4123,8 +4293,108 @@ const UTILITY_CATALOG = [
     { name: 'UUID, DNI y datos de prueba', tab: 'gen', focus: 'tb-gen-output', keys: 'uuid dni generador datos prueba' },
     { name: 'Conversor de datos y tiempo', tab: 'conv', focus: 'conv-data-value', keys: 'unidades gb gib mb bytes tiempo conversor' },
     { name: 'Timestamp Unix y fecha Madrid', tab: 'conv', focus: 'conv-timestamp', keys: 'timestamp unix fecha hora epoch' },
-    { name: 'Color HEX/RGB/HSL y contraste WCAG', tab: 'conv', focus: 'color-fg', keys: 'color hex rgb hsl contraste wcag accesibilidad' }
+    { name: 'Color HEX/RGB/HSL y contraste WCAG', tab: 'conv', focus: 'color-fg', keys: 'color hex rgb hsl contraste wcag accesibilidad' },
+    { name: 'Tabla ASCII y códigos de carácter', tab: 'extra', focus: 'ascii-input', keys: 'ascii tabla codigo caracter unicode utf8' },
+    { name: 'Conversor CSS px rem em %', tab: 'extra', focus: 'css-value', keys: 'css px rem em porcentaje unidades web' },
+    { name: 'Generador de paletas de color', tab: 'extra', focus: 'palette-color', keys: 'paleta color armonia complementario diseno' },
+    { name: 'Generador .gitignore y README', tab: 'extra', focus: 'gitignore-kind', keys: 'gitignore readme licencia git proyecto' }
 ];
+
+
+/* Utilidades extra: ASCII, CSS, paletas y .gitignore/README */
+function renderAsciiTable() {
+    const box = document.getElementById('ascii-table');
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = '1';
+    const names = { 9: 'TAB', 10: 'LF', 13: 'CR', 32: 'ESPACIO', 127: 'DEL' };
+    let html = '';
+    for (let i = 32; i < 127; i++) {
+        const ch = names[i] || String.fromCharCode(i);
+        html += `<button type="button" class="ascii-cell" title="${i} · 0x${i.toString(16).toUpperCase()}" onclick="showAsciiChar(${i})"><strong>${escapeHtml(ch)}</strong><span>${i}</span></button>`;
+    }
+    box.innerHTML = html;
+}
+function showAsciiChar(code) {
+    const input = document.getElementById('ascii-input');
+    if (input) input.value = String.fromCharCode(code);
+    analyzeAscii();
+}
+function analyzeAscii() {
+    renderAsciiTable();
+    const text = document.getElementById('ascii-input')?.value || '';
+    const out = document.getElementById('ascii-output');
+    if (!out) return;
+    if (!text) { out.textContent = 'Escribe un texto o pulsa un carácter de la tabla.'; return; }
+    const enc = new TextEncoder();
+    out.textContent = [...text].map(ch => {
+        const cp = ch.codePointAt(0);
+        const bytes = [...enc.encode(ch)].map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+        return `${JSON.stringify(ch)}  dec ${cp}  hex 0x${cp.toString(16).toUpperCase()}  bin ${cp.toString(2)}  UTF-8 ${bytes}`;
+    }).join('\n');
+}
+function convertCssUnits() {
+    const value = Number(document.getElementById('css-value')?.value);
+    const unit = document.getElementById('css-unit')?.value || 'px';
+    const base = Math.max(1, Number(document.getElementById('css-base')?.value) || 16);
+    const out = document.getElementById('css-output');
+    if (!out) return;
+    if (!Number.isFinite(value)) { out.textContent = 'Escribe un número válido.'; return; }
+    const px = unit === 'px' ? value : unit === '%' ? value / 100 * base : value * base;
+    const fmt = n => Number(n.toFixed(4)).toString();
+    out.textContent = `${fmt(px)}px = ${fmt(px / base)}rem = ${fmt(px / base)}em (con base ${base}px) = ${fmt(px / base * 100)}%`;
+}
+function hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+}
+function generatePalette() {
+    const hex = document.getElementById('palette-color')?.value || '#38bdf8';
+    const out = document.getElementById('palette-output');
+    if (!out) return;
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) { out.textContent = 'Escribe un color HEX válido, ej. #38bdf8.'; return; }
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0; const l = (max + min) / 2;
+    const d = max - min;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    if (d) {
+        if (max === r) h = 60 * (((g - b) / d) % 6);
+        else if (max === g) h = 60 * ((b - r) / d + 2);
+        else h = 60 * ((r - g) / d + 4);
+    }
+    if (h < 0) h += 360;
+    const S = Math.round(s * 100), L = Math.round(l * 100);
+    const groups = {
+        'Complementario': [0, 180], 'Análogos': [-30, 0, 30],
+        'Triada': [0, 120, 240], 'Tonos': null
+    };
+    out.innerHTML = Object.entries(groups).map(([name, offsets]) => {
+        const colors = offsets
+            ? offsets.map(o => hslToHex((h + o + 360) % 360, S, L))
+            : [85, 65, L, 35, 18].map(ll => hslToHex(h, S, ll));
+        return `<div class="palette-row"><span>${name}</span>${colors.map(c =>
+            `<button type="button" class="palette-swatch" style="background:${c}" title="Copiar ${c}" aria-label="Copiar ${c}" onclick="copyTextToClipboard('${c}')"><span>${c}</span></button>`).join('')}</div>`;
+    }).join('');
+}
+const GITIGNORE_TEMPLATES = {
+    node: '# Node\nnode_modules/\ndist/\n.env\n*.log\ncoverage/\n',
+    python: '# Python\n__pycache__/\n*.pyc\n.venv/\nvenv/\n.env\n.pytest_cache/\n',
+    java: '# Java\n*.class\ntarget/\nbuild/\n.gradle/\n.idea/\n*.iml\n',
+    web: '# Web\nnode_modules/\ndist/\n.env\n.DS_Store\n*.log\n',
+    vscode: '# VS Code y sistema\n.vscode/\n.idea/\n.DS_Store\nThumbs.db\n*.swp\n'
+};
+function generateGitignore() {
+    const kind = document.getElementById('gitignore-kind')?.value || 'node';
+    const name = document.getElementById('readme-name')?.value.trim() || 'Mi proyecto';
+    const out = document.getElementById('gitignore-output');
+    if (!out) return;
+    out.value = GITIGNORE_TEMPLATES[kind] + `\n# README.md sugerido\n# ${name}\n\n## Descripción\nQué hace el proyecto y para quién.\n\n## Instalación\n\`\`\`bash\n# comandos de instalación\n\`\`\`\n\n## Uso\nCómo se ejecuta y ejemplos.\n\n## Tecnologías\n- …\n\n## Licencia\nMIT\n`;
+}
 
 function renderUtilityCatalog() {
     const box = document.getElementById('tb-utility-catalog');
@@ -4673,6 +4943,48 @@ function buildSearchItems() {
     return items;
 }
 
+
+/* Comandos ejecutables desde Ctrl+K */
+function buildSearchCommands(query) {
+    const q = normalizeSearchText(query);
+    if (!q) return [];
+    const cmds = [];
+    const push = (title, context, command, arg) => cmds.push({
+        type: 'Comando', title, context, ws: 'cockpit', command, arg,
+        haystack: normalizeSearchText(`comando ${title} ${context}`)
+    });
+    if (/^(nueva|nuevo|crear|anadir|añadir)?\s*(tarea|entrega|duda)/.test(q) || q === 'captura' || q.startsWith('captura ')) {
+        const kind = q.includes('entrega') ? 'delivery' : q.includes('duda') ? 'doubt' : 'task';
+        push(`➕ Nueva ${kind === 'delivery' ? 'entrega' : kind === 'doubt' ? 'duda' : 'tarea'}`, 'Captura rápida', 'capture', kind);
+    }
+    const pomo = q.match(/^pomodoro\s*(\d{1,3})?/);
+    if (pomo) push(`🍅 Pomodoro ${pomo[1] || 25} min`, 'Empezar concentración ahora', 'pomodoro', Number(pomo[1]) || 25);
+    if (q.startsWith('tema')) {
+        const wanted = q.replace(/^tema\s*/, '');
+        THEME_PRESETS.filter(t => !wanted || normalizeSearchText(t.name).includes(wanted))
+            .slice(0, 4)
+            .forEach(t => push(`🎨 Tema ${t.name}`, t.kind, 'theme', t.id));
+    }
+    if (q.includes('repasar') || q.includes('flashcard')) push('🃏 Repasar tarjetas de hoy', 'Repetición espaciada', 'review-due');
+    if (q.includes('simulacro') || q.includes('examen')) push('📝 Simulacro de examen', 'Preguntas de tus flashcards con temporizador', 'exam-sim');
+    if (q.includes('utilidad') || q.includes('utilidades')) push('🧰 Abrir utilidades', 'Dev & Lab', 'utilities');
+    return cmds;
+}
+function runSearchCommand(m) {
+    closeGlobalSearch();
+    if (m.command === 'capture') openQuickCapture(m.arg);
+    else if (m.command === 'pomodoro') {
+        switchWorkspace('cockpit');
+        const input = document.getElementById('pomo-focus-time');
+        if (input) input.value = Math.min(180, Math.max(1, m.arg || 25));
+        startCustomPomodoro('focus');
+        showToast(`🍅 Pomodoro de ${m.arg || 25} min en marcha`, 'success');
+    } else if (m.command === 'theme') { applyTheme(m.arg); showToast('Tema aplicado', 'success'); }
+    else if (m.command === 'review-due') reviewDueFlashcards();
+    else if (m.command === 'exam-sim') startExamSimFromToday();
+    else if (m.command === 'utilities') { switchWorkspace('devlab'); setToolboxTab('format'); }
+}
+
 function filterGlobalSearch() {
     const rawQuery = document.getElementById('global-search-input')?.value || '';
     const q = normalizeSearchText(rawQuery);
@@ -4694,8 +5006,9 @@ function filterGlobalSearch() {
         scored.push({ item, score });
     }
     scored.sort((a, b) => b.score - a.score);
-    const total = scored.length;
-    lastSearchMatches = scored.slice(0, 20).map(entry => entry.item);
+    const commands = buildSearchCommands(rawQuery);
+    const total = scored.length + commands.length;
+    lastSearchMatches = [...commands, ...scored.slice(0, 20).map(entry => entry.item)].slice(0, 20);
     globalSearchSelected = 0;
     if (!lastSearchMatches.length) {
         resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(rawQuery)}". Prueba sin acentos o con otra palabra.</li>`;
@@ -4727,6 +5040,7 @@ function selectSearchResult(idx) {
 function goToSearchResult(idx) {
     const m = lastSearchMatches[idx];
     if (!m) return;
+    if (m.command) { runSearchCommand(m); return; }
     closeGlobalSearch();
     if (m.card) document.getElementById(m.card)?.classList.remove('hidden-card');
     if (m.type === 'Tarea') { setTaskFilter('all'); setTaskBlockFilter('all'); }
@@ -5787,6 +6101,17 @@ Object.assign(window, {
     flipCurrentFlashcard,
     nextFlashcard,
     markFlashcardStatus,
+    reviewDueFlashcards,
+    startExamSim,
+    revealExamSim,
+    answerExamSim,
+    cancelExamSim,
+    updateGradeSim,
+    analyzeAscii,
+    showAsciiChar,
+    convertCssUnits,
+    generatePalette,
+    generateGitignore,
     deleteCurrentFlashcard,
     renderBugLogs,
     addBugLog,

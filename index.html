@@ -637,6 +637,9 @@
                                     <label class="checkbox-inline">
                                         <input type="checkbox" id="fc-unmastered-only" onchange="renderFlashcards()"> Solo pendientes
                                     </label>
+                                    <label class="checkbox-inline">
+                                        <input type="checkbox" id="fc-due-only" onchange="currentFlashcardIndex=0;renderFlashcards()"> 📅 Solo hoy
+                                    </label>
                                 </div>
                                 <div class="filter-pills-row">
                                     <span id="fc-deck-stats" class="mono-muted">0/0</span>
@@ -657,12 +660,26 @@
 
                             <div id="flashcard-stage" class="flashcard-stage" role="button" tabindex="0" aria-label="Tarjeta de estudio: pulsa para ver la respuesta" onclick="flipCurrentFlashcard()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();flipCurrentFlashcard();}"></div>
 
+                            <div id="fc-subject-stats" class="mono-muted fc-subject-stats"></div>
                             <div class="form-inline-between mt-8">
-                                <button type="button" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Repasar</button>
-                                <button type="button" class="btn-cyan btn-sm" onclick="nextFlashcard()">Siguiente ⏭️</button>
-                                <button type="button" class="btn-green btn-sm" onclick="markFlashcardStatus(true)">✅ Dominada</button>
+                                <button type="button" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Otra vez hoy</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="markFlashcardStatus('good')">👍 Bien</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="nextFlashcard()">Siguiente ⏭️</button>
+                                <button type="button" class="btn-green btn-sm" onclick="markFlashcardStatus(true)">✅ Fácil</button>
                                 <button type="button" class="btn-icon" onclick="deleteCurrentFlashcard()" title="Eliminar" aria-label="Eliminar tarjeta">🗑️</button>
                             </div>
+                            <div class="exam-sim-controls">
+                                <label>📝 Simulacro de examen
+                                    <select id="exam-sim-mins" aria-label="Minutos del simulacro">
+                                        <option value="5">5 min</option>
+                                        <option value="10" selected>10 min</option>
+                                        <option value="20">20 min</option>
+                                    </select>
+                                </label>
+                                <button type="button" class="btn-violet btn-sm" onclick="startExamSim()">Empezar simulacro</button>
+                                <span class="mono-muted">Hasta 10 preguntas de tus flashcards; los fallos se guardan en Notas · Clases.</span>
+                            </div>
+                            <div id="exam-sim-box" class="exam-sim-box is-hidden" aria-live="polite"></div>
                         </div>
 
                         <!-- BUG LOG -->
@@ -757,6 +774,7 @@
                             <button type="button" id="tb-tab-sys" class="pill-btn" onclick="setToolboxTab('sys')">Chmod &amp; Cron</button>
                             <button type="button" id="tb-tab-gen" class="pill-btn" onclick="setToolboxTab('gen')">Generadores y contraseñas</button>
                             <button type="button" id="tb-tab-conv" class="pill-btn" onclick="setToolboxTab('conv')">Conversores y color</button>
+                            <button type="button" id="tb-tab-extra" class="pill-btn" onclick="setToolboxTab('extra')">ASCII · CSS · Paletas · Git</button>
                         </div>
 
                         <!-- TAB 1: JSON/CSV/SQL -->
@@ -937,6 +955,46 @@
                             <div id="color-preview" class="color-preview">Texto de ejemplo sobre el fondo elegido · Aa 123</div>
                             <pre id="conv-output" class="tb-output-pre mono-muted">El resultado de la conversión aparecerá aquí.</pre>
                         </div>
+                        <!-- TAB 8: ASCII, CSS, PALETAS Y GIT -->
+                        <div id="tb-view-extra" class="tb-pane is-hidden">
+                            <h3 class="tb-subtitle">Tabla ASCII y códigos de carácter</h3>
+                            <input type="text" id="ascii-input" placeholder="Escribe un texto, ej. Hola ñ" aria-label="Texto para códigos ASCII" oninput="analyzeAscii()">
+                            <pre id="ascii-output" class="tb-output-pre mono-muted">Escribe un texto o pulsa un carácter de la tabla.</pre>
+                            <div id="ascii-table" class="ascii-table" aria-label="Tabla ASCII"></div>
+                            <h3 class="tb-subtitle">Unidades CSS: px ↔ rem/em/%</h3>
+                            <div class="form-grid-3">
+                                <input type="number" id="css-value" value="24" step="any" aria-label="Valor CSS" oninput="convertCssUnits()">
+                                <select id="css-unit" aria-label="Unidad CSS" onchange="convertCssUnits()">
+                                    <option>px</option><option>rem</option><option>em</option><option>%</option>
+                                </select>
+                                <input type="number" id="css-base" value="16" min="1" aria-label="Tamaño base en px" oninput="convertCssUnits()">
+                            </div>
+                            <pre id="css-output" class="tb-output-pre mono-muted">24px = 1.5rem = 1.5em (con base 16px) = 150%</pre>
+                            <h3 class="tb-subtitle">Paleta desde un color</h3>
+                            <div class="form-inline-row">
+                                <input type="color" id="palette-picker" value="#38bdf8" aria-label="Selector de color base" oninput="document.getElementById('palette-color').value=this.value;generatePalette()">
+                                <input type="text" id="palette-color" value="#38bdf8" aria-label="Color base HEX" oninput="generatePalette()">
+                                <button type="button" class="btn-cyan btn-sm" onclick="generatePalette()">Generar paleta</button>
+                            </div>
+                            <div id="palette-output" class="palette-output"></div>
+                            <h3 class="tb-subtitle">Generador .gitignore + README</h3>
+                            <div class="form-grid-2">
+                                <select id="gitignore-kind" aria-label="Tipo de proyecto" onchange="generateGitignore()">
+                                    <option value="node">Node / JS</option>
+                                    <option value="python">Python</option>
+                                    <option value="java">Java</option>
+                                    <option value="web">Web</option>
+                                    <option value="vscode">VS Code y sistema</option>
+                                </select>
+                                <input type="text" id="readme-name" placeholder="Nombre del proyecto" aria-label="Nombre del proyecto" oninput="generateGitignore()">
+                            </div>
+                            <textarea id="gitignore-output" class="notes-area" aria-label=".gitignore y README generados"></textarea>
+                            <div class="filter-pills-row">
+                                <button type="button" class="btn-cyan btn-sm" onclick="generateGitignore()">Generar</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('gitignore-output')">📋 Copiar</button>
+                            </div>
+                        </div>
+
                     </div>
                 </section>
             </div>
@@ -1142,7 +1200,7 @@
                 <h2 id="global-search-title">🔍 Buscador Global (Ctrl + K)</h2>
                 <button type="button" class="btn-icon" onclick="closeGlobalSearch()" aria-label="Cerrar buscador">✖</button>
             </div>
-            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar tareas, notas, entregas, flashcards, proyectos..." oninput="scheduleGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
+            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar o comando: nueva tarea, pomodoro 25, tema papel, simulacro…" oninput="scheduleGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
             <ul id="global-search-results" class="global-search-results" role="listbox" aria-label="Resultados de búsqueda"></ul>
         </div>
     </div>
