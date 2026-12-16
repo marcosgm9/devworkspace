@@ -30,7 +30,7 @@ const LEGACY_STORAGE_KEYS = [
 ];
 const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
 const CLOUD_OWNER_KEY = 'devworkspace_cloud_owner_uid';
-const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet', '--text-muted', '--text-dim', '--card-header-bg', '--surface-input', '--surface-subtle'];
+const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet', '--accent-cyan-rgb', '--accent-violet-rgb', '--text-muted', '--text-dim', '--card-header-bg', '--surface-input', '--surface-subtle'];
 const STUDIO_IFRAME_ORIGIN = 'null';
 const SYNC_DEBOUNCE_MS = 1200;
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -97,7 +97,7 @@ const defaultState = {
     notes: {
         general: '# Bienvenido a DevWorkspace v7.1 Studio\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
         comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
-        clases: '# Apuntes de clase\n\n> Usa el botón **Preview MD** para visualizar tus notas formateadas.'
+        clases: '# Apuntes de clase\n\n> Usa el botón **Vista previa** para visualizar tus notas formateadas.'
     },
     noteRevisions: {
         general: [],
@@ -551,7 +551,7 @@ function updateStorageQuotaBadge(bytesLen) {
     const badge = document.getElementById('storage-quota-badge');
     if (!badge) return;
     const kb = (bytesLen / 1024).toFixed(1);
-    badge.textContent = `Storage: ${kb} KB`;
+    badge.textContent = `Almacenamiento: ${kb} KB`;
 }
 
 /* --------------------------------------------------------------------------
@@ -605,7 +605,7 @@ function applyWorkspacePreset(preset) {
         switchWorkspace('devlab');
     }
     renderKanban();
-    showToast(`Perfil aplicado: ${preset.toUpperCase()}`, 'info');
+    showToast(`Perfil aplicado: ${{ default: 'Vista Completa', today: 'Solo Hoy', exam: 'Modo Examen', dev: 'Modo Código', sysadmin: 'Modo Redes / Lab' }[preset] || preset}`, 'info');
 }
 
 let workspaceBeforeZen = null;
@@ -698,11 +698,14 @@ function applyCustomThemeVariables(c) {
     root.setProperty('--text-main', c.text);
     root.setProperty('--accent-cyan', c.cyan);
     root.setProperty('--accent-violet', c.violet);
+    const rgbOf = hex => [0, 2, 4].map(i => parseInt(String(hex).slice(1 + i, 3 + i), 16)).join(', ');
+    if (/^#[0-9a-fA-F]{6}$/.test(c.cyan)) root.setProperty('--accent-cyan-rgb', rgbOf(c.cyan));
+    if (/^#[0-9a-fA-F]{6}$/.test(c.violet)) root.setProperty('--accent-violet-rgb', rgbOf(c.violet));
     // muted/dim y superficies no son personalizables: derivarlos de la
     // luminosidad de la tarjeta para que un fondo claro no deje texto ilegible.
     const lightCard = hexLuminance(c.card) > 0.35;
     root.setProperty('--text-muted', lightCard ? '#334155' : '#94a3b8');
-    root.setProperty('--text-dim', lightCard ? '#475569' : '#6d7e96');
+    root.setProperty('--text-dim', lightCard ? '#475569' : '#76869c');
     root.setProperty('--card-header-bg', lightCard ? '#e2e8f0' : 'rgba(9, 14, 24, 0.82)');
     root.setProperty('--surface-input', lightCard ? '#ffffff' : 'rgba(0, 0, 0, 0.38)');
     root.setProperty('--surface-subtle', lightCard ? '#f1f5f9' : 'rgba(0, 0, 0, 0.28)');
@@ -725,9 +728,11 @@ function previewCustomThemeColors() {
         cyan: document.getElementById('cp-cyan')?.value || '#38bdf8',
         violet: document.getElementById('cp-violet')?.value || '#a855f7'
     };
-    if (appState.theme === 'custom') {
-        applyCustomThemeVariables(appState.customTheme);
-    }
+    // Previsualizar siempre, aunque el tema activo sea otro: las variables
+    // inline pisan el preset hasta que se elija un tema en el selector.
+    // El borrador se guarda para no perderlo al recargar.
+    applyCustomThemeVariables(appState.customTheme);
+    saveState({ skipCloud: true });
 }
 
 function activateCustomTheme() {
@@ -844,9 +849,11 @@ function saveGoogleFontFavorite() {
 }
 
 function removeGoogleFontFavorite(fontName) {
-    appState.appearance.favoriteFonts = appState.appearance.favoriteFonts.filter(f => f !== fontName);
+    const previous = [...appState.appearance.favoriteFonts];
+    appState.appearance.favoriteFonts = previous.filter(f => f !== fontName);
     saveState();
     renderFavoriteFonts();
+    registerUndo(`Fuente "${fontName}" quitada de favoritas`, () => { appState.appearance.favoriteFonts = previous; });
 }
 
 function renderFavoriteFonts() {
@@ -864,7 +871,7 @@ function renderFavoriteFonts() {
     const studioSelect = document.getElementById('studio-font-select');
     if (studioSelect) {
         const current = appState.appearance.studioFont || '';
-        studioSelect.innerHTML = `<option value="">🔤 Fuente Preview (Por defecto)</option>` +
+        studioSelect.innerHTML = `<option value="">🔤 Fuente de vista previa (por defecto)</option>` +
             appState.appearance.favoriteFonts.map(f => `<option value="${escapeHtml(f)}" ${f === current ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
     }
 }
@@ -876,7 +883,7 @@ function applyLoadedFontToUi(targetType) {
     if (targetType === 'sans') {
         appState.appearance.fontSans = font;
         document.documentElement.style.setProperty('--font-sans', `'${font}', system-ui, sans-serif`);
-        showToast(`Fuente UI cambiada a "${font}"`, 'success');
+        showToast(`Fuente de interfaz cambiada a "${font}"`, 'success');
     } else {
         appState.appearance.fontMono = font;
         document.documentElement.style.setProperty('--font-mono', `'${font}', monospace`);
@@ -961,7 +968,7 @@ async function syncRealTimeNetwork() {
 
         clockOffsetMs = serverMs - Date.now();
         if (statusEl) {
-            statusEl.textContent = '🟢 Hora Madrid Sync';
+            statusEl.textContent = '🟢 Hora de Madrid sincronizada';
             statusEl.style.color = 'var(--accent-green)';
         }
     } catch (_) {
@@ -1002,6 +1009,22 @@ function updateClockDisplay() {
     }
 }
 
+// Fechas legibles en español para la UI. Las fechas guardadas son hora
+// de pared de Madrid (YYYY-MM-DD o YYYY-MM-DDTHH:MM), así que se formatean
+// como tales sin convertir de zona horaria.
+function formatDateEs(dateKey) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ''));
+    if (!m) return String(dateKey || '');
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+}
+
+function formatDateTimeEs(datetime) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(datetime || ''));
+    if (!m) return String(datetime || '');
+    return `${formatDateEs(`${m[1]}-${m[2]}-${m[3]}`)} · ${m[4]}:${m[5]}`;
+}
+
 function toggleWeatherWidget() {
     lastWeatherFetchMs = 0;
     appState.weather.enabled = !appState.weather.enabled;
@@ -1033,7 +1056,7 @@ async function fetchLocalWeather() {
     if (!textEl || !btnEl) return;
 
     if (!appState.weather.enabled) {
-        textEl.textContent = 'Clima: OFF';
+        textEl.textContent = 'Clima: apagado';
         btnEl.classList.remove('active');
         return;
     }
@@ -1462,7 +1485,7 @@ function renderDeliveries() {
                         <div class="deadline-meta">
                             <span>[${escapeHtml(d.type)}]</span>
                             <span>${escapeHtml(d.subject)}</span>
-                            <span>· ${escapeHtml(d.datetime.replace('T', ' '))}</span>
+                            <span>· ${escapeHtml(formatDateTimeEs(d.datetime))}</span>
                         </div>
                     </div>
                     <div class="filter-pills-row">
@@ -1555,7 +1578,7 @@ function toggleTaskDone(id) {
                 subtasks: (t.subtasks || []).map(st => ({ ...st, done: false })),
                 createdAt: Date.now()
             });
-            showToast(`Siguiente repetición programada para ${nextDate}`, 'info');
+            showToast(`Siguiente repetición programada para el ${formatDateEs(nextDate)}`, 'info');
         }
     }
     saveState();
@@ -1664,9 +1687,11 @@ function deleteTaskSubtask(taskId, subtaskId) {
     const task = appState.tasks.find(item => item.id === taskId);
     if (!task?.subtasks) return;
 
+    const removed = task.subtasks.find(item => item.id === subtaskId);
     task.subtasks = task.subtasks.filter(item => item.id !== subtaskId);
     saveState();
     renderTasks();
+    if (removed) registerUndo(`Subtarea "${removed.text}" eliminada`, () => { task.subtasks.push(removed); });
 }
 
 function renderTasks() {
@@ -1731,7 +1756,7 @@ function renderTasks() {
                         ${subtaskProgressHtml}
                         ${t.pomosSpent ? `<span class="mono-muted task-pomo-badge">🍅 ${t.pomosSpent}</span>` : ''}
                         ${t.repeat ? `<span class="mono-muted task-repeat-badge">🔁 ${repeatLabels[t.repeat] || escapeHtml(t.repeat)}</span>` : ''}
-                        ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
+                        ${t.date ? `<span class="mono-muted">📅 ${escapeHtml(formatDateEs(t.date))}</span>` : ''}
                         <button type="button" class="btn-icon" onclick="editTaskPrompt('${t.id}')" title="Editar tarea" aria-label="Editar tarea">✏️</button>
                         <button type="button" class="btn-icon" onclick="deleteTask('${t.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                     </div>
@@ -1800,7 +1825,7 @@ function startCustomPomodoro(mode) {
                 }
             }
             playBellChime();
-            showToast(`¡Sesión ${pomoMode.toUpperCase()} completada!`, 'success');
+            showToast(`¡Sesión de ${{ focus: 'concentración', break: 'descanso', exam: 'simulacro' }[pomoMode] || pomoMode} completada!`, 'success');
         }
     }, 1000);
 }
@@ -2279,7 +2304,7 @@ function renderNoteHistoryList() {
     container.innerHTML = list.map(r => `
         <div class="deadline-card-item">
             <div class="deadline-card-top">
-                <span><strong>${escapeHtml(r.date)}</strong> · ${r.content.length} chars</span>
+                <span><strong>${escapeHtml(r.date)}</strong> · ${r.content.length} caracteres</span>
                 <button type="button" class="btn-cyan btn-sm" onclick="restoreNoteRevision('${r.id}')">Restaurar</button>
             </div>
             <div class="mono-muted">${escapeHtml(r.content.slice(0, 110))}...</div>
@@ -2307,10 +2332,16 @@ function copyStickyNote() {
 }
 
 function clearStickyNote() {
+    const previous = appState.stickyNote || '';
+    if (!previous.trim()) {
+        showToast('La nota rápida ya está vacía', 'info');
+        return;
+    }
     appState.stickyNote = '';
     const el = document.getElementById('sticky-note-input');
     if (el) el.value = '';
     saveState();
+    registerUndo('Nota rápida limpiada', () => { appState.stickyNote = previous; });
 }
 /* --------------------------------------------------------------------------
    WORKSPACE 2: LIVE CODE STUDIO (HTML / CSS / JS EN VIVO)
@@ -2334,7 +2365,7 @@ function updateStudioEditorMetrics() {
     }
     const text = document.getElementById(`code-${currentStudioEditorTab}`)?.value || '';
     const lines = text ? text.split('\n').length : 0;
-    el.textContent = `${lines} líneas · ${text.length} chars`;
+    el.textContent = `${lines} líneas · ${text.length} caracteres`;
 }
 
 function formatStudioCode() {
@@ -2467,10 +2498,10 @@ function renderStudioConsole() {
         ? studioConsoleLogs
         : studioConsoleLogs.filter(item => item.level === filter);
 
-    if (count) count.textContent = `${filtered.length} logs`;
+    if (count) count.textContent = `${filtered.length} mensajes`;
     if (!out) return;
     if (!filtered.length) {
-        out.innerHTML = `<div class="mono-muted">${studioConsoleLogs.length ? 'Sin logs de este nivel.' : 'Consola vacía: ejecuta el proyecto para ver su salida.'}</div>`;
+        out.innerHTML = `<div class="mono-muted">${studioConsoleLogs.length ? 'Sin mensajes de este nivel.' : 'Consola vacía: ejecuta el proyecto para ver su salida.'}</div>`;
         return;
     }
     out.innerHTML = filtered.map(item => `
@@ -3102,9 +3133,11 @@ function addBugLog() {
 }
 
 function deleteBugLog(id) {
+    const removed = appState.bugLogs.find(b => b.id === id);
     appState.bugLogs = appState.bugLogs.filter(b => b.id !== id);
     saveState();
     renderBugLogs();
+    if (removed) registerUndo('Registro de error eliminado', () => { appState.bugLogs.push(removed); });
 }
 
 function renderBugLogs() {
@@ -3153,9 +3186,11 @@ function toggleDoubtResolved(id) {
 }
 
 function deleteClassDoubt(id) {
+    const removed = appState.doubts.find(x => x.id === id);
     appState.doubts = appState.doubts.filter(x => x.id !== id);
     saveState();
     renderDoubts();
+    if (removed) registerUndo('Duda eliminada', () => { appState.doubts.unshift(removed); });
 }
 
 function renderDoubts() {
@@ -3583,7 +3618,7 @@ function copyServerSsh(id) {
 
 function copyServerLogs(id) {
     const s = appState.servers.find(x => x.id === id);
-    if (s) copyTextToClipboard(s.logs, 'Ruta de logs copiada');
+    if (s) copyTextToClipboard(s.logs, 'Ruta de registros copiada');
 }
 
 function addServer() {
@@ -3628,7 +3663,7 @@ function renderServers() {
         [s.name, s.ip, s.logs, s.creds, s.port].some(v => String(v).toLowerCase().includes(q))
     );
     if (!filtered.length) {
-        list.innerHTML = `<li class="mono-muted">${q ? 'Ningún servidor coincide con la búsqueda.' : 'Sin hosts registrados.'}</li>`;
+        list.innerHTML = `<li class="mono-muted">${q ? 'Ningún servidor coincide con la búsqueda.' : 'Sin servidores registrados.'}</li>`;
         return;
     }
     list.innerHTML = filtered.map(s => {
@@ -3636,11 +3671,11 @@ function renderServers() {
             <li>
                 <div>
                     <strong>${escapeHtml(s.name)}</strong> · <span class="snippet-cmd-text">${escapeHtml(s.creds)}@${escapeHtml(s.ip)}:${escapeHtml(s.port)}</span>
-                    <div class="mono-muted">Logs: ${escapeHtml(s.logs)}</div>
+                    <div class="mono-muted">Registros: ${escapeHtml(s.logs)}</div>
                 </div>
                 <div class="filter-pills-row">
                     <button type="button" class="btn-cyan btn-sm" onclick="copyServerSsh('${s.id}')" title="Copiar comando SSH" aria-label="Copiar comando SSH" aria-label="Copiar comando SSH">SSH</button>
-                    <button type="button" class="btn-ghost btn-sm" onclick="copyServerLogs('${s.id}')" title="Copiar ruta logs" aria-label="Copiar ruta logs" aria-label="Copiar ruta de logs">📂</button>
+                    <button type="button" class="btn-ghost btn-sm" onclick="copyServerLogs('${s.id}')" title="Copiar ruta de registros" aria-label="Copiar ruta de registros">📂</button>
                     <button type="button" class="btn-icon" onclick="deleteServer('${s.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                 </div>
             </li>
@@ -3670,7 +3705,7 @@ function renderInfraChangelog() {
         return;
     }
     list.innerHTML = appState.infraChangelog.map(item => `
-        <div class="mono-muted">[${escapeHtml(item.date)}] ${escapeHtml(item.text)}</div>
+        <div class="mono-muted">[${escapeHtml(formatDateEs(item.date))}] ${escapeHtml(item.text)}</div>
     `).join('');
 }
 
@@ -3680,7 +3715,7 @@ const BUILTIN_SNIPPETS = [
     { id: 'builtin-1', title: 'Conectar por SSH', cat: 'Linux', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
     { id: 'builtin-2', title: 'Copiar archivo vía SCP', cat: 'Linux', cmd: 'scp -P {{PORT}} archivo.tar.gz {{USER}}@{{IP}}:/tmp/' },
     { id: 'builtin-3', title: 'Ver contenedores activos', cat: 'Docker', cmd: 'docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"' },
-    { id: 'builtin-4', title: 'Logs en vivo de contenedor', cat: 'Docker', cmd: 'docker logs -f --tail 100 nombre_contenedor' },
+    { id: 'builtin-4', title: 'Registros en vivo del contenedor', cat: 'Docker', cmd: 'docker logs -f --tail 100 nombre_contenedor' },
     { id: 'builtin-5', title: 'Actualizar y levantar Compose', cat: 'Docker', cmd: 'docker compose pull && docker compose up -d' },
     { id: 'builtin-6', title: 'Comprobar puertos abiertos', cat: 'Redes', cmd: 'ss -tulpn' }
 ];
@@ -3752,7 +3787,7 @@ function renderSnippets() {
                 </div>
                 <div class="filter-pills-row">
                     <button type="button" class="btn-cyan btn-sm" onclick="copySnippetCmd('${s.id}')">Copiar</button>
-                    ${s.id && !s.id.startsWith('builtin-') ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${s.id}')" title="Eliminar snippet" aria-label="Eliminar snippet" aria-label="Eliminar snippet">🗑️</button>` : ''}
+                    ${s.id && !s.id.startsWith('builtin-') ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${s.id}')" title="Eliminar snippet" aria-label="Eliminar snippet">🗑️</button>` : ''}
                 </div>
             </div>
         `;
@@ -3777,9 +3812,11 @@ function addBookmark() {
 }
 
 function deleteBookmark(id) {
+    const removed = appState.bookmarks.find(b => b.id === id);
     appState.bookmarks = appState.bookmarks.filter(b => b.id !== id);
     saveState();
     renderBookmarks();
+    if (removed) registerUndo(`Enlace "${removed.name}" eliminado`, () => { appState.bookmarks.push(removed); });
 }
 
 function renderBookmarks() {
@@ -3829,18 +3866,19 @@ function filterGlobalSearch() {
     appState.schedule.forEach(c => items.push({ type: 'Clase', title: `${c.subject} ${c.start}-${c.end}`, ws: 'cockpit' }));
     [['general', 'General'], ['comandos', 'Comandos'], ['clases', 'Clases']].forEach(([key, label]) => {
         const content = appState.notes[key] || '';
+        if (!content.trim()) return;
         items.push({ type: 'Nota', title: `${label}: ${content.split('\n').find(l => l.trim()) || ''}`, ws: 'cockpit', search: content });
     });
-    appState.kanban.forEach(k => items.push({ type: 'Kanban', title: `${k.title} (${k.subject})`, ws: 'academy' }));
-    appState.flashcards.forEach(f => items.push({ type: 'Flashcard', title: f.question, ws: 'academy' }));
+    appState.kanban.forEach(k => items.push({ type: 'Tablero', title: `${k.title} (${k.subject})`, ws: 'academy' }));
+    appState.flashcards.forEach(f => items.push({ type: 'Tarjeta', title: f.question, ws: 'academy' }));
     appState.grades.forEach(g => items.push({ type: 'Asignatura', title: g.name, ws: 'academy' }));
     appState.doubts.forEach(d => items.push({ type: 'Duda', title: d.text, ws: 'academy' }));
-    appState.bugLogs.forEach(b => items.push({ type: 'Bug', title: b.error, ws: 'academy' }));
+    appState.bugLogs.forEach(b => items.push({ type: 'Error', title: b.error, ws: 'academy' }));
     appState.teamProjects.forEach(p => items.push({ type: 'Proyecto', title: p.name, ws: 'academy' }));
-    appState.studioProjects.forEach(p => items.push({ type: 'Studio', title: p.title, ws: 'studio' }));
+    appState.studioProjects.forEach(p => items.push({ type: 'Estudio', title: p.title, ws: 'studio' }));
     appState.servers.forEach(s => items.push({ type: 'Servidor', title: `${s.name} (${s.ip})`, ws: 'devlab' }));
-    appState.customSnippets.forEach(s => items.push({ type: 'Snippet', title: s.title, ws: 'devlab' }));
-    appState.bookmarks.forEach(b => items.push({ type: 'Bookmark', title: b.name, ws: 'devlab' }));
+    appState.customSnippets.forEach(s => items.push({ type: 'Fragmento', title: s.title, ws: 'devlab' }));
+    appState.bookmarks.forEach(b => items.push({ type: 'Enlace', title: b.name, ws: 'devlab' }));
 
     const matches = items.filter(it =>
         it.title.toLowerCase().includes(q) || it.type.toLowerCase().includes(q) ||
@@ -3853,7 +3891,7 @@ function filterGlobalSearch() {
     resultsEl.innerHTML = matches.map((m, idx) => `
         <li class="search-result-item ${idx === 0 ? 'selected' : ''}" onclick="switchWorkspace('${m.ws}'); closeGlobalSearch();">
             <span><strong>[${m.type}]</strong> ${escapeHtml(m.title)}</span>
-            <span class="badge-version">${m.ws.toUpperCase()}</span>
+            <span class="badge-version">${{ cockpit: 'Panel', studio: 'Estudio', academy: 'Academia', devlab: 'Laboratorio', fonts: 'Fuentes' }[m.ws] || m.ws}</span>
         </li>
     `).join('');
 }
@@ -3946,7 +3984,7 @@ function readSnapshots() {
                 changed = true;
             }
             seen.add(snap.id);
-            if (typeof snap.date !== 'string') { snap.date = 'Snapshot'; changed = true; }
+            if (typeof snap.date !== 'string') { snap.date = 'Copia'; changed = true; }
         });
         if (changed) {
             try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(clean.slice(0, 12))); } catch (_) { /* solo lectura */ }
@@ -3957,7 +3995,7 @@ function readSnapshots() {
     }
 }
 
-function createManualSnapshot(labelPrefix = 'Snapshot', options = {}) {
+function createManualSnapshot(labelPrefix = 'Copia', options = {}) {
     try {
         const snaps = readSnapshots();
         snaps.unshift({
@@ -3967,11 +4005,11 @@ function createManualSnapshot(labelPrefix = 'Snapshot', options = {}) {
         });
         localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps.slice(0, 12)));
     } catch (_) {
-        if (!options.silent) showToast('No se pudo crear el snapshot (cuota llena)', 'error');
+        if (!options.silent) showToast('No se pudo crear la copia (cuota llena)', 'error');
         return false;
     }
     renderSnapshotsList();
-    if (!options.silent) showToast('Snapshot local creado', 'success');
+    if (!options.silent) showToast('Copia local creada', 'success');
     return true;
 }
 
@@ -3983,11 +4021,11 @@ function deleteSnapshot(id) {
     try {
         localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps));
     } catch (_) {
-        showToast('No se pudo borrar el snapshot', 'error');
+        showToast('No se pudo borrar la copia', 'error');
         return;
     }
     renderSnapshotsList();
-    registerUndo('Snapshot eliminado', () => {
+    registerUndo('Copia eliminada', () => {
         const current = readSnapshots();
         current.splice(index, 0, removed);
         try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(current.slice(0, 12))); } catch (_) { /* cuota */ }
@@ -3998,9 +4036,9 @@ function deleteSnapshot(id) {
 function restoreSnapshot(id) {
     const found = readSnapshots().find(s => s.id === id);
     if (!found) return;
-    if (!confirm(`Restaurar «${found.date}» sustituirá tu workspace actual. Se guardará un snapshot automático antes. ¿Continuar?`)) return;
+    if (!confirm(`Restaurar «${found.date}» sustituirá tu espacio de trabajo actual. Se guardará una copia automática antes. ¿Continuar?`)) return;
     if (!createManualSnapshot('Auto antes de restaurar', { silent: true })) {
-        showToast('Sin espacio para el snapshot de seguridad: no se ha restaurado nada', 'error');
+        showToast('Sin espacio para el copia de seguridad: no se ha restaurado nada', 'error');
         return;
     }
     const previous = appState;
@@ -4011,12 +4049,12 @@ function restoreSnapshot(id) {
     } catch (_) {
         appState = previous;
         renderAll();
-        showToast('Snapshot inválido, no se ha restaurado', 'error');
+        showToast('Copia inválida, no se ha restaurado', 'error');
         return;
     }
     saveState();
     closeSnapshotsModal();
-    showToast('Snapshot restaurado', 'success');
+    showToast('Copia restaurada', 'success');
 }
 
 function renderSnapshotsList() {
@@ -4114,9 +4152,9 @@ function importData(event) {
             if (knownKeys.filter(k => k in parsed).length < 2) {
                 throw new Error('No parece un backup de DevWorkspace');
             }
-            if (!confirm('Importar sustituirá tu workspace actual. Se guardará un snapshot automático antes. ¿Continuar?')) return;
+            if (!confirm('Importar sustituirá tu espacio de trabajo actual. Se guardará una copia automática antes. ¿Continuar?')) return;
             if (!createManualSnapshot('Auto antes de importar', { silent: true })) {
-                showToast('Sin espacio para el snapshot de seguridad: no se ha importado nada', 'error');
+                showToast('Sin espacio para el copia de seguridad: no se ha importado nada', 'error');
                 return;
             }
             const previous = appState;
@@ -4130,8 +4168,8 @@ function importData(event) {
                 throw renderErr;
             }
             saveState();
-            registerUndo('Backup importado', () => { appState = previous; });
-            showToast('Backup importado correctamente', 'success');
+            registerUndo('Copia importada', () => { appState = previous; });
+            showToast('Copia importada correctamente', 'success');
         } catch (_) {
             showToast('Archivo JSON inválido', 'error');
         } finally {
@@ -4142,15 +4180,15 @@ function importData(event) {
 }
 
 function resetWorkspacePrompt() {
-    if (!confirm('¿Seguro que quieres vaciar todo el workspace local?')) return;
+    if (!confirm('¿Seguro que quieres vaciar todo tu espacio de trabajo local?')) return;
     if (!createManualSnapshot('Auto antes de vaciar', { silent: true })) {
-        showToast('Sin espacio para el snapshot de seguridad: no se ha vaciado nada', 'error');
+        showToast('Sin espacio para el copia de seguridad: no se ha vaciado nada', 'error');
         return;
     }
     appState = cloneState(defaultState);
     saveState();
     renderAll();
-    showToast('Workspace restaurado a valores iniciales', 'info');
+    showToast('Espacio de trabajo restaurado a valores iniciales', 'info');
 }
 
 /* --------------------------------------------------------------------------
@@ -4315,9 +4353,9 @@ function updateSyncStatus(status) {
             badge.textContent = 'Sincronizando...';
         } else if (status === 'error') {
             badge.classList.add('sync-error');
-            badge.textContent = 'Error Sync';
+            badge.textContent = 'Error de sincronización';
         } else {
-            badge.textContent = 'Cloud OK';
+            badge.textContent = 'Nube OK';
         }
     }
     if (lastEl) {
@@ -4327,7 +4365,7 @@ function updateSyncStatus(status) {
             lastEl.textContent = 'Pendiente de subir...';
         } else if (lastCloudSyncTimestamp > 0) {
             const timeStr = formatMadridTime(new Date(lastCloudSyncTimestamp));
-            lastEl.textContent = `Sync ${timeStr}`;
+            lastEl.textContent = `Sincronizado ${timeStr}`;
         }
     }
 }
@@ -4488,7 +4526,7 @@ function updateConnectionStatus() {
     const badge = document.getElementById('connection-status');
     if (!badge) return;
     const online = navigator.onLine;
-    badge.textContent = online ? '🟢 En línea' : '🟡 Sin conexión (Offline)';
+    badge.textContent = online ? '🟢 En línea' : '🟡 Sin conexión';
     badge.classList.toggle('connection-online', online);
     badge.classList.toggle('connection-offline', !online);
     if (online && currentCloudUser && pendingCloudUpload) {

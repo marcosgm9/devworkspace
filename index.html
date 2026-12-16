@@ -29,14 +29,14 @@
             <div id="user-profile-widget" class="user-profile-widget is-hidden">
                 <span class="user-status-dot"></span>
                 <span id="user-name">Conectado</span>
-                <span id="cloud-sync-indicator" class="sync-badge">Cloud OK</span>
+                <span id="cloud-sync-indicator" class="sync-badge">Nube OK</span>
                 <span id="cloud-last-sync" class="mono-muted">Sin cambios pendientes</span>
                 <button type="button" id="btn-force-sync" onclick="forceCloudSyncNow()" class="btn-icon" title="Forzar sincronización ahora" aria-label="Forzar sincronización">🔄</button>
                 <button type="button" onclick="logoutUser()" class="btn-icon" title="Cerrar Sesión" aria-label="Cerrar Sesión">🚪</button>
             </div>
 
             <button type="button" id="btn-cloud-login" onclick="openAuthModal()" class="btn-pill-header" title="Sincronizar con Firebase">
-                ☁️ Cloud
+                ☁️ Nube
             </button>
         </div>
 
@@ -106,7 +106,7 @@
             </select>
 
             <button type="button" id="weather-badge" onclick="toggleWeatherWidget()" class="btn-pill-sub" title="Clima local (clic para activar/desactivar)">
-                🌤️ <span id="weather-text">Clima: OFF</span>
+                🌤️ <span id="weather-text">Clima: apagado</span>
             </button>
 
             <button type="button" onclick="generateDailySummaryModal()" class="btn-pill-sub" title="Generar resumen de jornada">
@@ -129,8 +129,8 @@
                 📐 Aireado
             </button>
 
-            <button type="button" onclick="openSnapshotsModal()" class="btn-pill-sub" title="Snapshots locales">
-                📸 Snapshots
+            <button type="button" onclick="openSnapshotsModal()" class="btn-pill-sub" title="Copias locales">
+                📸 Copias
             </button>
         </div>
     </div>
@@ -340,7 +340,7 @@
                     <div class="card-header">
                         <span class="card-title-text">📝 Scratchpad &amp; Apuntes</span>
                         <div class="card-actions">
-                            <button type="button" id="btn-notes-preview" class="btn-ghost btn-sm" onclick="toggleScratchpadPreview()">👁️ Preview MD</button>
+                            <button type="button" id="btn-notes-preview" class="btn-ghost btn-sm" onclick="toggleScratchpadPreview()">👁️ Vista previa</button>
                             <button type="button" class="btn-ghost btn-sm" onclick="toggleScratchpadFind()">🔎 Buscar</button>
                             <button type="button" class="btn-ghost btn-sm" onclick="openNoteHistoryModal()">🕒 Historial</button>
                         </div>
@@ -504,7 +504,7 @@
                 <div class="studio-console-box">
                     <div class="console-header">
                         <span>&gt;_ Consola JS Integrada</span>
-                        <span id="studio-console-count" class="badge-version">0 logs</span>
+                        <span id="studio-console-count" class="badge-version">0 mensajes</span>
                     </div>
                     <div id="studio-console-output" class="console-output"></div>
                 </div>
@@ -689,7 +689,7 @@
                                 <input type="number" id="planner-mins-topic" value="45" min="5" max="300" title="Min/tema" aria-label="Minutos por tema">
                                 <button type="button" class="btn-cyan btn-sm" onclick="calculateStudyPlan()">Calcular</button>
                             </div>
-                            <div id="study-planner-result" class="planner-result-box"></div>
+                            <div id="study-planner-result" class="planner-result-box mono-muted">Elige fecha de examen y pulsa calcular para ver tu plan.</div>
                         </div>
 
                         <div id="form-add-project" class="collapsible-panel">
@@ -743,7 +743,7 @@
                                 <button type="button" class="btn-green btn-sm" onclick="tbFormatSql()">SQL</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-json-input')" aria-label="Copiar salida">📋</button>
                             </div>
-                            <div id="tb-json-status" class="tb-status-msg"></div>
+                            <div id="tb-json-status" class="tb-status-msg mono-muted">Pega JSON, CSV o SQL y elige una acción.</div>
                         </div>
 
                         <!-- TAB 2: ENCODE/JWT/HASH -->
@@ -757,7 +757,7 @@
                                 <button type="button" class="btn-violet btn-sm" onclick="tbDecodeJwt()">Decode JWT</button>
                                 <button type="button" class="btn-green btn-sm" onclick="tbComputeHashes()">SHA-256</button>
                             </div>
-                            <pre id="tb-encode-output" class="tb-output-pre"></pre>
+                            <pre id="tb-encode-output" class="tb-output-pre mono-muted">El resultado aparecerá aquí.</pre>
                         </div>
 
                         <!-- TAB 3: REGEX & DIFF -->
@@ -768,10 +768,10 @@
                                 <button type="button" class="btn-cyan btn-sm" onclick="runRegexTester()">Probar</button>
                             </div>
                             <textarea id="tb-regex-text" class="notes-area" placeholder="Texto de prueba o Bloque A para Diff..."></textarea>
-                            <div id="tb-regex-result" class="tb-status-msg"></div>
+                            <div id="tb-regex-result" class="tb-status-msg mono-muted">Escribe un patrón y un texto para probarlo.</div>
                             <textarea id="tb-diff-b" class="notes-area" placeholder="Bloque B para comparar diferencias línea a línea..."></textarea>
                             <button type="button" class="btn-violet btn-sm" onclick="runSimpleDiff()">Comparar Diff A vs B</button>
-                            <pre id="tb-diff-output" class="tb-output-pre"></pre>
+                            <pre id="tb-diff-output" class="tb-output-pre mono-muted">Pega dos bloques y pulsa comparar.</pre>
                         </div>
 
                         <!-- TAB 4: SUBREDES & BASES -->
@@ -781,7 +781,7 @@
                                 <button type="button" class="btn-cyan btn-sm" onclick="calculateSubnet()">Calcular Subred</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="copyElementValue('tb-subnet-output')" aria-label="Copiar subred">📋</button>
                             </div>
-                            <pre id="tb-subnet-output" class="tb-output-pre"></pre>
+                            <pre id="tb-subnet-output" class="tb-output-pre mono-muted">Introduce una IP con prefijo, por ejemplo 192.168.1.0/24.</pre>
                             <div class="bases-grid">
                                 <div><label for="base-dec">DEC</label><input type="text" id="base-dec" oninput="convertNumberBase('dec', this.value)"></div>
                                 <div><label for="base-bin">BIN</label><input type="text" id="base-bin" oninput="convertNumberBase('bin', this.value)"></div>
@@ -806,7 +806,7 @@
                                 <input type="text" id="cron-expr-input" value="0 3 * * *" oninput="explainCronExpr()" aria-label="Expresión Cron">
                                 <button type="button" class="btn-ghost btn-sm" onclick="explainCronExpr()">Explicar Cron</button>
                             </div>
-                            <div id="cron-explanation" class="tb-status-msg"></div>
+                            <div id="cron-explanation" class="tb-status-msg mono-muted">Escribe una expresión cron para ver qué significa.</div>
                         </div>
 
                         <!-- TAB 6: GENERADORES -->
@@ -844,7 +844,7 @@
                                 <input type="text" id="srv-ip" placeholder="IP / Dominio">
                                 <input type="text" id="srv-port" placeholder="Puerto SSH/Web (ej. 22)">
                                 <input type="text" id="srv-creds" placeholder="Usuario (ej. root)">
-                                <input type="text" id="srv-logs" placeholder="Ruta logs/config (ej. /var/log/nginx)" class="full-span">
+                                <input type="text" id="srv-logs" placeholder="Ruta de registros/config (ej. /var/log/nginx)" class="full-span">
                             </div>
                             <div class="form-inline-end">
                                 <button type="button" class="btn-green" onclick="addServer()">Guardar Host</button>
@@ -1066,7 +1066,7 @@
     <div id="auth-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title" onclick="if(event.target===this) closeAuthModal()">
         <div class="modal-content auth-modal-content">
             <div class="modal-header">
-                <h2 id="auth-title">DevWorkspace Cloud</h2>
+                <h2 id="auth-title">DevWorkspace Nube</h2>
                 <button type="button" class="btn-icon" onclick="closeAuthModal()" aria-label="Cerrar autenticación">✖</button>
             </div>
             <p id="auth-subtitle" class="mono-muted">Inicia sesión para sincronizar tus proyectos, notas y tareas en Firebase.</p>
@@ -1086,12 +1086,12 @@
     <div id="snapshots-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="snapshots-modal-title" onclick="if(event.target===this) closeSnapshotsModal()">
         <div class="modal-content">
             <div class="modal-header">
-                <h2 id="snapshots-modal-title">📸 Snapshots &amp; Copias Locales</h2>
-                <button type="button" class="btn-icon" onclick="closeSnapshotsModal()" aria-label="Cerrar snapshots">✖</button>
+                <h2 id="snapshots-modal-title">📸 Copias locales</h2>
+                <button type="button" class="btn-icon" onclick="closeSnapshotsModal()" aria-label="Cerrar copias">✖</button>
             </div>
             <div id="snapshots-list-container" class="scroll-list-md"></div>
             <div class="modal-footer-actions">
-                <button type="button" class="btn-green" onclick="createManualSnapshot()">✚ Crear Snapshot Ahora</button>
+                <button type="button" class="btn-green" onclick="createManualSnapshot()">✚ Crear copia ahora</button>
                 <button type="button" class="btn-cyan" onclick="closeSnapshotsModal()">Cerrar</button>
             </div>
         </div>
@@ -1175,7 +1175,7 @@
             <input type="file" id="import-file" accept=".json" class="is-hidden" onchange="importData(event)">
         </div>
         <div class="footer-right">
-            <span id="storage-quota-badge" class="badge-version">Storage: 0 KB</span>
+            <span id="storage-quota-badge" class="badge-version">Almacenamiento: 0 KB</span>
             <span>DevWorkspace v7.1 Studio Edition</span>
         </div>
     </footer>

@@ -16,7 +16,7 @@
     --surface-subtle: rgba(0, 0, 0, 0.28);
     --text-main: #f1f5f9;
     --text-muted: #94a3b8;
-    --text-dim: #6d7e96;
+    --text-dim: #76869c;
     --accent-cyan: #38bdf8;
     --accent-cyan-rgb: 56, 189, 248;
     --accent-violet: #a855f7;
@@ -52,7 +52,7 @@
     --card-border-glow: rgba(189, 147, 249, 0.6);
     --text-main: #f8f8f2;
     --text-muted: #9aa7d4;
-    --text-dim: #828fb6;
+    --text-dim: #8c98bc;
     --accent-cyan: #8be9fd;
     --accent-cyan-rgb: 139, 233, 253;
     --accent-violet: #bd93f9;
@@ -72,7 +72,7 @@
     --card-border-glow: #55ff55;
     --text-main: #ffffff;
     --text-muted: #b0b0b0;
-    --text-dim: #878787;
+    --text-dim: #8f8f8f;
     --accent-cyan: #55ffff;
     --accent-cyan-rgb: 85, 255, 255;
     --accent-violet: #ff55ff;
@@ -94,7 +94,7 @@
     --card-border-glow: rgba(255, 70, 85, 0.65);
     --text-main: #ece8e1;
     --text-muted: #98a4b0;
-    --text-dim: #778594;
+    --text-dim: #7f8c9a;
     --accent-cyan: #00ffcc;
     --accent-cyan-rgb: 0, 255, 204;
     --accent-violet: #ff4655;
@@ -2049,4 +2049,55 @@ button:hover {
 @media (pointer: coarse) {
     .btn-icon, .pill-btn, button { min-height: 40px; }
     .btn-icon { min-width: 40px; }
+}
+
+/* Cabecera compacta en móvil: marca+reloj, workspaces y acciones en
+   filas horizontales desplazables, sin perder ninguna función. */
+@media (max-width: 760px) {
+    body { padding: 8px; gap: 8px; }
+    .main-header {
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-areas: "left" "nav" "actions";
+        gap: 8px;
+        padding: 8px 10px;
+    }
+    .header-left { grid-area: left; flex-wrap: nowrap; min-width: 0; }
+    .brand-box h1 { font-size: 0.98rem; white-space: nowrap; }
+    .badge-version { display: none; }
+    #btn-cloud-login { white-space: nowrap; }
+    .user-profile-widget { border-left: none; padding-left: 0; flex-wrap: nowrap; }
+    #cloud-last-sync, #user-name { display: none; }
+    #clock-container { order: -1; position: sticky; left: 0; padding: 4px 8px; }
+    #date, .net-status { display: none; }
+    .workspace-nav {
+        grid-area: nav;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .workspace-nav::-webkit-scrollbar { display: none; }
+    .ws-tab { white-space: nowrap; flex: 0 0 auto; }
+    .header-right {
+        grid-area: actions;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .header-right::-webkit-scrollbar { display: none; }
+    .header-right > * { flex: 0 0 auto; }
+    .btn-quick-search kbd { display: none; }
+    .sub-toolbar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        padding: 6px 8px;
+    }
+    .sub-toolbar::-webkit-scrollbar { display: none; }
+    .sub-toolbar-left, .sub-toolbar-right { flex-wrap: nowrap; flex: 0 0 auto; }
+    .sub-toolbar-left > *, .sub-toolbar-right > * { flex: 0 0 auto; white-space: nowrap; }
+    .toolbar-label { display: none; }
 }
