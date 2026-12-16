@@ -637,10 +637,17 @@ button, input, select, textarea {
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-input:focus, select:focus, textarea:focus, button:focus-visible {
+input:focus, select:focus, textarea:focus {
     outline: none;
     border-color: var(--accent-cyan);
     box-shadow: 0 0 0 2px rgba(var(--accent-cyan-rgb), 0.28);
+}
+
+/* Foco de teclado bien visible en todo lo accionable, también enlaces,
+   tarjetas enfocables y la flashcard (antes solo un halo tenue). */
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
 }
 
 button {
@@ -2100,4 +2107,64 @@ button:hover {
     .sub-toolbar-left, .sub-toolbar-right { flex-wrap: nowrap; flex: 0 0 auto; }
     .sub-toolbar-left > *, .sub-toolbar-right > * { flex: 0 0 auto; white-space: nowrap; }
     .toolbar-label { display: none; }
+}
+
+/* Buscador: contexto en segunda línea y resaltado al aterrizar */
+.search-result-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.search-result-context {
+    color: var(--text-dim);
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-result-more {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+}
+
+.search-highlight {
+    outline: 2px solid var(--accent-cyan) !important;
+    outline-offset: 2px;
+    transition: outline-color 0.3s ease;
+}
+
+/* Kanban táctil: asa de arrastre y fantasma que sigue al dedo */
+.kanban-drag-handle {
+    cursor: grab;
+    touch-action: none;
+    padding: 6px 8px;
+    margin: -6px -4px -6px 0;
+    color: var(--text-dim);
+    font-size: 1rem;
+    line-height: 1;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.kanban-drag-ghost {
+    position: fixed;
+    z-index: 4000;
+    pointer-events: none;
+    opacity: 0.92;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    margin: 0;
+}
+
+/* Listas largas: el navegador no pinta las tarjetas fuera de pantalla
+   hasta acercarse a ellas (con 200 tareas se nota al hacer scroll). */
+#tasks-list > li:not(.mono-muted),
+.deadline-card-item,
+.kanban-card,
+.hub-item-card,
+.snippet-box {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 72px;
 }

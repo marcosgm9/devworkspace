@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devworkspace-v8-shell';
+const CACHE_NAME = 'devworkspace-v9-shell';
 const APP_SHELL = [
     './',
     './index.html',
@@ -6,7 +6,7 @@ const APP_SHELL = [
     './app.js',
     './core.js',
     './manifest.json',
-    './icon.svg'
+    './icon.svg',
 ];
 
 self.addEventListener('install', event => {
@@ -56,7 +56,15 @@ self.addEventListener('fetch', event => {
                 }
                 return response;
             })
-            .catch(async () => (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html'))
+            .catch(async () => {
+                const cached = await caches.match(request, { ignoreSearch: true });
+                if (cached) return cached;
+                // Sin conexión: la navegación cae al shell guardado (la app
+                // abre offline con los datos locales); un recurso suelto no
+                // debe recibir HTML disfrazado, que rompe con error de MIME.
+                if (request.mode === 'navigate') return caches.match('./index.html');
+                return new Response('Sin conexión', { status: 504, statusText: 'Offline' });
+            })
     );
 });
 

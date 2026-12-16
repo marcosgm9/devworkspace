@@ -41,25 +41,38 @@ export function createDebouncer(callback, delay) {
     return debounced;
 }
 
+// Crear un Intl.DateTimeFormat es caro (~0,08 ms): se crean una vez y se
+// reutilizan. Antes renderDeliveries creaba cientos por pintado al llamar
+// a madridWallTimeToEpoch dentro del comparador de sort.
+const madridDateKeyFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+const madridClockFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Madrid', weekday: 'short',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const madridPartsFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Madrid', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+const madridDateTimeFormatter = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+const madridTimeFormatter = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+
 export function getMadridDateKey(date = new Date()) {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Europe/Madrid',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).formatToParts(date);
+    const parts = madridDateKeyFormatter.formatToParts(date);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
     return `${values.year}-${values.month}-${values.day}`;
 }
 
 export function getMadridClock(date = new Date()) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Europe/Madrid',
-        weekday: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23'
-    }).formatToParts(date);
+    const parts = madridClockFormatter.formatToParts(date);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
     const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[values.weekday];
     return { day, minutes: Number(values.hour) * 60 + Number(values.minute) };
@@ -78,11 +91,7 @@ export function madridWallTimeToEpoch(value) {
     if (check.getUTCFullYear() !== +m[1] || check.getUTCMonth() !== +m[2] - 1 || check.getUTCDate() !== +m[3] ||
         check.getUTCHours() !== +m[4] || check.getUTCMinutes() !== +m[5]) return NaN;
     const offsetAt = epoch => {
-        const parts = new Intl.DateTimeFormat('en-US', {
-            timeZone: 'Europe/Madrid', hourCycle: 'h23',
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', second: '2-digit'
-        }).formatToParts(new Date(epoch));
+        const parts = madridPartsFormatter.formatToParts(new Date(epoch));
         const v = Object.fromEntries(parts.map(part => [part.type, part.value]));
         const asUtc = Date.UTC(+v.year, +v.month - 1, +v.day, +v.hour % 24, +v.minute, +v.second);
         return asUtc - Math.floor(epoch / 1000) * 1000;
@@ -93,18 +102,11 @@ export function madridWallTimeToEpoch(value) {
 }
 
 export function formatMadridDateTime(date = new Date()) {
-    return new Intl.DateTimeFormat('es-ES', {
-        timeZone: 'Europe/Madrid',
-        day: '2-digit', month: '2-digit', year: 'numeric',
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-    }).format(date);
+    return madridDateTimeFormatter.format(date);
 }
 
 export function formatMadridTime(date = new Date()) {
-    return new Intl.DateTimeFormat('es-ES', {
-        timeZone: 'Europe/Madrid',
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-    }).format(date);
+    return madridTimeFormatter.format(date);
 }
 
 export function calculateSubnet(raw) {

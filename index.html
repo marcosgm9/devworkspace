@@ -353,9 +353,9 @@
                                 <button type="button" id="tab-clases" class="pill-btn" onclick="setNotesTab('clases')">Clases</button>
                             </div>
                             <div class="filter-pills-row">
-                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('**', '**')" title="Negrita"><strong>B</strong></button>
-                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('*', '*')" title="Cursiva"><em>I</em></button>
-                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('`', '`')" title="Código inline">&lt;/&gt;</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('**', '**')" title="Negrita" aria-label="Negrita"><strong>B</strong></button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('*', '*')" title="Cursiva" aria-label="Cursiva"><em>I</em></button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="wrapScratchpadSelection('`', '`')" title="Código inline" aria-label="Código inline">&lt;/&gt;</button>
                                 <select onchange="insertNoteTemplate(this.value); this.value='';" class="compact-select" aria-label="Insertar plantilla">
                                     <option value="">+ Plantilla...</option>
                                     <option value="clase">Apuntes Clase</option>
@@ -363,9 +363,9 @@
                                     <option value="practica">Análisis Práctica</option>
                                     <option value="readme">README Proyecto</option>
                                 </select>
-                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteTimestamp()" title="Insertar marca de hora">🕒</button>
-                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteCodeBlock()" title="Bloque de código">```</button>
-                                <button type="button" class="btn-ghost btn-sm" onclick="toolCopy()" title="Copiar nota">📋</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteTimestamp()" title="Insertar marca de hora" aria-label="Insertar marca de hora">🕒</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="insertNoteCodeBlock()" title="Bloque de código" aria-label="Bloque de código">```</button>
+                                <button type="button" class="btn-ghost btn-sm" onclick="toolCopy()" title="Copiar nota" aria-label="Copiar nota">📋</button>
                                 <button type="button" class="btn-ghost btn-sm" onclick="toolDownload()" title="Descargar Markdown">💾 .md</button>
                             </div>
                         </div>
@@ -632,7 +632,7 @@
                                 </div>
                             </div>
 
-                            <div id="flashcard-stage" class="flashcard-stage" onclick="flipCurrentFlashcard()"></div>
+                            <div id="flashcard-stage" class="flashcard-stage" role="button" tabindex="0" aria-label="Tarjeta de estudio: pulsa para ver la respuesta" onclick="flipCurrentFlashcard()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();flipCurrentFlashcard();}"></div>
 
                             <div class="form-inline-between mt-8">
                                 <button type="button" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Repasar</button>
@@ -1021,8 +1021,8 @@
                 <h2 id="global-search-title">🔍 Buscador Global (Ctrl + K)</h2>
                 <button type="button" class="btn-icon" onclick="closeGlobalSearch()" aria-label="Cerrar buscador">✖</button>
             </div>
-            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar tareas, notas, entregas, flashcards, proyectos..." oninput="filterGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
-            <ul id="global-search-results" class="global-search-results" aria-live="polite"></ul>
+            <input type="text" id="global-search-input" class="global-search-input" placeholder="Buscar tareas, notas, entregas, flashcards, proyectos..." oninput="scheduleGlobalSearch()" onkeydown="handleGlobalSearchKeydown(event)" aria-label="Buscar en todo el espacio de trabajo">
+            <ul id="global-search-results" class="global-search-results" role="listbox" aria-label="Resultados de búsqueda"></ul>
         </div>
     </div>
 

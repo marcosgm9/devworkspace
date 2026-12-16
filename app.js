@@ -258,7 +258,7 @@ function copyElementValue(elId) {
     copyTextToClipboard(val);
 }
 
-function showToast(message, type = 'info', actionLabel = '', onAction = null) {
+function showToast(message, type = 'info', actionLabel = '', onAction = null, secondLabel = '', onSecond = null) {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
@@ -282,13 +282,25 @@ function showToast(message, type = 'info', actionLabel = '', onAction = null) {
         toast.appendChild(actionBtn);
     }
 
+    if (secondLabel && typeof onSecond === 'function') {
+        const secondBtn = document.createElement('button');
+        secondBtn.type = 'button';
+        secondBtn.className = 'btn-ghost btn-sm';
+        secondBtn.textContent = secondLabel;
+        secondBtn.onclick = () => {
+            onSecond();
+            toast.remove();
+        };
+        toast.appendChild(secondBtn);
+    }
+
     container.appendChild(toast);
 
     setTimeout(() => {
         toast.style.opacity = '0';
         toast.style.transform = 'translateY(8px)';
         setTimeout(() => toast.remove(), 250);
-    }, actionLabel ? 5500 : 3200);
+    }, secondLabel ? 12000 : actionLabel ? 5500 : 3200);
     return toast;
 }
 
@@ -320,7 +332,29 @@ function toggleForm(formId) {
     }
 }
 
+let pendingSaveTimer = null;
+let pendingSaveOptions = {};
+// Al teclear en notas/Studio no se serializa todo el estado en cada tecla:
+// se agrupa en un guardado cada 400 ms y se vuelca al ocultar/cerrar la pestaña.
+function saveStateSoon(options = {}) {
+    pendingSaveOptions = options;
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = setTimeout(() => {
+        pendingSaveTimer = null;
+        saveState(pendingSaveOptions);
+    }, 400);
+}
+
+function flushPendingSave() {
+    if (pendingSaveTimer === null) return;
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+    saveState(pendingSaveOptions);
+}
+
 function saveState(options = {}) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
     const { skipTimestamp = false, skipCloud = false } = options;
     try {
         if (!skipTimestamp && !isApplyingRemoteState) {
@@ -553,7 +587,9 @@ function loadLocalState() {
 function updateStorageQuotaBadge(bytesLen) {
     const badge = document.getElementById('storage-quota-badge');
     if (!badge) return;
-    const kb = (bytesLen / 1024).toFixed(1);
+    let snapshotsLen = 0;
+    try { snapshotsLen = (localStorage.getItem(SNAPSHOTS_KEY) || '').length; } catch (_) { /* sin acceso */ }
+    const kb = ((bytesLen + snapshotsLen) / 1024).toFixed(1);
     badge.textContent = `Almacenamiento: ${kb} KB`;
 }
 
@@ -570,6 +606,10 @@ function switchWorkspace(wsName) {
     });
     const target = document.getElementById(`ws-${wsName}`);
     if (target) target.classList.add('active');
+    // Solo se renderiza el workspace visible; el resto queda marcado
+    // como pendiente y se pinta al entrar (con muchos datos, renderAll
+    // pintaba las 5 vistas aunque 4 estuvieran ocultas).
+    if (dirtyWorkspaces.has(wsName)) renderWorkspace(wsName);
 
     if (wsName === 'studio') {
         // Tras importar/restaurar datos no se ejecuta el código importado
@@ -735,7 +775,7 @@ function previewCustomThemeColors() {
     // inline pisan el preset hasta que se elija un tema en el selector.
     // El borrador se guarda para no perderlo al recargar.
     applyCustomThemeVariables(appState.customTheme);
-    saveState({ skipCloud: true });
+    saveStateSoon({ skipCloud: true });
 }
 
 function activateCustomTheme() {
@@ -1042,28 +1082,20 @@ function syncRealTimeNetwork() {
     return clockSyncInFlight;
 }
 
+const madridHeaderDateFormatter = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+});
+const dateEsFormatter = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'
+});
+
 function updateClockDisplay() {
     const now = nowDate();
     const timeEl = document.getElementById('time');
     const dateEl = document.getElementById('date');
 
-    if (timeEl) {
-        timeEl.textContent = new Intl.DateTimeFormat('es-ES', {
-            timeZone: 'Europe/Madrid',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit'
-        }).format(now);
-    }
-    if (dateEl) {
-        dateEl.textContent = new Intl.DateTimeFormat('es-ES', {
-            timeZone: 'Europe/Madrid',
-            weekday: 'short',
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric'
-        }).format(now);
-    }
+    if (timeEl) timeEl.textContent = formatMadridTime(now);
+    if (dateEl) dateEl.textContent = madridHeaderDateFormatter.format(now);
 }
 
 // Fechas legibles en español para la UI. Las fechas guardadas son hora
@@ -1073,7 +1105,7 @@ function formatDateEs(dateKey) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ''));
     if (!m) return String(dateKey || '');
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    return new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+    return dateEsFormatter.format(d);
 }
 
 function formatDateTimeEs(datetime) {
@@ -1501,10 +1533,13 @@ function renderDeliveries() {
     if (!container) return;
 
     const now = nowMs();
-    let list = [...appState.deliveries].sort((a, b) => (madridWallTimeToEpoch(a.datetime) || Infinity) - (madridWallTimeToEpoch(b.datetime) || Infinity));
+    // Epoch una sola vez por entrega: dentro del comparador de sort eran
+    // cientos de conversiones por pintado.
+    const epochOf = new Map(appState.deliveries.map(d => [d.id, madridWallTimeToEpoch(d.datetime)]));
+    let list = [...appState.deliveries].sort((a, b) => (epochOf.get(a.id) || Infinity) - (epochOf.get(b.id) || Infinity));
 
     if (currentDeliveriesFilter === 'pending') list = list.filter(d => !d.done);
-    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (madridWallTimeToEpoch(d.datetime) - now) >= 0 && (madridWallTimeToEpoch(d.datetime) - now) <= 48 * 3600000);
+    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (epochOf.get(d.id) - now) >= 0 && (epochOf.get(d.id) - now) <= 48 * 3600000);
     if (currentDeliveriesFilter === 'exam') list = list.filter(d => d.type === 'Examen');
     if (currentDeliveriesFilter === 'practice') list = list.filter(d => d.type === 'Práctica');
 
@@ -1514,7 +1549,7 @@ function renderDeliveries() {
     }
 
     container.innerHTML = list.map(d => {
-        const diffMs = madridWallTimeToEpoch(d.datetime) - now;
+        const diffMs = epochOf.get(d.id) - now;
         const hours = Math.round(diffMs / 3600000);
         let badgeClass = 'cd-ok';
         let badgeText = diffMs < 3600000
@@ -1535,7 +1570,7 @@ function renderDeliveries() {
         }
 
         return `
-            <div class="deadline-card-item">
+            <div class="deadline-card-item" data-item-id="${d.id}" tabindex="-1">
                 <div class="deadline-card-top">
                     <div>
                         <span class="deadline-title">${escapeHtml(d.title)}</span>
@@ -1803,7 +1838,7 @@ function renderTasks() {
         `).join('');
 
         return `
-            <li class="${t.done ? 'task-done' : ''}">
+            <li class="${t.done ? 'task-done' : ''}" data-item-id="${t.id}" tabindex="-1">
                 <div class="task-main-row">
                     <label class="task-label">
                         <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTaskDone('${t.id}')">
@@ -2119,12 +2154,15 @@ function playBellChime() {
    SCRATCHPAD MARKDOWN + HISTORIAL + STICKY NOTE
    -------------------------------------------------------------------------- */
 function setNotesTab(tab) {
+    const sameTab = tab === currentNotesTab;
     currentNotesTab = tab;
     ['general', 'comandos', 'clases'].forEach(t => {
         document.getElementById(`tab-${t}`)?.classList.toggle('active', t === tab);
     });
     const area = document.getElementById('scratchpad');
-    if (area) area.value = appState.notes[tab] || '';
+    // Si ya estás en esta pestaña escribiendo, reescribir el valor mueve
+    // el cursor al principio en cada renderAll.
+    if (area && !(sameTab && document.activeElement === area)) area.value = appState.notes[tab] || '';
     updateScratchpadMetrics();
     if (isNotesPreviewMode) renderScratchpadPreview();
 }
@@ -2716,7 +2754,7 @@ function renderStudioSavedProjects() {
         return;
     }
     container.innerHTML = appState.studioProjects.map(p => `
-        <div class="deadline-card-item">
+        <div class="deadline-card-item" data-item-id="${p.id}" tabindex="-1">
             <div class="deadline-card-top">
                 <div>
                     <strong>${escapeHtml(p.title)}</strong>
@@ -2724,7 +2762,7 @@ function renderStudioSavedProjects() {
                 </div>
                 <div class="filter-pills-row">
                     <button type="button" class="btn-cyan btn-sm" onclick="loadSavedStudioProject('${p.id}')">Abrir</button>
-                    <button type="button" class="btn-icon" onclick="deleteSavedStudioProject('${p.id}')">🗑️</button>
+                    <button type="button" class="btn-icon" onclick="deleteSavedStudioProject('${p.id}')" title="Eliminar proyecto" aria-label="Eliminar proyecto «${escapeHtml(p.title)}»">🗑️</button>
                 </div>
             </div>
         </div>
@@ -2801,12 +2839,21 @@ function addKanbanTask() {
     renderKanban();
 }
 
+const KANBAN_STATUS_LABELS = { todo: 'Por estudiar', doing: 'En curso', done: 'Dominado' };
+
 function moveKanbanTask(id, nextStatus) {
     const item = appState.kanban.find(k => k.id === id);
     if (!item || item.status === nextStatus) return;
+    const hadFocus = Boolean(document.activeElement?.closest?.('.kanban-card'));
     item.status = nextStatus;
     saveState();
     renderKanban();
+    showToast(`«${item.title}» movido a ${KANBAN_STATUS_LABELS[nextStatus] || nextStatus}`, 'success');
+    // renderKanban reconstruye las tarjetas: sin esto el foco caía a body
+    // y con teclado había que re-tabular desde arriba tras cada movimiento.
+    if (hadFocus) {
+        document.querySelector(`.kanban-card[data-item-id="${id}"]`)?.focus({ preventScroll: true });
+    }
 }
 
 function deleteKanbanTask(id) {
@@ -2820,8 +2867,22 @@ function deleteKanbanTask(id) {
     });
 }
 
-let lastFocusedBeforeModal = null;
+// Foco de modales: se recuerda el último elemento enfocado fuera de un
+// modal (el buscador enfoca su input antes de que el observer reaccione,
+// así que guardar "el activo al abrir" perdía el disparador), el foco
+// inicial va al primer campo y no al botón ✖, y al cerrar vuelve al origen.
+let lastFocusOutsideModal = null;
+const modalTriggers = new Map();
+
+function modalFocusables(modal) {
+    return [...modal.querySelectorAll('input, select, textarea, button, a[href], [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && !el.classList.contains('is-hidden') && el.offsetParent !== null);
+}
+
 function initModalFocus() {
+    document.addEventListener('focusin', e => {
+        if (!e.target.closest?.('.modal-overlay')) lastFocusOutsideModal = e.target;
+    });
     document.querySelectorAll('.modal-overlay').forEach(modal => {
         let wasOpen = modal.style.display === 'flex';
         new MutationObserver(() => {
@@ -2829,15 +2890,15 @@ function initModalFocus() {
             if (open === wasOpen) return;
             wasOpen = open;
             if (open) {
+                modalTriggers.set(modal, lastFocusOutsideModal);
                 if (!modal.contains(document.activeElement)) {
-                    lastFocusedBeforeModal = document.activeElement;
+                    const firstField = modal.querySelector('input:not(.is-hidden), select, textarea');
+                    (firstField || modalFocusables(modal)[0])?.focus();
                 }
-                if (!modal.contains(document.activeElement)) {
-                    modal.querySelector('input, select, textarea, button')?.focus();
-                }
-            } else if (lastFocusedBeforeModal?.focus && lastFocusedBeforeModal.isConnected) {
-                lastFocusedBeforeModal.focus();
-                lastFocusedBeforeModal = null;
+            } else {
+                const trigger = modalTriggers.get(modal);
+                modalTriggers.delete(modal);
+                if (trigger?.isConnected && typeof trigger.focus === 'function') trigger.focus();
             }
         }).observe(modal, { attributes: true, attributeFilter: ['style'] });
     });
@@ -2845,11 +2906,13 @@ function initModalFocus() {
         if (e.key !== 'Tab') return;
         const open = [...document.querySelectorAll('.modal-overlay')].find(m => m.style.display === 'flex');
         if (!open) return;
-        const focusables = [...open.querySelectorAll('input, select, textarea, button, a[href]')]
-            .filter(el => !el.disabled && el.offsetParent !== null);
+        const focusables = modalFocusables(open);
         if (!focusables.length) return;
         const first = focusables[0], last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        if (!open.contains(document.activeElement)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
 }
@@ -2874,6 +2937,63 @@ function initKanbanDragAndDrop() {
             draggedKanbanId = null;
         });
     });
+}
+
+// El drag HTML5 no funciona con el dedo (iOS no lo dispara, Android es
+// irregular): en táctil se arrastra desde el asa ⠿ con Pointer Events.
+// Los botones de mover siguen siendo la vía principal y accesible.
+function initKanbanTouchDrag() {
+    let drag = null;
+    const clearHover = () => document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('kanban-drop-hover'));
+    const cleanup = () => {
+        drag?.ghost.remove();
+        drag?.card.classList.remove('dragging');
+        clearHover();
+        drag = null;
+    };
+    document.addEventListener('pointerdown', e => {
+        const handle = e.target.closest?.('[data-kanban-handle]');
+        if (!handle || e.pointerType === 'mouse') return;
+        const card = handle.closest('.kanban-card');
+        if (!card) return;
+        e.preventDefault();
+        const rect = card.getBoundingClientRect();
+        const ghost = card.cloneNode(true);
+        ghost.classList.add('kanban-drag-ghost');
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top}px`;
+        document.body.appendChild(ghost);
+        card.classList.add('dragging');
+        drag = { id: handle.dataset.kanbanHandle, card, ghost, dx: e.clientX - rect.left, dy: e.clientY - rect.top, pointerId: e.pointerId };
+        try { handle.setPointerCapture?.(e.pointerId); } catch (_) { /* sin captura */ }
+    });
+    document.addEventListener('pointermove', e => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        e.preventDefault();
+        drag.ghost.style.left = `${e.clientX - drag.dx}px`;
+        drag.ghost.style.top = `${e.clientY - drag.dy}px`;
+        drag.ghost.style.display = 'none';
+        const under = document.elementFromPoint(e.clientX, e.clientY);
+        drag.ghost.style.display = '';
+        clearHover();
+        under?.closest?.('.kanban-col[data-kanban-col]')?.classList.add('kanban-drop-hover');
+        // Autoscroll cerca de los bordes: en móvil las columnas se apilan
+        // y el destino suele quedar fuera de pantalla.
+        if (e.clientY < 70) window.scrollBy(0, -14);
+        else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+    }, { passive: false });
+    const finish = e => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        const { id } = drag;
+        drag.ghost.style.display = 'none';
+        const under = document.elementFromPoint(e.clientX, e.clientY);
+        const targetStatus = under?.closest?.('.kanban-col[data-kanban-col]')?.dataset.kanbanCol;
+        cleanup();
+        if (targetStatus) moveKanbanTask(id, targetStatus);
+    };
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', () => cleanup());
 }
 
 function handleKanbanDragStart(event, id) {
@@ -2908,19 +3028,20 @@ function renderKanban() {
             return;
         }
         listEl.innerHTML = cols[status].map(k => `
-            <div class="kanban-card" draggable="true" ondragstart="handleKanbanDragStart(event, '${k.id}')" ondragend="handleKanbanDragEnd(event)">
+            <div class="kanban-card" data-item-id="${k.id}" tabindex="-1" draggable="true" ondragstart="handleKanbanDragStart(event, '${k.id}')" ondragend="handleKanbanDragEnd(event)">
                 <div class="kanban-card-header">
                     <span class="kanban-subject-tag">${escapeHtml(k.subject)}</span>
-                    <span>${k.priority === 'high' ? '🔴' : k.priority === 'medium' ? '🟠' : '🔵'}</span>
+                    <span role="img" aria-label="Prioridad ${k.priority === 'high' ? 'alta' : k.priority === 'medium' ? 'media' : 'baja'}">${k.priority === 'high' ? '🔴' : k.priority === 'medium' ? '🟠' : '🔵'}</span>
+                    <span class="kanban-drag-handle" data-kanban-handle="${k.id}" title="Arrastra para mover (táctil)" aria-hidden="true">⠿</span>
                 </div>
                 <div>${escapeHtml(k.title)}</div>
                 <div class="kanban-card-footer">
                     <span>🍅 ${k.pomos}</span>
                     <div>
-                        ${status !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','todo')" title="Por estudiar" aria-label="Por estudiar">⬅️</button>` : ''}
-                        ${status !== 'doing' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','doing')" title="En curso" aria-label="En curso">▶️</button>` : ''}
-                        ${status !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','done')" title="Dominado" aria-label="Dominado">✅</button>` : ''}
-                        <button type="button" class="btn-icon" onclick="deleteKanbanTask('${k.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
+                        ${status !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','todo')" title="Mover a Por estudiar" aria-label="Mover «${escapeHtml(k.title)}» a Por estudiar">⬅️</button>` : ''}
+                        ${status !== 'doing' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','doing')" title="Mover a En curso" aria-label="Mover «${escapeHtml(k.title)}» a En curso">▶️</button>` : ''}
+                        ${status !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','done')" title="Mover a Dominado" aria-label="Mover «${escapeHtml(k.title)}» a Dominado">✅</button>` : ''}
+                        <button type="button" class="btn-icon" onclick="deleteKanbanTask('${k.id}')" title="Eliminar" aria-label="Eliminar «${escapeHtml(k.title)}»">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -3025,12 +3146,12 @@ function renderGrades() {
         }
 
         return `
-            <div class="grade-subject-card">
+            <div class="grade-subject-card" data-item-id="${subj.id}" tabindex="-1">
                 <div class="grade-subj-header">
                     <span><strong>${escapeHtml(subj.name)}</strong> (${subj.credits}h · Obj: ${subj.target})</span>
                     <div class="filter-pills-row">
                         <span class="grade-subj-score ${!subj.items.length ? '' : currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${subj.items.length ? currentAvg.toFixed(2) : 'Sin notas'}</span>
-                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${subj.id}')">🗑️</button>
+                        <button type="button" class="btn-icon" onclick="deleteGradeSubject('${subj.id}')" title="Eliminar asignatura" aria-label="Eliminar asignatura «${escapeHtml(subj.name)}»">🗑️</button>
                     </div>
                 </div>
                 <div class="grade-progress-bar-bg"><div class="grade-progress-bar-fill" style="width:${Math.min(100, totalWeight)}%"></div></div>
@@ -3209,7 +3330,7 @@ function renderBugLogs() {
         return;
     }
     container.innerHTML = filtered.map(b => `
-        <div class="hub-item-card">
+        <div class="hub-item-card" data-item-id="${b.id}" tabindex="-1">
             <div class="deadline-card-top">
                 <span><strong>[${escapeHtml(b.subject)}]</strong> ${escapeHtml(b.error)}</span>
                 <button type="button" class="btn-icon" onclick="deleteBugLog('${b.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
@@ -3258,7 +3379,7 @@ function renderDoubts() {
         return;
     }
     container.innerHTML = appState.doubts.map(d => `
-        <div class="hub-item-card">
+        <div class="hub-item-card" data-item-id="${d.id}" tabindex="-1">
             <div class="deadline-card-top">
                 <span style="${d.resolved ? 'text-decoration:line-through;opacity:0.6' : ''}"><strong>[${escapeHtml(d.subj)}]</strong> ${escapeHtml(d.text)}</span>
                 <div class="filter-pills-row">
@@ -3348,12 +3469,12 @@ function renderTeamProjects() {
     container.innerHTML = appState.teamProjects.map(p => {
         const safeRepo = normalizeExternalUrl(p.repo);
         return `
-            <div class="hub-item-card">
+            <div class="hub-item-card" data-item-id="${p.id}" tabindex="-1">
                 <div class="deadline-card-top">
                     <strong>${escapeHtml(p.name)}</strong>
                     <div class="filter-pills-row">
                         ${safeRepo ? `<a href="${escapeHtml(safeRepo)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">Repo ↗</a>` : ''}
-                        <button type="button" class="btn-icon" onclick="deleteTeamProject('${p.id}')">🗑️</button>
+                        <button type="button" class="btn-icon" onclick="deleteTeamProject('${p.id}')" title="Eliminar proyecto" aria-label="Eliminar proyecto «${escapeHtml(p.name)}»">🗑️</button>
                     </div>
                 </div>
                 <div class="mono-muted">✅ Funciona: ${escapeHtml(p.working)}</div>
@@ -3725,13 +3846,13 @@ function renderServers() {
     }
     list.innerHTML = filtered.map(s => {
         return `
-            <li>
+            <li data-item-id="${s.id}" tabindex="-1">
                 <div>
                     <strong>${escapeHtml(s.name)}</strong> · <span class="snippet-cmd-text">${escapeHtml(s.creds)}@${escapeHtml(s.ip)}:${escapeHtml(s.port)}</span>
                     <div class="mono-muted">Registros: ${escapeHtml(s.logs)}</div>
                 </div>
                 <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="copyServerSsh('${s.id}')" title="Copiar comando SSH" aria-label="Copiar comando SSH" aria-label="Copiar comando SSH">SSH</button>
+                    <button type="button" class="btn-cyan btn-sm" onclick="copyServerSsh('${s.id}')" title="Copiar comando SSH" aria-label="Copiar comando SSH">SSH</button>
                     <button type="button" class="btn-ghost btn-sm" onclick="copyServerLogs('${s.id}')" title="Copiar ruta de registros" aria-label="Copiar ruta de registros">📂</button>
                     <button type="button" class="btn-icon" onclick="deleteServer('${s.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                 </div>
@@ -3837,7 +3958,7 @@ function renderSnippets() {
             .replace(/\{\{IP\}\}/g, ip)
             .replace(/\{\{PORT\}\}/g, port);
         return `
-            <div class="snippet-box">
+            <div class="snippet-box" data-item-id="${s.id}" tabindex="-1">
                 <div>
                     <div class="mono-muted">[${escapeHtml(s.cat)}] ${escapeHtml(s.title)}</div>
                     <div class="snippet-cmd-text">${escapeHtml(resolved)}</div>
@@ -3887,9 +4008,9 @@ function renderBookmarks() {
         const safeUrl = normalizeExternalUrl(b.url);
         if (!safeUrl) return '';
         return `
-            <li>
+            <li data-item-id="${b.id}" tabindex="-1">
                 <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="footer-link-cyan">🔗 ${escapeHtml(b.name)}</a>
-                <button type="button" class="btn-icon" onclick="deleteBookmark('${b.id}')">🗑️</button>
+                <button type="button" class="btn-icon" onclick="deleteBookmark('${b.id}')" title="Eliminar enlace" aria-label="Eliminar enlace «${escapeHtml(b.name)}»">🗑️</button>
             </li>
         `;
     }).join('');
@@ -3899,6 +4020,7 @@ function renderBookmarks() {
    MODALES: BUSCADOR GLOBAL, EDICIÓN RÁPIDA, SNAPSHOTS, RESUMEN Y ATAJOS
    -------------------------------------------------------------------------- */
 function openGlobalSearch() {
+    cachedSearchItems = null;
     const modal = document.getElementById('global-search-modal');
     modal.style.display = 'flex';
     const input = document.getElementById('global-search-input');
@@ -3912,45 +4034,178 @@ function closeGlobalSearch() {
 }
 
 let globalSearchSelected = 0;
-function filterGlobalSearch() {
-    const q = (document.getElementById('global-search-input')?.value || '').toLowerCase();
-    const resultsEl = document.getElementById('global-search-results');
-    if (!resultsEl) return;
+let lastSearchMatches = [];
+let cachedSearchItems = null;
 
+// Sin acentos ni mayúsculas: «programacion» encuentra «Programación».
+function normalizeSearchText(value) {
+    return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+const scheduleGlobalSearch = createDebouncer(() => filterGlobalSearch(), 90);
+
+function buildSearchItems() {
     const items = [];
-    appState.tasks.forEach(t => items.push({ type: 'Tarea', title: t.text, ws: 'cockpit' }));
-    appState.deliveries.forEach(d => items.push({ type: 'Entrega', title: `${d.title} (${d.subject})`, ws: 'cockpit' }));
-    appState.schedule.forEach(c => items.push({ type: 'Clase', title: `${c.subject} ${c.start}-${c.end}`, ws: 'cockpit' }));
+    const push = item => items.push({ ...item, haystack: normalizeSearchText(`${item.type} ${item.title} ${item.context || ''} ${item.search || ''}`) });
+    appState.tasks.forEach(t => push({
+        type: 'Tarea', title: t.text, ws: 'cockpit', card: 'card-tasks', id: t.id,
+        context: [t.date ? formatDateEs(t.date) : '', t.done ? 'Hecha' : 'Pendiente',
+            { high: 'Prioridad alta', medium: 'Prioridad media', low: 'Prioridad baja' }[t.priority] || ''].filter(Boolean).join(' · '),
+        search: (t.subtasks || []).map(st => st.text).join(' '), done: t.done
+    }));
+    appState.deliveries.forEach(d => push({
+        type: d.type || 'Entrega', title: d.title, ws: 'cockpit', card: 'card-deliveries', id: d.id,
+        context: [d.subject, formatDateTimeEs(d.datetime), d.done ? 'Entregada' : 'Pendiente'].filter(Boolean).join(' · '),
+        done: d.done
+    }));
+    const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    appState.schedule.forEach(c => push({
+        type: 'Clase', title: c.subject, ws: 'cockpit', card: 'card-schedule',
+        context: [dayNames[c.day] || '', `${c.start}-${c.end}`, c.room || ''].filter(Boolean).join(' · ')
+    }));
     [['general', 'General'], ['comandos', 'Comandos'], ['clases', 'Clases']].forEach(([key, label]) => {
         const content = appState.notes[key] || '';
         if (!content.trim()) return;
-        items.push({ type: 'Nota', title: `${label}: ${content.split('\n').find(l => l.trim()) || ''}`, ws: 'cockpit', search: content });
+        push({
+            type: 'Nota', title: `Notas · ${label}`, ws: 'cockpit', card: 'card-notes', noteTab: key,
+            context: (content.split('\n').find(l => l.trim()) || '').replace(/^#+\s*/, '').slice(0, 80),
+            search: content
+        });
     });
-    appState.kanban.forEach(k => items.push({ type: 'Tablero', title: `${k.title} (${k.subject})`, ws: 'academy' }));
-    appState.flashcards.forEach(f => items.push({ type: 'Tarjeta', title: f.question, ws: 'academy' }));
-    appState.grades.forEach(g => items.push({ type: 'Asignatura', title: g.name, ws: 'academy' }));
-    appState.doubts.forEach(d => items.push({ type: 'Duda', title: d.text, ws: 'academy' }));
-    appState.bugLogs.forEach(b => items.push({ type: 'Error', title: b.error, ws: 'academy' }));
-    appState.teamProjects.forEach(p => items.push({ type: 'Proyecto', title: p.name, ws: 'academy' }));
-    appState.studioProjects.forEach(p => items.push({ type: 'Estudio', title: p.title, ws: 'studio' }));
-    appState.servers.forEach(s => items.push({ type: 'Servidor', title: `${s.name} (${s.ip})`, ws: 'devlab' }));
-    appState.customSnippets.forEach(s => items.push({ type: 'Fragmento', title: s.title, ws: 'devlab' }));
-    appState.bookmarks.forEach(b => items.push({ type: 'Enlace', title: b.name, ws: 'devlab' }));
+    if ((appState.stickyNote || '').trim()) push({
+        type: 'Nota rápida', title: appState.stickyNote.split('\n')[0], ws: 'cockpit', card: 'card-notes',
+        search: appState.stickyNote
+    });
+    appState.kanban.forEach(k => push({
+        type: 'Tablero', title: k.title, ws: 'academy', card: 'card-kanban', id: k.id,
+        context: [k.subject, KANBAN_STATUS_LABELS[k.status] || k.status].filter(Boolean).join(' · '),
+        done: k.status === 'done'
+    }));
+    appState.flashcards.forEach(f => push({
+        type: 'Tarjeta', title: f.question, ws: 'academy', card: 'card-study-hub', id: f.id, hubTab: 'flashcards',
+        context: [f.subject, f.mastered ? 'Dominada' : 'Pendiente'].filter(Boolean).join(' · '),
+        search: f.answer, done: f.mastered
+    }));
+    appState.grades.forEach(g => push({
+        type: 'Asignatura', title: g.name, ws: 'academy', card: 'card-grades', id: g.id,
+        context: g.items.length ? `${g.items.length} pruebas` : 'Sin notas todavía',
+        search: g.items.map(it => it.title).join(' ')
+    }));
+    appState.doubts.forEach(d => push({
+        type: 'Duda', title: d.text, ws: 'academy', card: 'card-study-hub', id: d.id, hubTab: 'doubts',
+        context: [d.subj, d.resolved ? 'Resuelta' : 'Pendiente'].filter(Boolean).join(' · '), done: d.resolved
+    }));
+    appState.bugLogs.forEach(b => push({
+        type: 'Error', title: b.error, ws: 'academy', card: 'card-study-hub', id: b.id, hubTab: 'bugs',
+        context: b.subject, search: `${b.cause} ${b.fix}`
+    }));
+    appState.teamProjects.forEach(pr => push({
+        type: 'Proyecto', title: pr.name, ws: 'academy', card: 'card-projects', id: pr.id,
+        context: pr.pending ? `Pendiente: ${pr.pending}` : '', search: `${pr.working} ${pr.pending} ${pr.repo}`
+    }));
+    appState.studioProjects.forEach(pr => push({
+        type: 'Estudio', title: pr.title, ws: 'studio', id: pr.id, context: pr.updatedAt || ''
+    }));
+    appState.servers.forEach(sv => push({
+        type: 'Servidor', title: sv.name, ws: 'devlab', card: 'card-servers', id: sv.id,
+        context: `${sv.ip}:${sv.port}`, search: sv.logs
+    }));
+    appState.customSnippets.forEach(sn => push({
+        type: 'Fragmento', title: sn.title, ws: 'devlab', card: 'card-snippets', id: sn.id,
+        context: sn.cat, search: sn.cmd
+    }));
+    appState.bookmarks.forEach(b => push({
+        type: 'Enlace', title: b.name, ws: 'devlab', card: 'card-bookmarks', id: b.id, context: b.url
+    }));
+    appState.infraChangelog.forEach(entry => push({
+        type: 'Registro', title: entry.text, ws: 'devlab', card: 'card-servers', context: entry.date || ''
+    }));
+    return items;
+}
 
-    const matches = items.filter(it =>
-        it.title.toLowerCase().includes(q) || it.type.toLowerCase().includes(q) ||
-        (it.search || '').toLowerCase().includes(q)).slice(0, 15);
+function filterGlobalSearch() {
+    const rawQuery = document.getElementById('global-search-input')?.value || '';
+    const q = normalizeSearchText(rawQuery);
+    const resultsEl = document.getElementById('global-search-results');
+    if (!resultsEl) return;
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = [];
+    // El índice (con notas completas normalizadas) se construye una vez
+    // por apertura del buscador, no en cada tecla.
+    if (!cachedSearchItems) cachedSearchItems = buildSearchItems();
+    for (const item of cachedSearchItems) {
+        if (tokens.length && !tokens.every(tok => item.haystack.includes(tok))) continue;
+        const titleNorm = normalizeSearchText(item.title);
+        let score = 0;
+        if (q && titleNorm.startsWith(q)) score += 4;
+        else if (q && titleNorm.includes(q)) score += 2;
+        if (item.done) score -= 1;
+        scored.push({ item, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const total = scored.length;
+    lastSearchMatches = scored.slice(0, 20).map(entry => entry.item);
     globalSearchSelected = 0;
-    if (!matches.length) {
-        resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(q)}".</li>`;
+    if (!lastSearchMatches.length) {
+        resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(rawQuery)}". Prueba sin acentos o con otra palabra.</li>`;
         return;
     }
-    resultsEl.innerHTML = matches.map((m, idx) => `
-        <li class="search-result-item ${idx === 0 ? 'selected' : ''}" onclick="switchWorkspace('${m.ws}'); closeGlobalSearch();">
-            <span><strong>[${m.type}]</strong> ${escapeHtml(m.title)}</span>
-            <span class="badge-version">${{ cockpit: 'Panel', studio: 'Estudio', academy: 'Academia', devlab: 'Laboratorio', fonts: 'Fuentes' }[m.ws] || m.ws}</span>
+    const wsLabels = { cockpit: 'Panel', studio: 'Estudio', academy: 'Academia', devlab: 'Laboratorio', fonts: 'Fuentes' };
+    resultsEl.innerHTML = lastSearchMatches.map((m, idx) => `
+        <li class="search-result-item ${idx === 0 ? 'selected' : ''}" role="option" aria-selected="${idx === 0}"
+            onclick="goToSearchResult(${idx})" onmouseenter="selectSearchResult(${idx})">
+            <span class="search-result-main"><strong>[${escapeHtml(m.type)}]</strong> ${escapeHtml(m.title)}
+            ${m.context ? `<span class="search-result-context">${escapeHtml(m.context)}</span>` : ''}</span>
+            <span class="badge-version">${wsLabels[m.ws] || m.ws}</span>
         </li>
-    `).join('');
+    `).join('') + (total > lastSearchMatches.length
+        ? `<li class="mono-muted search-result-more">Mostrando ${lastSearchMatches.length} de ${total}. Escribe más para afinar.</li>`
+        : '');
+}
+
+function selectSearchResult(idx) {
+    globalSearchSelected = idx;
+    document.querySelectorAll('#global-search-results .search-result-item').forEach((el, i) => {
+        el.classList.toggle('selected', i === idx);
+        el.setAttribute('aria-selected', String(i === idx));
+    });
+}
+
+// Aterriza en el elemento exacto: cambia de workspace, quita el filtro o
+// pestaña que lo oculte, desplaza hasta él y lo resalta un momento.
+function goToSearchResult(idx) {
+    const m = lastSearchMatches[idx];
+    if (!m) return;
+    closeGlobalSearch();
+    if (m.card) document.getElementById(m.card)?.classList.remove('hidden-card');
+    if (m.type === 'Tarea') { setTaskFilter('all'); setTaskBlockFilter('all'); }
+    if (m.card === 'card-deliveries') setDeliveriesFilter('all');
+    if (m.card === 'card-kanban' && examCramOnly) {
+        examCramOnly = false;
+        document.getElementById('btn-exam-cram-mode')?.classList.remove('active');
+        document.getElementById('btn-exam-cram-mode')?.setAttribute('aria-pressed', 'false');
+        renderKanban();
+    }
+    if (m.noteTab) setNotesTab(m.noteTab);
+    if (m.hubTab) setStudyHubTab(m.hubTab);
+    if (m.type === 'Tarjeta') {
+        const subjectFilter = document.getElementById('fc-filter-subject');
+        if (subjectFilter) subjectFilter.value = 'all';
+        const unmastered = document.getElementById('fc-unmastered-only');
+        if (unmastered) unmastered.checked = false;
+        const deck = getFilteredFlashcards();
+        const pos = deck.findIndex(f => f.id === m.id);
+        if (pos >= 0) { currentFlashcardIndex = pos; currentFlashcardFlipped = false; renderFlashcards(); }
+    }
+    switchWorkspace(m.ws);
+    const target = (m.id && document.querySelector(`#ws-${m.ws} [data-item-id="${m.id}"]`))
+        || (m.card && document.getElementById(m.card));
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('search-highlight');
+    setTimeout(() => target.classList.remove('search-highlight'), 2200);
+    if (target.hasAttribute('tabindex')) target.focus({ preventScroll: true });
 }
 
 function handleGlobalSearchKeydown(event) {
@@ -3959,12 +4214,11 @@ function handleGlobalSearchKeydown(event) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         if (!items.length) return;
-        globalSearchSelected = (globalSearchSelected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-        items.forEach((el, i) => el.classList.toggle('selected', i === globalSearchSelected));
+        selectSearchResult((globalSearchSelected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length);
         items[globalSearchSelected].scrollIntoView?.({ block: 'nearest' });
     }
     if (event.key === 'Enter') {
-        items[globalSearchSelected]?.click();
+        goToSearchResult(globalSearchSelected);
     }
 }
 
@@ -4186,19 +4440,55 @@ function closeAllOpenModals() {
 }
 
 /* Exportar / Importar / Vaciar */
+const LAST_EXPORT_KEY = 'devworkspace_last_export_at';
+const BACKUP_REMIND_DISMISSED_KEY = 'devworkspace_backup_remind_dismissed_at';
+
 function exportData() {
-    const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+    // La copia incluye también las copias locales (snapshots), que viven
+    // fuera del estado: sin esto, exportar/importar las perdía.
+    const payload = { ...appState, _snapshots: readSnapshots() };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `devworkspace-backup-${getMadridDateKey(nowDate())}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try { localStorage.setItem(LAST_EXPORT_KEY, String(nowMs())); } catch (_) { /* sin persistencia */ }
+    showToast('Copia exportada. Guárdala donde no la pierdas.', 'success');
+}
+
+// Recordatorio suave de copia: solo si hay datos de verdad y hace más de
+// dos semanas que no exporta (o nunca). Descartable una semana.
+function maybeRemindBackup() {
+    const itemCount = appState.tasks.length + appState.deliveries.length + appState.kanban.length
+        + appState.flashcards.length + appState.studioProjects.length + appState.schedule.length;
+    const notesChars = Object.values(appState.notes).join('').length + (appState.stickyNote || '').length;
+    if (itemCount < 10 && notesChars < 2000) return;
+    let lastExport = 0, dismissed = 0;
+    try {
+        lastExport = Number(localStorage.getItem(LAST_EXPORT_KEY)) || 0;
+        dismissed = Number(localStorage.getItem(BACKUP_REMIND_DISMISSED_KEY)) || 0;
+    } catch (_) { return; }
+    const now = nowMs();
+    if (now - dismissed < 7 * 86400000) return;
+    if (lastExport && now - lastExport < 14 * 86400000) return;
+    const message = lastExport
+        ? `Hace ${Math.floor((now - lastExport) / 86400000)} días que no exportas una copia de tu espacio.`
+        : 'Tus datos viven solo en este dispositivo. Exporta una copia por si se borra el navegador.';
+    showToast(message, 'info', 'Exportar copia', exportData, 'Ahora no', () => {
+        try { localStorage.setItem(BACKUP_REMIND_DISMISSED_KEY, String(nowMs())); } catch (_) { /* nada */ }
+    });
 }
 
 function importData(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+        showToast('Ese archivo es demasiado grande para ser una copia de DevWorkspace', 'error');
+        event.target.value = '';
+        return;
+    }
     const reader = new FileReader();
     reader.onload = e => {
         try {
@@ -4214,6 +4504,8 @@ function importData(event) {
                 showToast('Sin espacio para el copia de seguridad: no se ha importado nada', 'error');
                 return;
             }
+            const importedSnapshots = Array.isArray(parsed._snapshots) ? parsed._snapshots : null;
+            delete parsed._snapshots;
             const previous = appState;
             appState = normalizeLoadedState(mergeState(cloneState(defaultState), parsed));
             studioAutoRunSuppressed = true;
@@ -4225,6 +4517,14 @@ function importData(event) {
                 throw renderErr;
             }
             saveState();
+            if (importedSnapshots) {
+                try {
+                    const merged = [...importedSnapshots, ...readSnapshots()]
+                        .filter(snap => snap && typeof snap.data === 'string')
+                        .slice(0, 12);
+                    localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(merged));
+                } catch (_) { /* las copias importadas no caben: el estado sí entró */ }
+            }
             registerUndo('Copia importada', () => { appState = previous; });
             showToast('Copia importada correctamente', 'success');
         } catch (_) {
@@ -4512,14 +4812,28 @@ async function logoutUser() {
 }
 
 /* PWA Install Prompt & Service Worker Update */
+const isStandaloneApp = () => window.matchMedia?.('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+
 window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
+    // Ya instalada (abierta como app): el botón no pinta nada.
+    if (isStandaloneApp()) return;
     deferredInstallPrompt = e;
     document.getElementById('app-install-button')?.classList.remove('is-hidden');
 });
 
+window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    document.getElementById('app-install-button')?.classList.add('is-hidden');
+    showToast('DevWorkspace instalada. Ya la tienes como app.', 'success');
+});
+
 async function installApp() {
-    if (!deferredInstallPrompt) return;
+    if (!deferredInstallPrompt) {
+        showToast('Este navegador no ofrece instalarla ahora. En el móvil: menú ⋮ → «Añadir a pantalla de inicio».', 'info');
+        return;
+    }
     deferredInstallPrompt.prompt();
     await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
@@ -4535,49 +4849,71 @@ function applyServiceWorkerUpdate() {
 /* --------------------------------------------------------------------------
    RENDERIZADO GLOBAL E INICIALIZACIÓN
    -------------------------------------------------------------------------- */
-function renderAll() {
-    applyTheme(appState.theme, { save: false });
-    applyDensityMode();
-    applyAllAppearance();
-    renderScheduleWidget();
-    renderDeliveries();
-    renderTasks();
-    renderPomodoroTaskSelect();
-    updateStudyStats();
-    setNotesTab(currentNotesTab);
+const ALL_WORKSPACES = ['cockpit', 'studio', 'academy', 'devlab', 'fonts'];
+let dirtyWorkspaces = new Set(ALL_WORKSPACES);
 
-    const stickyEl = document.getElementById('sticky-note-input');
-    if (stickyEl && document.activeElement !== stickyEl) {
-        stickyEl.value = appState.stickyNote || '';
+// Pinta solo las tarjetas de un workspace. renderAll marca todos como
+// pendientes y pinta el visible; al cambiar de pestaña se pinta el suyo.
+function renderWorkspace(wsName) {
+    dirtyWorkspaces.delete(wsName);
+    if (wsName === 'cockpit') {
+        renderScheduleWidget();
+        renderDeliveries();
+        renderTasks();
+        renderPomodoroTaskSelect();
+        updateStudyStats();
+        setNotesTab(currentNotesTab);
+        const stickyEl = document.getElementById('sticky-note-input');
+        if (stickyEl && document.activeElement !== stickyEl) {
+            stickyEl.value = appState.stickyNote || '';
+        }
+    } else if (wsName === 'studio') {
+        syncStudioInputsFromState();
+        renderStudioSavedProjects();
+        renderStudioConsole();
+    } else if (wsName === 'academy') {
+        renderKanban();
+        renderGrades();
+        renderFlashcards();
+        renderBugLogs();
+        renderDoubts();
+        renderTeamProjects();
+    } else if (wsName === 'devlab') {
+        renderServers();
+        renderInfraChangelog();
+        renderSnippets();
+        renderBookmarks();
+        updateChmodCalc();
+        explainCronExpr();
     }
+    // 'fonts' no tiene listas que pintar: tema y apariencia van en renderAll.
+}
 
+function syncStudioInputsFromState() {
     const titleEl = document.getElementById('studio-project-title');
     const htmlEl = document.getElementById('code-html');
     const cssEl = document.getElementById('code-css');
     const jsEl = document.getElementById('code-js');
-
     if (titleEl && document.activeElement !== titleEl) titleEl.value = appState.studioCurrent.title || 'Mi Proyecto Web';
     if (htmlEl && document.activeElement !== htmlEl) htmlEl.value = appState.studioCurrent.html || '';
     if (cssEl && document.activeElement !== cssEl) cssEl.value = appState.studioCurrent.css || '';
     if (jsEl && document.activeElement !== jsEl) jsEl.value = appState.studioCurrent.js || '';
+}
 
-    renderStudioSavedProjects();
-    renderStudioConsole();
-    renderKanban();
-    renderGrades();
-    renderFlashcards();
-    renderBugLogs();
-    renderDoubts();
-    renderTeamProjects();
-    renderServers();
-    renderInfraChangelog();
-    renderSnippets();
-    renderBookmarks();
-    updateChmodCalc();
-    explainCronExpr();
+function renderAll() {
+    applyTheme(appState.theme, { save: false });
+    applyDensityMode();
+    applyAllAppearance();
+    // Aunque Studio esté oculto: markStudioClean() lee estos inputs al
+    // arrancar y no debe encontrárselos vacíos.
+    syncStudioInputsFromState();
+    dirtyWorkspaces = new Set(ALL_WORKSPACES);
+    renderWorkspace(appState.activeWorkspace || 'cockpit');
     fetchLocalWeather();
     switchWorkspace(appState.activeWorkspace || 'cockpit');
 }
+
+let lastOnlineState = null;
 
 function updateConnectionStatus() {
     const badge = document.getElementById('connection-status');
@@ -4586,6 +4922,13 @@ function updateConnectionStatus() {
     badge.textContent = online ? '🟢 En línea' : '🟡 Sin conexión';
     badge.classList.toggle('connection-online', online);
     badge.classList.toggle('connection-offline', !online);
+    // Aviso claro al perder/recuperar conexión (no en la carga si hay red):
+    // sin conexión la app sigue con los datos guardados en el dispositivo.
+    if (lastOnlineState !== online) {
+        if (!online) showToast('Sin conexión. Sigues trabajando con tus datos guardados en este dispositivo.', 'info');
+        else if (lastOnlineState === false) showToast('Conexión recuperada.', 'success');
+        lastOnlineState = online;
+    }
     if (online && currentCloudUser && pendingCloudUpload) {
         pushCloudState(currentCloudUser.uid);
     } else if (!online && currentCloudUser) {
@@ -4603,6 +4946,13 @@ document.addEventListener('DOMContentLoaded', () => {
     updateNotificationButton();
     initModalFocus();
     initKanbanDragAndDrop();
+    initKanbanTouchDrag();
+    setTimeout(maybeRemindBackup, 1500);
+    window.addEventListener('beforeunload', flushPendingSave);
+    window.addEventListener('pagehide', flushPendingSave);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushPendingSave();
+    });
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
@@ -4656,12 +5006,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('scratchpad')?.addEventListener('input', e => {
         appState.notes[currentNotesTab] = e.target.value;
         updateScratchpadMetrics();
-        saveState();
+        saveStateSoon();
     });
 
     document.getElementById('sticky-note-input')?.addEventListener('input', e => {
         appState.stickyNote = e.target.value;
-        saveState();
+        saveStateSoon();
     });
 
     /* Listeners en vivo de Live Code Studio */
@@ -4675,7 +5025,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById(id)?.addEventListener('input', () => {
             syncStudioStateFromInputs();
             updateStudioEditorMetrics();
-            saveState();
+            saveStateSoon();
             scheduleStudioAutoRun();
         });
     });
@@ -4691,7 +5041,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 el.value = el.value.substring(0, start) + '  ' + el.value.substring(end);
                 el.selectionStart = el.selectionEnd = start + 2;
                 syncStudioStateFromInputs();
-                saveState();
+                saveStateSoon();
             }
         });
     });
@@ -4773,6 +5123,9 @@ Object.assign(window, {
     openGlobalSearch,
     closeGlobalSearch,
     filterGlobalSearch,
+    scheduleGlobalSearch,
+    goToSearchResult,
+    selectSearchResult,
     handleGlobalSearchKeydown,
     openShortcutsModal,
     closeShortcutsModal,
