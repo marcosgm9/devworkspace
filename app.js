@@ -3,6 +3,9 @@ import {
     createDebouncer,
     getMadridDateKey,
     getMadridClock,
+    getClassStatus,
+    formatCountdown,
+    formatDurationEs,
     calculateSubnet as computeSubnetInfo,
     getNextRepeatDate,
     normalizeExternalUrl,
@@ -23,7 +26,7 @@ import {
 } from './core.js';
 
 /* ==========================================================================
-   DEVWORKSPACE v8.2 · INFORMATIC EDITION ENGINE
+   DEVWORKSPACE v8.3 · INFORMATIC EDITION ENGINE
    Arquitectura modular, limpia y compatible con LocalStorage + Firebase
    ========================================================================== */
 
@@ -921,9 +924,10 @@ function renderTodayPanel() {
         ? ['<li class="today-empty">Sin horario configurado todavía.</li>']
         : active
             ? [`<li>🟢 Ahora: <strong>${escapeHtml(active.subject)}</strong> hasta ${escapeHtml(active.end)}</li>`,
+               `<li>⏱️ Tiempo de clase restante: <strong data-class-remaining>${escapeHtml(formatCountdown(getClassStatus(appState.schedule, clock).remainingSec))}</strong></li>`,
                next ? `<li>⏭️ Después: ${escapeHtml(next.subject)} a las ${escapeHtml(next.start)}</li>` : '<li class="today-empty">Es la última clase de hoy.</li>']
             : next
-                ? [`<li>⏳ Próxima: <strong>${escapeHtml(next.subject)}</strong> a las ${escapeHtml(next.start)}</li>`]
+                ? [`<li>⏳ Próxima: <strong>${escapeHtml(next.subject)}</strong> a las ${escapeHtml(next.start)} · en <strong data-class-until-next>${escapeHtml(formatCountdown(getClassStatus(appState.schedule, clock).untilNextSec))}</strong></li>`]
                 : [todayClasses.length ? '<li>✅ Clases de hoy terminadas.</li>' : '<li>🎉 Hoy no tienes clases.</li>'];
 
     const pendingDeliveries = appState.deliveries.filter(d => !d.done && d.datetime);
@@ -959,12 +963,36 @@ function renderTodayPanel() {
         `<li>🔥 Racha de estudio: ${escapeHtml(document.getElementById('stat-streak')?.textContent || '0d')}</li>`
     ];
 
+
+    // Agenda unificada próximos 7 días: entregas, tareas con fecha y
+    // primera clase de cada día, ordenada y sin duplicar lo de hoy.
+    const agendaItems = [];
+    pendingDeliveries.forEach(d => {
+        const key = d.datetime.slice(0, 10);
+        if (key > todayKey && key <= weekKey) agendaItems.push({ key, time: d.datetime.slice(11, 16), icon: d.type === 'Examen' ? '📝' : '📌', text: `${d.title} (${d.subject})` });
+    });
+    openTasks.forEach(t => {
+        if (t.date && t.date > todayKey && t.date <= weekKey) agendaItems.push({ key: t.date, time: '23:59', icon: '✅', text: t.text });
+    });
+    for (let offset = 1; offset <= 7; offset++) {
+        const key = madridDateKeyPlus(offset);
+        const weekday = new Date(Date.UTC(...key.split('-').map((v, i) => i === 1 ? v - 1 : +v))).getUTCDay();
+        const dayClasses = appState.schedule.filter(c => Number(c.day) === weekday)
+            .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
+        if (dayClasses.length) agendaItems.push({ key, time: dayClasses[0].start, icon: '📅', text: `${dayClasses.length} clases · primera ${dayClasses[0].subject} ${dayClasses[0].start}` });
+    }
+    agendaItems.sort((a, b) => (a.key + a.time).localeCompare(b.key + b.time));
+    const agendaLines = agendaItems.slice(0, 8).map(i =>
+        `<li>${i.icon} ${escapeHtml(formatDateEs(i.key))} ${escapeHtml(i.time)}: ${escapeHtml(i.text)}</li>`);
+    if (!agendaLines.length) agendaLines.push('<li class="today-empty">Semana despejada. 🎉</li>');
+
     const block = (title, lines) => `<div class="today-block"><h3>${title}</h3><ul>${lines.join('')}</ul></div>`;
     box.innerHTML = `<div class="today-grid">
         ${block('📅 Clases', classLines)}
         ${block('⏳ Entregas y exámenes', deliveryLines)}
         ${block('✅ Tareas', taskLines)}
         ${block('📚 Estudio', studyLines)}
+        ${block('🗓️ Agenda · próximos 7 días', agendaLines)}
     </div>
     <div class="today-actions">
         <button type="button" class="btn-green btn-sm" onclick="openQuickCapture('task')">✚ Tarea</button>
@@ -1490,24 +1518,25 @@ function renderScheduleWidget() {
         return;
     }
 
-    const activeClass = todayClasses.find(c => currentMins >= parseMinutes(c.start) && currentMins < parseMinutes(c.end));
-    const nextClass = todayClasses.find(c => parseMinutes(c.start) > currentMins);
+    const status = getClassStatus(appState.schedule, madridClock);
+    const activeClass = status.active;
+    const nextClass = status.next;
+    const daySummary = `<div class="sch-detail">Hoy: ${status.doneToday}/${todayClasses.length} clases hechas · quedan ${escapeHtml(formatDurationEs(status.dayRemainingSec))} de clase</div>`;
 
     if (activeClass) {
-        const s = parseMinutes(activeClass.start);
-        const e = parseMinutes(activeClass.end);
-        const pct = Math.min(100, Math.max(0, Math.round(((currentMins - s) / Math.max(1, e - s)) * 100)));
-        const left = e - currentMins;
         container.innerHTML = `
             <div class="sch-status">🟢 En clase: <strong>${escapeHtml(activeClass.subject)}</strong> <span class="badge-version">${escapeHtml(activeClass.room || 'Aula')}</span></div>
-            <div class="sch-detail">${escapeHtml(activeClass.start)} - ${escapeHtml(activeClass.end)} · Quedan ${left} min (${pct}%) ${nextClass ? `· Siguiente: ${escapeHtml(nextClass.subject)} (${escapeHtml(nextClass.start)})` : ''}</div>
-            <div class="sch-progress-track"><div class="sch-progress-fill" style="width:${pct}%"></div></div>
+            <div class="sch-countdown"><span class="sch-countdown-label">Tiempo de clase restante</span><span class="sch-countdown-value" data-class-remaining role="timer" aria-label="Tiempo de clase restante">${escapeHtml(formatCountdown(status.remainingSec))}</span></div>
+            <div class="sch-detail">${escapeHtml(activeClass.start)} - ${escapeHtml(activeClass.end)} · <span data-class-pct>${Math.round(status.pct)}%</span> de la clase ${nextClass ? `· Siguiente: ${escapeHtml(nextClass.subject)} (${escapeHtml(nextClass.start)})` : '· Última de hoy'}</div>
+            <div class="sch-progress-track"><div class="sch-progress-fill" data-class-progress style="width:${status.pct.toFixed(1)}%"></div></div>
+            ${daySummary}
         `;
     } else if (nextClass) {
-        const wait = parseMinutes(nextClass.start) - currentMins;
         container.innerHTML = `
             <div class="sch-status">⏳ Próxima clase: <strong>${escapeHtml(nextClass.subject)}</strong> a las ${escapeHtml(nextClass.start)}</div>
-            <div class="sch-detail">Empieza en ${wait} min · Aula: ${escapeHtml(nextClass.room || '-')}</div>
+            <div class="sch-countdown"><span class="sch-countdown-label">Empieza en</span><span class="sch-countdown-value" data-class-until-next role="timer" aria-label="Tiempo hasta la próxima clase">${escapeHtml(formatCountdown(status.untilNextSec))}</span></div>
+            <div class="sch-detail">Aula: ${escapeHtml(nextClass.room || '-')} · ${escapeHtml(nextClass.start)} - ${escapeHtml(nextClass.end)}</div>
+            ${daySummary}
         `;
     } else {
         container.innerHTML = `
@@ -6590,12 +6619,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     window.addEventListener('online', syncRealTimeNetwork);
     let lastScheduleMinute = -1;
+    let lastClassKey = '';
     setInterval(() => {
+        if (document.hidden) return; // sin trabajo en pestaña oculta
         updateClockDisplay();
+        // Cuenta atrás en vivo: solo se toca el texto de los nodos, sin
+        // re-renderizar tarjetas cada segundo (rendimiento).
+        const clock = getMadridClock(nowDate());
+        const status = getClassStatus(appState.schedule, clock);
+        const classKey = `${status.active?.id || ''}|${status.next?.id || ''}|${clock.day}`;
+        document.querySelectorAll('[data-class-remaining]').forEach(el => { el.textContent = formatCountdown(status.remainingSec); });
+        document.querySelectorAll('[data-class-until-next]').forEach(el => { el.textContent = formatCountdown(status.untilNextSec); });
+        document.querySelectorAll('[data-class-progress]').forEach(el => { el.style.width = `${status.pct.toFixed(1)}%`; });
+        document.querySelectorAll('[data-class-pct]').forEach(el => { el.textContent = `${Math.round(status.pct)}%`; });
         const minute = Math.floor((nowMs()) / 60000);
-        if (minute !== lastScheduleMinute) {
+        if (minute !== lastScheduleMinute || classKey !== lastClassKey) {
             lastScheduleMinute = minute;
+            lastClassKey = classKey;
             renderScheduleWidget();
+            if (classKey) renderTodayPanel();
             checkDueDeliveryNotifications();
         }
     }, 1000);

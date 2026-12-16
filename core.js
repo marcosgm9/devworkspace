@@ -49,7 +49,7 @@ const madridDateKeyFormatter = new Intl.DateTimeFormat('en-CA', {
 });
 const madridClockFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Europe/Madrid', weekday: 'short',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
 });
 const madridPartsFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Europe/Madrid', hourCycle: 'h23',
@@ -75,7 +75,9 @@ export function getMadridClock(date = new Date()) {
     const parts = madridClockFormatter.formatToParts(date);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
     const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[values.weekday];
-    return { day, minutes: Number(values.hour) * 60 + Number(values.minute) };
+    const minutes = Number(values.hour) * 60 + Number(values.minute);
+    const seconds = Number(values.second) || 0;
+    return { day, minutes, seconds, totalSeconds: minutes * 60 + seconds };
 }
 
 // Hora de pared de Europe/Madrid ('YYYY-MM-DDTHH:MM[:SS]', como la que
@@ -476,4 +478,40 @@ export function md5Hex(input) {
     return [a0, b0, c0, d0].map(n =>
         [0, 8, 16, 24].map(shift => ((n >>> shift) & 255).toString(16).padStart(2, '0')).join('')
     ).join('');
+}
+
+// Cuenta atrás legible: 45 s, 12:34, 1:05:09. Nunca negativa.
+export function formatCountdown(totalSeconds) {
+    const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60;
+    const mm = h ? String(m).padStart(2, '0') : String(m);
+    return h ? `${h}:${mm}:${String(r).padStart(2, '0')}` : `${mm}:${String(r).padStart(2, '0')}`;
+}
+export function formatDurationEs(totalSeconds) {
+    const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+    if (sec < 60) return `${sec} s`;
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+}
+const hhmmToMinutes = v => { const [h, m] = String(v).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+// Estado de clase puro y testeable. clock = getMadridClock() (Europe/Madrid).
+export function getClassStatus(schedule, clock) {
+    const list = (Array.isArray(schedule) ? schedule : [])
+        .filter(c => c && Number(c.day) === clock.day)
+        .sort((a, b) => hhmmToMinutes(a.start) - hhmmToMinutes(b.start));
+    const nowSec = clock.totalSeconds ?? clock.minutes * 60;
+    const active = list.find(c => nowSec >= hhmmToMinutes(c.start) * 60 && nowSec < hhmmToMinutes(c.end) * 60) || null;
+    const next = list.find(c => hhmmToMinutes(c.start) * 60 > nowSec) || null;
+    const remainingSec = active ? hhmmToMinutes(active.end) * 60 - nowSec : 0;
+    const untilNextSec = next ? hhmmToMinutes(next.start) * 60 - nowSec : 0;
+    const elapsedSec = active ? nowSec - hhmmToMinutes(active.start) * 60 : 0;
+    const durationSec = active ? Math.max(1, (hhmmToMinutes(active.end) - hhmmToMinutes(active.start)) * 60) : 0;
+    const pct = active ? Math.min(100, Math.max(0, (elapsedSec / durationSec) * 100)) : 0;
+    // Minutos de clase que quedan hoy contando la actual y las siguientes.
+    const dayRemainingSec = list.reduce((acc, c) => {
+        const end = hhmmToMinutes(c.end) * 60, start = hhmmToMinutes(c.start) * 60;
+        return acc + Math.max(0, end - Math.max(start, nowSec));
+    }, 0);
+    const doneToday = list.filter(c => hhmmToMinutes(c.end) * 60 <= nowSec).length;
+    return { today: list, active, next, remainingSec, untilNextSec, elapsedSec, durationSec, pct, dayRemainingSec, doneToday };
 }

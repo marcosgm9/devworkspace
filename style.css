@@ -2494,3 +2494,9 @@ button:hover {
     .stats-subject { grid-template-columns: 1fr auto; }
     .stats-progress { grid-column: 1 / -1; }
 }
+
+/* v8.3: cuenta atrás de clase en vivo */
+.sch-countdown { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 10px 12px; background: var(--surface-input); border: 1px solid var(--card-border); border-radius: var(--radius-sm); }
+.sch-countdown-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.sch-countdown-value { font-size: clamp(1.6rem, 6vw, 2.4rem); font-weight: 800; line-height: 1; color: var(--accent-green); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .sch-progress-fill { transition: none; } }
