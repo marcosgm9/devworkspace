@@ -2024,3 +2024,19 @@ button:hover {
 ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
 ::-webkit-scrollbar-thumb { background: rgba(var(--accent-cyan-rgb), 0.32); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-cyan); }
+/* Ajustes móvil/accesibilidad (pasada de bugs) */
+.modal-content { max-height: calc(100dvh - 24px); overflow-y: auto; }
+.studio-workbench.studio-fullscreen { overflow: auto; }
+#btn-exit-studio-fullscreen { display: none; }
+.studio-fullscreen #btn-exit-studio-fullscreen { display: inline-flex; }
+@media (max-width: 640px) {
+    input, select, textarea { font-size: 16px; }
+    .stats-grid-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 560px) {
+    .shortcuts-list-grid { grid-template-columns: 1fr; }
+}
+@media (pointer: coarse) {
+    .btn-icon, .pill-btn, button { min-height: 40px; }
+    .btn-icon { min-width: 40px; }
+}

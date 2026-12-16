@@ -26,6 +26,7 @@ const LEGACY_STORAGE_KEYS = [
     'devworkspace_v4_0_state'
 ];
 const SNAPSHOTS_KEY = 'devworkspace_v7_snapshots';
+const CLOUD_OWNER_KEY = 'devworkspace_cloud_owner_uid';
 const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet'];
 const STUDIO_IFRAME_ORIGIN = 'null';
 const SYNC_DEBOUNCE_MS = 1200;
@@ -143,6 +144,7 @@ let pomoInterval = null;
 let pomoRemainingSec = 25 * 60;
 let pomoMode = 'focus';
 let pomoInitialMins = 25;
+let pomoPaused = false;
 
 /* Web Audio */
 let audioCtx = null;
@@ -155,6 +157,9 @@ let studioConsoleLogs = [];
 let currentStudioEditorTab = 'html';
 let lastPreviewedGoogleFont = 'JetBrains Mono';
 let draggedKanbanId = null;
+let studioAutoRunSuppressed = false;
+let studioCleanSnapshot = '';
+let currentStudioProjectId = null;
 
 /* Firebase & PWA */
 let firebaseModulesPromise = null;
@@ -165,6 +170,7 @@ let currentCloudUser = null;
 let isRegisterMode = false;
 let deferredInstallPrompt = null;
 let waitingServiceWorker = null;
+let lastWeatherFetchMs = 0;
 let pendingCloudUpload = false;
 let lastCloudSyncTimestamp = 0;
 let isApplyingRemoteState = false;
@@ -190,6 +196,14 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+// Argumento seguro para handlers inline: escapeHtml no basta dentro de
+// onclick="fn('...')" porque el navegador decodifica &#39; antes de
+// ejecutar el JS y una comilla en el dato rompe el string (inyección).
+// Se codifica en URI y se decodifica en el handler con decodeURIComponent.
+function jsArg(str) {
+    return encodeURIComponent(String(str ?? '')).replace(/'/g, '%27');
 }
 
 function generateId(prefix = 'id') {
@@ -228,6 +242,7 @@ function copyElementValue(elId) {
     const el = document.getElementById(elId);
     if (!el) return;
     const val = 'value' in el ? el.value : el.textContent;
+    if (!String(val).trim()) return showToast('No hay nada que copiar', 'error');
     copyTextToClipboard(val);
 }
 
@@ -236,6 +251,7 @@ function showToast(message, type = 'info', actionLabel = '', onAction = null) {
     if (!container) return;
 
     const toast = document.createElement('div');
+    toast._dwAction = typeof onAction === 'function';
     toast.className = `toast ${type === 'success' ? 'toast-success' : type === 'error' ? 'toast-error' : ''}`;
 
     const textSpan = document.createElement('span');
@@ -261,19 +277,24 @@ function showToast(message, type = 'info', actionLabel = '', onAction = null) {
         toast.style.transform = 'translateY(8px)';
         setTimeout(() => toast.remove(), 250);
     }, actionLabel ? 5500 : 3200);
+    return toast;
 }
 
 function registerUndo(label, restoreFn) {
-    lastUndoAction = { label, restoreFn };
-    showToast(label, 'info', '↩️ Deshacer', () => {
-        if (!lastUndoAction) return;
-        const fn = lastUndoAction.restoreFn;
-        lastUndoAction = null;
-        fn();
+    // Cada toast deshace SU acción; el anterior se retira para no
+    // ejecutar por error la última acción global registrada.
+    if (lastUndoAction?.toast) lastUndoAction.toast.remove();
+    let done = false;
+    const toast = showToast(label, 'info', '↩️ Deshacer', () => {
+        if (done) return;
+        done = true;
+        if (lastUndoAction?.toast === toast) lastUndoAction = null;
+        restoreFn();
         saveState();
         renderAll();
         showToast('Acción deshecha', 'success');
     });
+    lastUndoAction = { label, restoreFn, toast };
 }
 
 function toggleForm(formId) {
@@ -308,25 +329,139 @@ function saveState(options = {}) {
 }
 
 // Garantiza los tipos que espera el renderizado aunque el estado venga de
-// una versión anterior, de la nube o de un backup importado.
+// una versión anterior, de la nube o de un backup importado/corrupto:
+// un solo campo con tipo inesperado no debe tumbar toda la app.
 function normalizeLoadedState(state) {
-    const arrayKeys = ['schedule', 'deliveries', 'tasks', 'kanban', 'grades',
-        'flashcards', 'bugLogs', 'doubts', 'teamProjects', 'servers',
-        'infraChangelog', 'customSnippets', 'bookmarks', 'studioProjects'];
-    arrayKeys.forEach(key => {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        return cloneState(defaultState);
+    }
+    const str = (v, def = '') => (typeof v === 'string' ? v : v == null ? def : String(v));
+    const num = (v, def = 0) => (Number.isFinite(Number(v)) ? Number(v) : def);
+    const obj = (v, def) => (v && typeof v === 'object' && !Array.isArray(v) ? v : cloneState(def));
+    // Los IDs se interpolan en handlers inline: solo se aceptan IDs seguros
+    // y únicos; el resto se regenera (p. ej. backups manipulados).
+    const ensureIds = (list, prefix) => {
+        const seen = new Set();
+        list.forEach(item => {
+            if (typeof item.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(item.id) || seen.has(item.id)) {
+                item.id = generateId(prefix);
+            }
+            seen.add(item.id);
+        });
+    };
+    const cleanList = (key, prefix, fix) => {
         if (!Array.isArray(state[key])) state[key] = cloneState(defaultState[key]);
+        state[key] = state[key].filter(item => item && typeof item === 'object' && !Array.isArray(item));
+        state[key].forEach(fix);
+        ensureIds(state[key], prefix);
+    };
+
+    state.meta = obj(state.meta, defaultState.meta);
+    state.meta.updatedAt = num(state.meta.updatedAt, 0);
+    state.customTheme = { ...cloneState(defaultState.customTheme), ...obj(state.customTheme, defaultState.customTheme) };
+    Object.keys(defaultState.customTheme).forEach(k => { state.customTheme[k] = str(state.customTheme[k], defaultState.customTheme[k]); });
+    state.appearance = { ...cloneState(defaultState.appearance), ...obj(state.appearance, defaultState.appearance) };
+    ['fontSans', 'fontMono', 'studioFont', 'uiScale'].forEach(k => { state.appearance[k] = str(state.appearance[k], defaultState.appearance[k]); });
+    state.appearance.favoriteFonts = Array.isArray(state.appearance.favoriteFonts)
+        ? state.appearance.favoriteFonts.filter(f => typeof f === 'string' && f.trim())
+        : [...defaultState.appearance.favoriteFonts];
+    state.weather = { ...cloneState(defaultState.weather), ...obj(state.weather, defaultState.weather) };
+    state.weather.enabled = Boolean(state.weather.enabled);
+    state.weather.lat = num(state.weather.lat, defaultState.weather.lat);
+    state.weather.lon = num(state.weather.lon, defaultState.weather.lon);
+    state.weather.label = str(state.weather.label, defaultState.weather.label);
+    state.studioCurrent = { ...cloneState(defaultState.studioCurrent), ...obj(state.studioCurrent, defaultState.studioCurrent) };
+    ['title', 'html', 'css', 'js'].forEach(k => { state.studioCurrent[k] = str(state.studioCurrent[k], defaultState.studioCurrent[k]); });
+    state.studyStats = obj(state.studyStats, defaultState.studyStats);
+    state.studyStats.totalMinutes = Math.max(0, num(state.studyStats.totalMinutes, 0));
+    state.studyStats.dailyLog = obj(state.studyStats.dailyLog, {});
+    Object.keys(state.studyStats.dailyLog).forEach(k => {
+        const v = num(state.studyStats.dailyLog[k], 0);
+        if (v > 0) state.studyStats.dailyLog[k] = v; else delete state.studyStats.dailyLog[k];
+    });
+    state.noteRevisions = obj(state.noteRevisions, defaultState.noteRevisions);
+    ['general', 'comandos', 'clases'].forEach(k => {
+        state.noteRevisions[k] = Array.isArray(state.noteRevisions[k])
+            ? state.noteRevisions[k].filter(r => r && typeof r === 'object')
+            : [];
+        state.noteRevisions[k].forEach(r => { r.date = str(r.date); r.content = str(r.content); });
+        ensureIds(state.noteRevisions[k], 'rev');
     });
     if (!state.notes || typeof state.notes !== 'object') state.notes = cloneState(defaultState.notes);
     ['general', 'comandos', 'clases'].forEach(key => {
         if (typeof state.notes[key] !== 'string') state.notes[key] = defaultState.notes[key];
     });
-    // Formato antiguo de entregas: completed + type en inglés.
-    state.deliveries.forEach(d => {
-        if (d && typeof d === 'object') {
-            if (d.done === undefined) d.done = Boolean(d.completed);
-            if (d.type === 'exam') d.type = 'Examen';
-            if (d.type === 'practice') d.type = 'Práctica';
-        }
+    state.stickyNote = str(state.stickyNote);
+    if (!['cockpit', 'studio', 'academy', 'devlab', 'fonts'].includes(state.activeWorkspace)) state.activeWorkspace = 'cockpit';
+    if (!['airy', 'compact'].includes(state.density)) state.density = 'airy';
+    state.theme = str(state.theme, 'cyberpunk') || 'cyberpunk';
+
+    cleanList('schedule', 'sch', c => {
+        c.day = Math.min(6, Math.max(0, Math.trunc(num(c.day, 1))));
+        c.start = /^\d{2}:\d{2}$/.test(c.start) ? c.start : '08:30';
+        c.end = /^\d{2}:\d{2}$/.test(c.end) ? c.end : '09:25';
+        c.subject = str(c.subject, 'Asignatura'); c.room = str(c.room);
+    });
+    cleanList('deliveries', 'deliv', d => {
+        d.title = str(d.title, 'Entrega'); d.subject = str(d.subject, 'General');
+        d.datetime = str(d.datetime); d.alertMins = Math.max(0, num(d.alertMins, 0));
+        // Formato antiguo de entregas: completed + type en inglés.
+        if (d.done === undefined) d.done = Boolean(d.completed);
+        d.done = Boolean(d.done); d.notified = Boolean(d.notified);
+        if (d.type === 'exam') d.type = 'Examen';
+        if (d.type === 'practice') d.type = 'Práctica';
+        d.type = str(d.type, 'Práctica');
+    });
+    cleanList('tasks', 'task', t => {
+        t.text = str(t.text); t.block = str(t.block, 'afternoon'); t.priority = str(t.priority, 'medium');
+        t.date = /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '';
+        t.repeat = ['daily', 'weekly', 'monthly'].includes(t.repeat) ? t.repeat : '';
+        t.done = Boolean(t.done); t.pomosSpent = Math.max(0, num(t.pomosSpent, 0));
+        t.createdAt = num(t.createdAt, 0);
+        t.subtasks = Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && typeof s === 'object') : [];
+        t.subtasks.forEach(s => { s.text = str(s.text); s.done = Boolean(s.done); });
+        ensureIds(t.subtasks, 'sub');
+    });
+    cleanList('kanban', 'kb', k => {
+        k.title = str(k.title); k.subject = str(k.subject, 'DAM');
+        k.status = ['todo', 'doing', 'done'].includes(k.status) ? k.status : 'todo';
+        k.priority = ['high', 'medium', 'low'].includes(k.priority) ? k.priority : 'medium';
+        k.pomos = Math.min(20, Math.max(1, Math.round(num(k.pomos, 2)) || 1));
+    });
+    cleanList('grades', 'gr', g => {
+        g.name = str(g.name, 'Asignatura');
+        g.target = Math.min(10, Math.max(0, num(g.target, 5)));
+        g.credits = Math.min(30, Math.max(1, num(g.credits, 6) || 1));
+        g.items = Array.isArray(g.items) ? g.items.filter(i => i && typeof i === 'object') : [];
+        g.items.forEach(i => {
+            i.title = str(i.title, 'Prueba');
+            i.score = Math.min(10, Math.max(0, num(i.score, 0)));
+            i.weight = Math.min(100, Math.max(0, num(i.weight, 0)));
+        });
+        ensureIds(g.items, 'gi');
+    });
+    cleanList('flashcards', 'fc', f => {
+        f.subject = str(f.subject, 'General'); f.question = str(f.question); f.answer = str(f.answer);
+        f.mastered = Boolean(f.mastered);
+    });
+    cleanList('bugLogs', 'bug', b => {
+        b.subject = str(b.subject, 'Dev'); b.error = str(b.error); b.cause = str(b.cause, '-');
+        b.fix = str(b.fix, '-'); b.date = str(b.date);
+    });
+    cleanList('doubts', 'dbt', d => { d.subj = str(d.subj, 'Clase'); d.text = str(d.text); d.resolved = Boolean(d.resolved); });
+    cleanList('teamProjects', 'prj', p => {
+        p.name = str(p.name); p.repo = str(p.repo); p.working = str(p.working, '-'); p.pending = str(p.pending, '-');
+    });
+    cleanList('servers', 'srv', s => {
+        s.name = str(s.name); s.ip = str(s.ip); s.port = str(s.port, '22');
+        s.creds = str(s.creds, 'root'); s.logs = str(s.logs, '/var/log');
+    });
+    cleanList('infraChangelog', 'chg', i => { i.date = str(i.date); i.text = str(i.text); });
+    cleanList('customSnippets', 'snip', s => { s.title = str(s.title); s.cat = str(s.cat, 'Custom'); s.cmd = str(s.cmd); });
+    cleanList('bookmarks', 'bm', b => { b.name = str(b.name); b.url = str(b.url); });
+    cleanList('studioProjects', 'stp', p => {
+        p.title = str(p.title, 'Proyecto'); p.html = str(p.html); p.css = str(p.css);
+        p.js = str(p.js); p.updatedAt = str(p.updatedAt);
     });
     return state;
 }
@@ -401,12 +536,17 @@ function switchWorkspace(wsName) {
     document.querySelectorAll('.workspace-view').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.ws-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.ws === wsName);
+        if (btn.dataset.ws === wsName) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
     });
     const target = document.getElementById(`ws-${wsName}`);
     if (target) target.classList.add('active');
 
     if (wsName === 'studio') {
-        runStudioPreview();
+        // Tras importar/restaurar datos no se ejecuta el código importado
+        // sin que el usuario pulse Ejecutar.
+        if (studioAutoRunSuppressed) studioAutoRunSuppressed = false;
+        else runStudioPreview();
         updateStudioEditorMetrics();
     }
     saveState({ skipTimestamp: true, skipCloud: true });
@@ -424,22 +564,21 @@ function applyWorkspacePreset(preset) {
         if (el) el.classList.remove('hidden-card');
     });
 
+    examCramOnly = preset === 'exam';
+    document.getElementById('btn-exam-cram-mode')?.classList.toggle('active', examCramOnly);
+    document.getElementById('btn-exam-cram-mode')?.setAttribute('aria-pressed', String(examCramOnly));
     if (preset === 'today') {
         switchWorkspace('cockpit');
         ['card-notes'].forEach(id => document.getElementById(id)?.classList.add('hidden-card'));
     } else if (preset === 'exam') {
         switchWorkspace('academy');
         ['card-projects'].forEach(id => document.getElementById(id)?.classList.add('hidden-card'));
-        examCramOnly = true;
-        renderKanban();
     } else if (preset === 'dev') {
         switchWorkspace('studio');
     } else if (preset === 'sysadmin') {
         switchWorkspace('devlab');
-    } else {
-        examCramOnly = false;
-        renderKanban();
     }
+    renderKanban();
     showToast(`Perfil aplicado: ${preset.toUpperCase()}`, 'info');
 }
 
@@ -601,7 +740,13 @@ function quickLoadGoogleFont(fontName) {
     if (sample) sample.style.fontFamily = `'${fontName}', monospace`;
 
     updateFontPlaygroundStyle();
-    showToast(`Fuente "${fontName}" cargada`, 'success');
+    if (document.fonts?.load) {
+        document.fonts.load(`16px "${fontName}"`)
+            .then(faces => showToast(faces.length
+                ? `Fuente "${fontName}" cargada`
+                : `No se encontró la fuente "${fontName}" en Google Fonts`, faces.length ? 'success' : 'error'))
+            .catch(() => showToast(`No se pudo cargar la fuente "${fontName}"`, 'error'));
+    }
 }
 
 function updateFontPlaygroundStyle() {
@@ -634,8 +779,8 @@ function renderFavoriteFonts() {
     if (!container) return;
     container.innerHTML = appState.appearance.favoriteFonts.map(font => `
         <span class="pill-btn">
-            <span onclick="quickLoadGoogleFont('${escapeHtml(font)}')">${escapeHtml(font)}</span>
-            <button type="button" class="btn-icon" onclick="removeGoogleFontFavorite('${escapeHtml(font)}')" title="Quitar">×</button>
+            <span onclick="quickLoadGoogleFont(decodeURIComponent('${jsArg(font)}'))">${escapeHtml(font)}</span>
+            <button type="button" class="btn-icon" onclick="removeGoogleFontFavorite(decodeURIComponent('${jsArg(font)}'))" title="Quitar" aria-label="Quitar">×</button>
         </span>
     `).join('');
 
@@ -779,6 +924,7 @@ function updateClockDisplay() {
 }
 
 function toggleWeatherWidget() {
+    lastWeatherFetchMs = 0;
     appState.weather.enabled = !appState.weather.enabled;
     if (appState.weather.enabled && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
@@ -812,6 +958,10 @@ async function fetchLocalWeather() {
         return;
     }
 
+    if (Date.now() - lastWeatherFetchMs < 10 * 60000 && textEl.textContent.includes('°C')) {
+        btnEl.classList.add('active');
+        return;
+    }
     btnEl.classList.add('active');
     textEl.textContent = 'Cargando...';
     try {
@@ -819,6 +969,7 @@ async function fetchLocalWeather() {
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
         const res = await fetch(url);
         const data = await res.json();
+        lastWeatherFetchMs = Date.now();
         const temp = Math.round(data.current_weather.temperature);
         const wind = Math.round(data.current_weather.windspeed);
         textEl.textContent = `${label}: ${temp}°C · ${wind} km/h`;
@@ -880,7 +1031,10 @@ function renderScheduleWidget() {
         .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
 
     if (!todayClasses.length) {
-        container.innerHTML = `
+        container.innerHTML = !appState.schedule.length ? `
+            <div class="sch-status">🗓️ Aún no has configurado tu horario</div>
+            <div class="sch-detail">Pulsa "Configurar" para añadir tus clases y ver aquí la actual y la siguiente.</div>
+        ` : `
             <div class="sch-status">🎉 Hoy (${DAYS_MAP[currentDay]}) no tienes clases programadas</div>
             <div class="sch-detail">Puedes cambiar a vista "Tabla / Actual" o añadir asignaturas en Configurar.</div>
         `;
@@ -978,14 +1132,21 @@ function importScheduleJson(event) {
         try {
             const parsed = JSON.parse(String(e.target?.result || '[]'));
             if (!Array.isArray(parsed)) throw new Error('Formato inválido');
-            appState.schedule = parsed.map(c => ({
-                id: c.id || generateId('sch'),
-                day: Number(c.day) || 1,
-                start: String(c.start || '08:30'),
-                end: String(c.end || '09:25'),
-                subject: String(c.subject || 'Asignatura'),
-                room: String(c.room || '')
-            }));
+            const validTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+            const imported = parsed
+                .filter(c => c && typeof c === 'object')
+                .map(c => ({
+                    id: c.id || generateId('sch'),
+                    day: Number(c.day),
+                    start: String(c.start || ''),
+                    end: String(c.end || ''),
+                    subject: String(c.subject || 'Asignatura'),
+                    room: String(c.room || '')
+                }))
+                .filter(c => Number.isInteger(c.day) && c.day >= 0 && c.day <= 6 &&
+                    validTime(c.start) && validTime(c.end) && parseMinutes(c.end) > parseMinutes(c.start));
+            if (!imported.length) throw new Error('Sin clases válidas');
+            appState.schedule = imported;
             saveState();
             renderScheduleEditorList();
             renderScheduleWidget();
@@ -1011,7 +1172,7 @@ function renderScheduleEditorList() {
         <div class="deadline-card-item">
             <div class="deadline-card-top">
                 <span><strong>${DAYS_MAP[c.day]}</strong> · ${escapeHtml(c.start)}-${escapeHtml(c.end)} · <strong>${escapeHtml(c.subject)}</strong> (${escapeHtml(c.room || '-')})</span>
-                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${c.id}')" title="Eliminar">🗑️</button>
+                <button type="button" class="btn-icon" onclick="deleteScheduleClass('${c.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
             </div>
         </div>
     `).join('');
@@ -1109,11 +1270,26 @@ function editDeliveryPrompt(id) {
     });
 }
 
+function updateNotificationButton() {
+    const btn = document.getElementById('btn-enable-notifications');
+    if (!btn) return;
+    if (!('Notification' in window)) {
+        btn.textContent = '🔕 Avisos no soportados';
+    } else if (Notification.permission === 'granted') {
+        btn.textContent = '🔔 Avisos activos (con la pestaña abierta)';
+    } else if (Notification.permission === 'denied') {
+        btn.textContent = '🔕 Avisos bloqueados en el navegador';
+    } else {
+        btn.textContent = '🔔 Activar avisos';
+    }
+}
+
 function enableDeadlineNotifications() {
     if (!('Notification' in window)) return showToast('Tu navegador no soporta notificaciones', 'error');
     Notification.requestPermission().then(perm => {
+        updateNotificationButton();
         if (perm === 'granted') {
-            showToast('Notificaciones de entregas activadas', 'success');
+            showToast('Avisos activados: llegarán con DevWorkspace abierto en una pestaña', 'success');
             checkDueDeliveryNotifications();
         } else {
             showToast('Permiso de notificaciones denegado', 'error');
@@ -1150,7 +1326,7 @@ function renderDeliveries() {
     let list = [...appState.deliveries].sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
 
     if (currentDeliveriesFilter === 'pending') list = list.filter(d => !d.done);
-    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (new Date(d.datetime) - now) <= 48 * 3600000);
+    if (currentDeliveriesFilter === 'soon') list = list.filter(d => !d.done && (new Date(d.datetime) - now) >= 0 && (new Date(d.datetime) - now) <= 48 * 3600000);
     if (currentDeliveriesFilter === 'exam') list = list.filter(d => d.type === 'Examen');
     if (currentDeliveriesFilter === 'practice') list = list.filter(d => d.type === 'Práctica');
 
@@ -1163,7 +1339,7 @@ function renderDeliveries() {
         const diffMs = new Date(d.datetime).getTime() - now;
         const hours = Math.round(diffMs / 3600000);
         let badgeClass = 'cd-ok';
-        let badgeText = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`;
+        let badgeText = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : hours >= 1 ? `${hours}h` : `${Math.max(1, Math.round(diffMs / 60000))} min`;
 
         if (d.done) {
             badgeClass = 'cd-done';
@@ -1188,9 +1364,9 @@ function renderDeliveries() {
                     </div>
                     <div class="filter-pills-row">
                         <span class="countdown-badge ${badgeClass}">${badgeText}</span>
-                        <button type="button" class="btn-icon" onclick="editDeliveryPrompt('${d.id}')" title="Editar">✏️</button>
-                        <button type="button" class="btn-icon" onclick="toggleDeliveryDone('${d.id}')" title="Completar">${d.done ? '↩️' : '✅'}</button>
-                        <button type="button" class="btn-icon" onclick="deleteDelivery('${d.id}')" title="Eliminar">🗑️</button>
+                        <button type="button" class="btn-icon" onclick="editDeliveryPrompt('${d.id}')" title="Editar" aria-label="Editar">✏️</button>
+                        <button type="button" class="btn-icon" onclick="toggleDeliveryDone('${d.id}')" title="Completar" aria-label="Completar">${d.done ? '↩️' : '✅'}</button>
+                        <button type="button" class="btn-icon" onclick="deleteDelivery('${d.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -1427,7 +1603,7 @@ function renderTasks() {
                     <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleTaskSubtask('${t.id}', '${st.id}')">
                     <span>${escapeHtml(st.text)}</span>
                 </label>
-                <button type="button" class="btn-icon" onclick="deleteTaskSubtask('${t.id}', '${st.id}')" title="Eliminar subtarea">✕</button>
+                <button type="button" class="btn-icon" onclick="deleteTaskSubtask('${t.id}', '${st.id}')" title="Eliminar subtarea" aria-label="Eliminar subtarea">✕</button>
             </div>
         `).join('');
 
@@ -1443,15 +1619,15 @@ function renderTasks() {
                         ${t.pomosSpent ? `<span class="mono-muted task-pomo-badge">🍅 ${t.pomosSpent}</span>` : ''}
                         ${t.repeat ? `<span class="mono-muted task-repeat-badge">🔁 ${repeatLabels[t.repeat] || escapeHtml(t.repeat)}</span>` : ''}
                         ${t.date ? `<span class="mono-muted">${escapeHtml(t.date)}</span>` : ''}
-                        <button type="button" class="btn-icon" onclick="editTaskPrompt('${t.id}')" title="Editar tarea">✏️</button>
-                        <button type="button" class="btn-icon" onclick="deleteTask('${t.id}')" title="Eliminar">🗑️</button>
+                        <button type="button" class="btn-icon" onclick="editTaskPrompt('${t.id}')" title="Editar tarea" aria-label="Editar tarea">✏️</button>
+                        <button type="button" class="btn-icon" onclick="deleteTask('${t.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                     </div>
                 </div>
                 <div class="task-subtasks">
                     ${subtasksHtml}
                     <div class="task-subtask-add">
                         <input type="text" id="subtask-input-${t.id}" placeholder="Añadir subtarea..." onkeydown="if(event.key==='Enter') addTaskSubtask('${t.id}')">
-                        <button type="button" class="btn-ghost btn-sm" onclick="addTaskSubtask('${t.id}')" title="Añadir subtarea">+</button>
+                        <button type="button" class="btn-ghost btn-sm" onclick="addTaskSubtask('${t.id}')" title="Añadir subtarea" aria-label="Añadir subtarea">+</button>
                     </div>
                 </div>
             </li>
@@ -1482,14 +1658,18 @@ function setPomodoroLinkedTask(taskId) {
 function startCustomPomodoro(mode) {
     clearInterval(pomoInterval);
     pomoMode = mode;
-    const focusMins = Math.max(1, Number(document.getElementById('pomo-focus-time')?.value || 25));
-    const breakMins = Math.max(1, Number(document.getElementById('pomo-break-time')?.value || 5));
+    const clampMins = (v, def, max) => Math.min(max, Math.max(1, Math.round(Number(v)) || def));
+    const focusMins = clampMins(document.getElementById('pomo-focus-time')?.value, 25, 180);
+    const breakMins = clampMins(document.getElementById('pomo-break-time')?.value, 5, 60);
 
     pomoInitialMins = mode === 'break' ? breakMins : mode === 'exam' ? 60 : focusMins;
     pomoRemainingSec = pomoInitialMins * 60;
     updatePomodoroDisplay();
 
+    pomoPaused = false;
+    updatePomodoroPauseButton();
     pomoInterval = setInterval(() => {
+        if (pomoPaused) return;
         pomoRemainingSec--;
         updatePomodoroDisplay();
         if (pomoRemainingSec <= 0) {
@@ -1515,16 +1695,36 @@ function startCustomPomodoro(mode) {
 function stopPomodoro() {
     clearInterval(pomoInterval);
     pomoInterval = null;
-    const focusMins = Math.max(1, Number(document.getElementById('pomo-focus-time')?.value || 25));
-    pomoRemainingSec = focusMins * 60;
+    pomoPaused = false;
+    updatePomodoroPauseButton();
+    // Reset del modo actual, no siempre a Foco.
+    const focusMins = Math.min(180, Math.max(1, Math.round(Number(document.getElementById('pomo-focus-time')?.value)) || 25));
+    const breakMins = Math.min(60, Math.max(1, Math.round(Number(document.getElementById('pomo-break-time')?.value)) || 5));
+    pomoInitialMins = pomoMode === 'break' ? breakMins : pomoMode === 'exam' ? 60 : focusMins;
+    pomoRemainingSec = pomoInitialMins * 60;
     updatePomodoroDisplay();
+}
+
+function updatePomodoroPauseButton() {
+    const btn = document.getElementById('btn-pomo-pause');
+    if (btn) {
+        btn.textContent = pomoPaused ? '▶ Reanudar' : '⏸ Pausa';
+        btn.setAttribute('aria-pressed', String(pomoPaused));
+    }
+}
+
+function togglePomodoroPause() {
+    if (!pomoInterval) return showToast('No hay sesión Pomodoro en marcha', 'info');
+    pomoPaused = !pomoPaused;
+    updatePomodoroPauseButton();
+    showToast(pomoPaused ? 'Pomodoro en pausa' : 'Pomodoro reanudado', 'info');
 }
 
 function updatePomodoroDisplay() {
     const disp = document.getElementById('pomodoro-display');
     if (!disp) return;
-    const m = String(Math.floor(pomoRemainingSec / 60)).padStart(2, '0');
-    const s = String(pomoRemainingSec % 60).padStart(2, '0');
+    const m = String(Math.floor(Math.max(0, pomoRemainingSec) / 60)).padStart(2, '0');
+    const s = String(Math.max(0, pomoRemainingSec) % 60).padStart(2, '0');
     disp.textContent = `${m}:${s}`;
 }
 
@@ -1839,7 +2039,12 @@ function formatInlineMarkdown(text) {
     return escaped;
 }
 
+function ensureNotesEditing() {
+    if (isNotesPreviewMode) toggleScratchpadPreview();
+}
+
 function wrapScratchpadSelection(prefix, suffix) {
+    ensureNotesEditing();
     const area = document.getElementById('scratchpad');
     if (!area) return;
     const start = area.selectionStart;
@@ -1863,6 +2068,9 @@ function replaceInScratchpad(replaceAll) {
     const area = document.getElementById('scratchpad');
     if (!findVal || !area) return;
 
+    ensureNotesEditing();
+    const count = area.value.split(findVal).length - 1;
+    if (!count) return showToast(`No se ha encontrado "${findVal}"`, 'error');
     area.value = replaceAll
         ? area.value.split(findVal).join(repVal)
         : area.value.replace(findVal, repVal);
@@ -1870,10 +2078,11 @@ function replaceInScratchpad(replaceAll) {
     appState.notes[currentNotesTab] = area.value;
     updateScratchpadMetrics();
     saveState();
-    showToast('Reemplazo aplicado', 'success');
+    showToast(replaceAll ? `${count} reemplazos aplicados` : 'Reemplazo aplicado', 'success');
 }
 
 function insertNoteTemplate(tpl) {
+    ensureNotesEditing();
     const templates = {
         clase: `\n## Clase - ${getMadridDateKey()}\n- **Concepto clave:** \n- **Dudas:** \n`,
         comando: `\n### Comando\n\`\`\`bash\n# Descripción\ncomando --opcion\n\`\`\`\n`,
@@ -1889,6 +2098,7 @@ function insertNoteTemplate(tpl) {
 }
 
 function insertNoteTimestamp() {
+    ensureNotesEditing();
     const area = document.getElementById('scratchpad');
     const time = document.getElementById('time')?.textContent || '';
     area.value += `\n[${getMadridDateKey()} ${time}] `;
@@ -1897,6 +2107,7 @@ function insertNoteTimestamp() {
 }
 
 function insertNoteCodeBlock() {
+    ensureNotesEditing();
     const area = document.getElementById('scratchpad');
     area.value += `\n\`\`\`js\n\n\`\`\`\n`;
     appState.notes[currentNotesTab] = area.value;
@@ -2011,7 +2222,9 @@ function updateStudioEditorMetrics() {
 }
 
 function formatStudioCode() {
-    if (currentStudioEditorTab === 'saved') return;
+    if (currentStudioEditorTab === 'saved') {
+        return showToast('Abre un editor (HTML/CSS/JS) para formatear código', 'info');
+    }
     const area = document.getElementById(`code-${currentStudioEditorTab}`);
     if (!area) return;
     const lines = area.value.split('\n');
@@ -2039,8 +2252,10 @@ function formatStudioCode() {
 function buildStudioSrcdoc(forExport = false) {
     const title = appState.studioCurrent.title || 'Proyecto DevWorkspace';
     const html = appState.studioCurrent.html || '';
-    const css = appState.studioCurrent.css || '';
-    const js = appState.studioCurrent.js || '';
+    // Un </script> o </style> literal dentro del código cerraría la
+    // etiqueta contenedora y rompería la vista previa/exportación.
+    const css = (appState.studioCurrent.css || '').replace(/<\/(style)/gi, '<\\/$1');
+    const js = (appState.studioCurrent.js || '').replace(/<\/(script)/gi, '<\\/$1');
     const studioFont = appState.appearance.studioFont || '';
 
     const fontTag = studioFont
@@ -2144,6 +2359,17 @@ function renderStudioConsole() {
     out.scrollTop = out.scrollHeight;
 }
 
+function markStudioClean() {
+    syncStudioStateFromInputs();
+    studioCleanSnapshot = JSON.stringify(appState.studioCurrent);
+}
+
+function confirmStudioOverwrite() {
+    syncStudioStateFromInputs();
+    if (!studioCleanSnapshot || JSON.stringify(appState.studioCurrent) === studioCleanSnapshot) return true;
+    return confirm('Tienes cambios sin guardar en el Studio. Si continúas se perderán. ¿Seguir?');
+}
+
 function loadStudioTemplate(tpl) {
     const templates = {
         blank: {
@@ -2172,13 +2398,15 @@ function loadStudioTemplate(tpl) {
         }
     };
     const chosen = templates[tpl];
-    if (!chosen) return;
+    if (!chosen || !confirmStudioOverwrite()) return;
+    currentStudioProjectId = null;
     document.getElementById('studio-project-title').value = chosen.title;
     document.getElementById('code-html').value = chosen.html;
     document.getElementById('code-css').value = chosen.css;
     document.getElementById('code-js').value = chosen.js;
     syncStudioStateFromInputs();
     saveState();
+    markStudioClean();
     runStudioPreview();
     updateStudioEditorMetrics();
 }
@@ -2210,6 +2438,21 @@ function inspectStudioDomStructure() {
 
 function saveStudioProject() {
     syncStudioStateFromInputs();
+    const existing = appState.studioProjects.find(p => p.id === currentStudioProjectId);
+    if (existing) {
+        Object.assign(existing, {
+            title: appState.studioCurrent.title,
+            html: appState.studioCurrent.html,
+            css: appState.studioCurrent.css,
+            js: appState.studioCurrent.js,
+            updatedAt: new Date().toLocaleString('es-ES')
+        });
+        saveState();
+        markStudioClean();
+        renderStudioSavedProjects();
+        showToast(`Proyecto "${existing.title}" actualizado`, 'success');
+        return;
+    }
     const proj = {
         id: generateId('stp'),
         title: appState.studioCurrent.title,
@@ -2219,20 +2462,24 @@ function saveStudioProject() {
         updatedAt: new Date().toLocaleString('es-ES')
     };
     appState.studioProjects.unshift(proj);
+    currentStudioProjectId = proj.id;
     saveState();
+    markStudioClean();
     renderStudioSavedProjects();
     showToast(`Proyecto "${proj.title}" guardado`, 'success');
 }
 
 function loadSavedStudioProject(id) {
     const proj = appState.studioProjects.find(p => p.id === id);
-    if (!proj) return;
+    if (!proj || !confirmStudioOverwrite()) return;
+    currentStudioProjectId = proj.id;
     document.getElementById('studio-project-title').value = proj.title;
     document.getElementById('code-html').value = proj.html;
     document.getElementById('code-css').value = proj.css;
     document.getElementById('code-js').value = proj.js;
     syncStudioStateFromInputs();
     saveState();
+    markStudioClean();
     switchStudioEditorTab('html');
     runStudioPreview();
     showToast(`Proyecto "${proj.title}" cargado`, 'success');
@@ -2242,6 +2489,7 @@ function deleteSavedStudioProject(id) {
     const index = appState.studioProjects.findIndex(p => p.id === id);
     if (index === -1) return;
     const [removed] = appState.studioProjects.splice(index, 1);
+    if (currentStudioProjectId === id) currentStudioProjectId = null;
     saveState();
     renderStudioSavedProjects();
     registerUndo(`Proyecto "${removed.title}" eliminado`, () => {
@@ -2289,6 +2537,8 @@ function exportStudioSingleHtml() {
 function importStudioHtmlFile(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!confirmStudioOverwrite()) { event.target.value = ''; return; }
+    currentStudioProjectId = null;
     const reader = new FileReader();
     reader.onload = e => {
         const content = String(e.target?.result || '');
@@ -2304,9 +2554,9 @@ function importStudioHtmlFile(event) {
         document.getElementById('code-js').value = scripts.trim();
         syncStudioStateFromInputs();
         saveState();
-        runStudioPreview();
+        markStudioClean();
         updateStudioEditorMetrics();
-        showToast(`Archivo "${file.name}" importado`, 'success');
+        showToast(`Archivo "${file.name}" importado. Pulsa Ejecutar para verlo en acción`, 'success');
         event.target.value = '';
     };
     reader.readAsText(file);
@@ -2318,13 +2568,14 @@ function importStudioHtmlFile(event) {
 function toggleExamCramFilter() {
     examCramOnly = !examCramOnly;
     document.getElementById('btn-exam-cram-mode')?.classList.toggle('active', examCramOnly);
+    document.getElementById('btn-exam-cram-mode')?.setAttribute('aria-pressed', String(examCramOnly));
     renderKanban();
 }
 
 function addKanbanTask() {
     const title = document.getElementById('kanban-new-title')?.value.trim();
     const subject = document.getElementById('kanban-new-subject')?.value.trim() || 'DAM';
-    const pomos = Number(document.getElementById('kanban-new-pomos')?.value || 2);
+    const pomos = Math.min(20, Math.max(1, Math.round(Number(document.getElementById('kanban-new-pomos')?.value)) || 2));
     const priority = document.getElementById('kanban-new-prio')?.value || 'medium';
 
     if (!title) return showToast('Escribe el nombre del tema', 'error');
@@ -2351,6 +2602,35 @@ function deleteKanbanTask(id) {
     renderKanban();
     registerUndo(`Tema "${removed.title}" eliminado`, () => {
         appState.kanban.splice(index, 0, removed);
+    });
+}
+
+let lastFocusedBeforeModal = null;
+function initModalFocus() {
+    document.querySelectorAll('.modal-overlay').forEach(modal => {
+        new MutationObserver(() => {
+            const open = modal.style.display === 'flex';
+            if (open) {
+                if (!modal.contains(document.activeElement)) {
+                    lastFocusedBeforeModal = document.activeElement;
+                }
+                modal.querySelector('input, select, textarea, button')?.focus();
+            } else if (lastFocusedBeforeModal?.focus) {
+                lastFocusedBeforeModal.focus();
+                lastFocusedBeforeModal = null;
+            }
+        }).observe(modal, { attributes: true, attributeFilter: ['style'] });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Tab') return;
+        const open = [...document.querySelectorAll('.modal-overlay')].find(m => m.style.display === 'flex');
+        if (!open) return;
+        const focusables = [...open.querySelectorAll('input, select, textarea, button, a[href]')]
+            .filter(el => !el.disabled && el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0], last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
 }
 
@@ -2413,10 +2693,10 @@ function renderKanban() {
                 <div class="kanban-card-footer">
                     <span>🍅 ${k.pomos}</span>
                     <div>
-                        ${status !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','todo')" title="Por estudiar">⬅️</button>` : ''}
-                        ${status !== 'doing' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','doing')" title="En curso">▶️</button>` : ''}
-                        ${status !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','done')" title="Dominado">✅</button>` : ''}
-                        <button type="button" class="btn-icon" onclick="deleteKanbanTask('${k.id}')" title="Eliminar">🗑️</button>
+                        ${status !== 'todo' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','todo')" title="Por estudiar" aria-label="Por estudiar">⬅️</button>` : ''}
+                        ${status !== 'doing' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','doing')" title="En curso" aria-label="En curso">▶️</button>` : ''}
+                        ${status !== 'done' ? `<button type="button" class="btn-icon" onclick="moveKanbanTask('${k.id}','done')" title="Dominado" aria-label="Dominado">✅</button>` : ''}
+                        <button type="button" class="btn-icon" onclick="deleteKanbanTask('${k.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -2430,6 +2710,9 @@ function addGradeSubject() {
     const target = Number(document.getElementById('new-grade-subj-target')?.value || 5);
     const credits = Number(document.getElementById('new-grade-subj-credits')?.value || 6);
     if (!name) return showToast('Escribe el nombre de la asignatura', 'error');
+    if (!Number.isFinite(target) || target < 0 || target > 10 || !Number.isFinite(credits) || credits < 1 || credits > 30) {
+        return showToast('Objetivo (0-10) y créditos (1-30) válidos requeridos', 'error');
+    }
 
     appState.grades.push({ id: generateId('gr'), name, target, credits, items: [] });
     document.getElementById('new-grade-subj-name').value = '';
@@ -2444,8 +2727,12 @@ function addGradeItem(subjId) {
     const score = Number(document.getElementById(`gi-score-${subjId}`)?.value);
     const weight = Number(document.getElementById(`gi-weight-${subjId}`)?.value);
 
-    if (isNaN(score) || score < 0 || score > 10 || isNaN(weight) || weight <= 0) {
-        return showToast('Nota (0-10) y peso (%) válidos requeridos', 'error');
+    if (isNaN(score) || score < 0 || score > 10 || isNaN(weight) || weight <= 0 || weight > 100) {
+        return showToast('Nota (0-10) y peso (1-100%) válidos requeridos', 'error');
+    }
+    const usedWeight = subj.items.reduce((acc, it) => acc + it.weight, 0);
+    if (usedWeight + weight > 100) {
+        return showToast(`El peso total superaría el 100% (ya hay ${usedWeight}%)`, 'error');
     }
     subj.items.push({ id: generateId('gi'), title, score, weight });
     saveState();
@@ -2489,12 +2776,18 @@ function renderGrades() {
         }
 
         const remainingWeight = Math.max(0, 100 - totalWeight);
-        let simulatorText = `100% evaluado · Nota final: ${earnedPoints.toFixed(2)}`;
+        let simulatorText = !subj.items.length
+            ? 'Sin notas todavía: añade tu primera prueba abajo'
+            : totalWeight > 100
+                ? `⚠️ Los pesos suman ${totalWeight}% (más del 100%): revisa las pruebas`
+                : `100% evaluado · Nota final: ${earnedPoints.toFixed(2)}`;
         if (remainingWeight > 0) {
             const needed = ((subj.target - earnedPoints) / (remainingWeight / 100));
             simulatorText = needed <= 0
                 ? `🎉 Objetivo (${subj.target}) ya asegurado con el ${totalWeight}% evaluado`
-                : `🎯 Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${subj.target}`;
+                : needed > 10
+                    ? `⚠️ Objetivo (${subj.target}) inalcanzable: necesitarías un ${needed.toFixed(2)} en el ${remainingWeight}% restante`
+                    : `🎯 Necesitas un ${needed.toFixed(2)} en el ${remainingWeight}% restante para llegar a ${subj.target}`;
         }
 
         return `
@@ -2502,7 +2795,7 @@ function renderGrades() {
                 <div class="grade-subj-header">
                     <span><strong>${escapeHtml(subj.name)}</strong> (${subj.credits}h · Obj: ${subj.target})</span>
                     <div class="filter-pills-row">
-                        <span class="grade-subj-score ${currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${currentAvg.toFixed(2)}</span>
+                        <span class="grade-subj-score ${!subj.items.length ? '' : currentAvg >= subj.target ? 'score-pass' : 'score-fail'}">${subj.items.length ? currentAvg.toFixed(2) : 'Sin notas'}</span>
                         <button type="button" class="btn-icon" onclick="deleteGradeSubject('${subj.id}')">🗑️</button>
                     </div>
                 </div>
@@ -2512,7 +2805,7 @@ function renderGrades() {
                     ${subj.items.map(it => `
                         <div class="grade-item-row">
                             <span>${escapeHtml(it.title)}: <strong>${it.score}</strong> (${it.weight}%)</span>
-                            <button type="button" class="btn-icon" onclick="deleteGradeItem('${subj.id}', '${it.id}')" title="Eliminar prueba">✕</button>
+                            <button type="button" class="btn-icon" onclick="deleteGradeItem('${subj.id}', '${it.id}')" title="Eliminar prueba" aria-label="Eliminar prueba">✕</button>
                         </div>
                     `).join('')}
                 </div>
@@ -2664,7 +2957,7 @@ function renderBugLogs() {
         <div class="hub-item-card">
             <div class="deadline-card-top">
                 <span><strong>[${escapeHtml(b.subject)}]</strong> ${escapeHtml(b.error)}</span>
-                <button type="button" class="btn-icon" onclick="deleteBugLog('${b.id}')" title="Eliminar">🗑️</button>
+                <button type="button" class="btn-icon" onclick="deleteBugLog('${b.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
             </div>
             <div class="mono-muted">Causa: ${escapeHtml(b.cause)} · Solución: <span style="color:var(--accent-green)">${escapeHtml(b.fix)}</span></div>
         </div>
@@ -2708,8 +3001,8 @@ function renderDoubts() {
             <div class="deadline-card-top">
                 <span style="${d.resolved ? 'text-decoration:line-through;opacity:0.6' : ''}"><strong>[${escapeHtml(d.subj)}]</strong> ${escapeHtml(d.text)}</span>
                 <div class="filter-pills-row">
-                    <button type="button" class="btn-icon" onclick="toggleDoubtResolved('${d.id}')" title="Marcar resuelta">${d.resolved ? '↩️' : '✅'}</button>
-                    <button type="button" class="btn-icon" onclick="deleteClassDoubt('${d.id}')" title="Eliminar">🗑️</button>
+                    <button type="button" class="btn-icon" onclick="toggleDoubtResolved('${d.id}')" title="Marcar resuelta" aria-label="Marcar resuelta">${d.resolved ? '↩️' : '✅'}</button>
+                    <button type="button" class="btn-icon" onclick="deleteClassDoubt('${d.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                 </div>
             </div>
         </div>
@@ -2730,17 +3023,24 @@ function exportStudyHubMarkdown() {
 /* Planificador hasta Examen y Proyectos */
 function calculateStudyPlan() {
     const examDateStr = document.getElementById('planner-exam-date')?.value;
-    const topics = Number(document.getElementById('planner-topics-count')?.value || 1);
-    const minsPerTopic = Number(document.getElementById('planner-mins-topic')?.value || 45);
+    const topics = Math.round(Number(document.getElementById('planner-topics-count')?.value));
+    const minsPerTopic = Math.round(Number(document.getElementById('planner-mins-topic')?.value));
     const out = document.getElementById('study-planner-result');
     if (!examDateStr || !out) return showToast('Selecciona la fecha del examen', 'error');
-
-    const diffDays = Math.max(1, Math.ceil((new Date(examDateStr) - Date.now()) / 86400000));
+    if (!Number.isFinite(topics) || topics < 1 || !Number.isFinite(minsPerTopic) || minsPerTopic < 1) {
+        return showToast('Temas y minutos por tema deben ser mayores que 0', 'error');
+    }
+    const examMs = new Date(`${examDateStr}T23:59:59`).getTime();
+    if (!Number.isFinite(examMs) || examMs < Date.now() + clockOffsetMs) {
+        out.textContent = '⚠️ Esa fecha de examen ya ha pasado. Elige una fecha futura.';
+        return;
+    }
+    const diffDays = Math.max(1, Math.ceil((examMs - (Date.now() + clockOffsetMs)) / 86400000));
     const totalMins = topics * minsPerTopic;
     const minsPerDay = Math.ceil(totalMins / diffDays);
     const pomosPerDay = Math.ceil(minsPerDay / 25);
 
-    out.textContent = `📅 Quedan ${diffDays} días · Total: ${(totalMins / 60).toFixed(1)}h · Ritmo recomendado: ${minsPerDay} min/día (~${pomosPerDay} pomodoros/día).`;
+    out.textContent = `📅 Queda${diffDays === 1 ? '' : 'n'} ${diffDays} día${diffDays === 1 ? '' : 's'} · Total: ${(totalMins / 60).toFixed(1)}h · Ritmo recomendado: ${minsPerDay} min/día (~${pomosPerDay} pomodoros/día).`;
 }
 
 function addTeamProject() {
@@ -2820,15 +3120,41 @@ function tbFormatJson(minify) {
     }
 }
 
+function csvEscapeCell(value) {
+    const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function parseCsvRows(text) {
+    const rows = [];
+    let row = [], cell = '', inQuotes = false;
+    const s = String(text).replace(/\r\n/g, '\n');
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (inQuotes) {
+            if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+            else if (ch === '"') inQuotes = false;
+            else cell += ch;
+        } else if (ch === '"') inQuotes = true;
+        else if (ch === ',') { row.push(cell); cell = ''; }
+        else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+        else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.length > 1 || (r[0] ?? '').trim() !== '');
+}
+
 function tbJsonToCsv() {
     const input = document.getElementById('tb-json-input');
     const status = document.getElementById('tb-json-status');
     try {
         const arr = JSON.parse(input.value);
-        if (!Array.isArray(arr) || !arr.length) throw new Error('Se requiere un array de objetos JSON');
-        const headers = Object.keys(arr[0]);
-        const rows = arr.map(obj => headers.map(h => JSON.stringify(obj[h] ?? '')).join(','));
-        input.value = [headers.join(','), ...rows].join('\n');
+        if (!Array.isArray(arr) || !arr.length || arr.some(o => !o || typeof o !== 'object' || Array.isArray(o))) {
+            throw new Error('Se requiere un array de objetos JSON');
+        }
+        const headers = [...new Set(arr.flatMap(obj => Object.keys(obj)))];
+        const rows = arr.map(obj => headers.map(h => csvEscapeCell(obj[h])).join(','));
+        input.value = [headers.map(csvEscapeCell).join(','), ...rows].join('\n');
         status.textContent = '✅ Convertido a CSV';
     } catch (err) {
         status.textContent = `❌ ${err.message}`;
@@ -2839,13 +3165,11 @@ function tbCsvToJson() {
     const input = document.getElementById('tb-json-input');
     const status = document.getElementById('tb-json-status');
     try {
-        const lines = input.value.trim().split('\n');
-        if (lines.length < 2) throw new Error('CSV insuficiente');
-        const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-        const result = lines.slice(1).map(line => {
-            const cols = line.split(',');
-            return Object.fromEntries(headers.map((h, i) => [h, (cols[i] || '').trim().replace(/^"|"$/g, '')]));
-        });
+        const rows = parseCsvRows(input.value.trim());
+        if (rows.length < 2) throw new Error('CSV insuficiente');
+        const headers = rows[0].map(h => h.trim());
+        const result = rows.slice(1).map(cols =>
+            Object.fromEntries(headers.map((h, i) => [h, cols[i] ?? ''])));
         input.value = JSON.stringify(result, null, 2);
         status.textContent = '✅ Convertido a JSON';
     } catch (err) {
@@ -2856,6 +3180,10 @@ function tbCsvToJson() {
 function tbFormatSql() {
     const input = document.getElementById('tb-json-input');
     const keywords = ['SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'GROUP BY', 'ORDER BY', 'LIMIT', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM'];
+    if (!input.value.trim()) {
+        document.getElementById('tb-json-status').textContent = '❌ Escribe una consulta SQL primero';
+        return;
+    }
     let sql = input.value.replace(/\s+/g, ' ').trim();
     keywords.forEach(kw => {
         const rx = new RegExp(`\\b${kw}\\b`, 'gi');
@@ -2909,7 +3237,8 @@ function runRegexTester() {
     const text = document.getElementById('tb-regex-text')?.value || '';
     const resEl = document.getElementById('tb-regex-result');
     try {
-        const rx = new RegExp(pattern, flags);
+        if (!pattern) throw new Error('Escribe un patrón');
+        const rx = new RegExp(pattern, flags.includes('g') ? flags : flags + 'g');
         const matches = [...text.matchAll(rx)].map(m => m[0]);
         resEl.textContent = matches.length ? `✅ ${matches.length} coincidencias: ${matches.join(' | ')}` : '⚠️ 0 coincidencias';
     } catch (err) {
@@ -2924,7 +3253,7 @@ function runSimpleDiff() {
     const max = Math.max(a.length, b.length);
     const diffs = [];
     for (let i = 0; i < max; i++) {
-        if ((a[i] || '') !== (b[i] || '')) {
+        if (a[i] !== b[i]) {
             diffs.push(`@@ Línea ${i + 1} @@\n- ${a[i] ?? '(vacío)'}\n+ ${b[i] ?? '(vacío)'}`);
         }
     }
@@ -3004,6 +3333,20 @@ function explainCronExpr() {
         out.textContent = '⚠️ Formato cron estándar: minuto hora día_mes mes día_semana';
         return;
     }
+    const ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+    const validField = (val, [min, max]) => val.split(',').every(part => {
+        const [base, step] = part.split('/');
+        if (step !== undefined && (!/^\d+$/.test(step) || Number(step) < 1)) return false;
+        if (base === '*') return true;
+        const m = /^(\d+)(?:-(\d+))?$/.exec(base);
+        if (!m) return false;
+        const lo = Number(m[1]), hi = m[2] === undefined ? lo : Number(m[2]);
+        return lo >= min && hi <= max && lo <= hi;
+    });
+    if (!parts.every((part, i) => validField(part, ranges[i]))) {
+        out.textContent = '⚠️ Expresión cron inválida: algún campo está fuera de rango (minuto 0-59, hora 0-23, día 1-31, mes 1-12, día semana 0-7)';
+        return;
+    }
     const describeField = (val, unit) => {
         if (val === '*') return `cada ${unit}`;
         if (val.startsWith('*/')) return `cada ${val.slice(2)} ${unit}s`;
@@ -3049,6 +3392,27 @@ function loadBoilerplate(type) {
 }
 
 /* Servidores & Homelab */
+function validSshParts(creds, ip, port) {
+    const portNum = Number(port);
+    return /^[A-Za-z0-9._-]+$/.test(creds) &&
+        /^[A-Za-z0-9._-]+$/.test(ip) &&
+        Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535;
+}
+
+function copyServerSsh(id) {
+    const s = appState.servers.find(x => x.id === id);
+    if (!s) return;
+    if (!validSshParts(s.creds, s.ip, s.port)) {
+        return showToast('Usuario, host o puerto no válidos: no se copia el comando SSH', 'error');
+    }
+    copyTextToClipboard(`ssh ${s.creds}@${s.ip} -p ${Number(s.port)}`, 'SSH copiado');
+}
+
+function copyServerLogs(id) {
+    const s = appState.servers.find(x => x.id === id);
+    if (s) copyTextToClipboard(s.logs, 'Ruta de logs copiada');
+}
+
 function addServer() {
     const name = document.getElementById('srv-name')?.value.trim();
     const ip = document.getElementById('srv-ip')?.value.trim();
@@ -3057,6 +3421,9 @@ function addServer() {
     const logs = document.getElementById('srv-logs')?.value.trim() || '/var/log';
 
     if (!name || !ip) return showToast('Nombre e IP son obligatorios', 'error');
+    if (!validSshParts(creds, ip, port)) {
+        return showToast('Usuario/host sin espacios ni símbolos y puerto 1-65535', 'error');
+    }
 
     appState.servers.push({ id: generateId('srv'), name, ip, port, creds, logs });
     document.getElementById('srv-name').value = '';
@@ -3085,14 +3452,13 @@ function renderServers() {
     if (!list) return;
     const q = (document.getElementById('srv-search-filter')?.value || '').toLowerCase();
     const filtered = appState.servers.filter(s =>
-        s.name.toLowerCase().includes(q) || s.ip.toLowerCase().includes(q) || s.logs.toLowerCase().includes(q)
+        [s.name, s.ip, s.logs, s.creds, s.port].some(v => String(v).toLowerCase().includes(q))
     );
     if (!filtered.length) {
-        list.innerHTML = `<li class="mono-muted">Sin hosts registrados.</li>`;
+        list.innerHTML = `<li class="mono-muted">${q ? 'Ningún servidor coincide con la búsqueda.' : 'Sin hosts registrados.'}</li>`;
         return;
     }
     list.innerHTML = filtered.map(s => {
-        const sshCmd = `ssh ${s.creds}@${s.ip} -p ${s.port}`;
         return `
             <li>
                 <div>
@@ -3100,9 +3466,9 @@ function renderServers() {
                     <div class="mono-muted">Logs: ${escapeHtml(s.logs)}</div>
                 </div>
                 <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="copyTextToClipboard('${escapeHtml(sshCmd)}', 'SSH copiado')" title="Copiar comando SSH">SSH</button>
-                    <button type="button" class="btn-ghost btn-sm" onclick="copyTextToClipboard('${escapeHtml(s.logs)}', 'Ruta de logs copiada')" title="Copiar ruta logs">📂</button>
-                    <button type="button" class="btn-icon" onclick="deleteServer('${s.id}')" title="Eliminar">🗑️</button>
+                    <button type="button" class="btn-cyan btn-sm" onclick="copyServerSsh('${s.id}')" title="Copiar comando SSH" aria-label="Copiar comando SSH" aria-label="Copiar comando SSH">SSH</button>
+                    <button type="button" class="btn-ghost btn-sm" onclick="copyServerLogs('${s.id}')" title="Copiar ruta logs" aria-label="Copiar ruta logs" aria-label="Copiar ruta de logs">📂</button>
+                    <button type="button" class="btn-icon" onclick="deleteServer('${s.id}')" title="Eliminar" aria-label="Eliminar">🗑️</button>
                 </div>
             </li>
         `;
@@ -3129,12 +3495,13 @@ function renderInfraChangelog() {
 
 /* Snippets & Bookmarks */
 const BUILTIN_SNIPPETS = [
-    { title: 'Conectar por SSH', cat: 'Linux', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
-    { title: 'Copiar archivo vía SCP', cat: 'Linux', cmd: 'scp -P {{PORT}} archivo.tar.gz {{USER}}@{{IP}}:/tmp/' },
-    { title: 'Ver contenedores activos', cat: 'Docker', cmd: 'docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"' },
-    { title: 'Logs en vivo de contenedor', cat: 'Docker', cmd: 'docker logs -f --tail 100 nombre_contenedor' },
-    { title: 'Actualizar y levantar Compose', cat: 'Docker', cmd: 'docker compose pull && docker compose up -d' },
-    { title: 'Comprobar puertos abiertos', cat: 'Redes', cmd: 'ss -tulpn' }
+    // ids estables para copiar por id sin interpolar el comando en el handler
+    { id: 'builtin-1', title: 'Conectar por SSH', cat: 'Linux', cmd: 'ssh {{USER}}@{{IP}} -p {{PORT}}' },
+    { id: 'builtin-2', title: 'Copiar archivo vía SCP', cat: 'Linux', cmd: 'scp -P {{PORT}} archivo.tar.gz {{USER}}@{{IP}}:/tmp/' },
+    { id: 'builtin-3', title: 'Ver contenedores activos', cat: 'Docker', cmd: 'docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"' },
+    { id: 'builtin-4', title: 'Logs en vivo de contenedor', cat: 'Docker', cmd: 'docker logs -f --tail 100 nombre_contenedor' },
+    { id: 'builtin-5', title: 'Actualizar y levantar Compose', cat: 'Docker', cmd: 'docker compose pull && docker compose up -d' },
+    { id: 'builtin-6', title: 'Comprobar puertos abiertos', cat: 'Redes', cmd: 'ss -tulpn' }
 ];
 
 function addCustomSnippet() {
@@ -3161,6 +3528,16 @@ function deleteCustomSnippet(id) {
     });
 }
 
+function copySnippetCmd(id) {
+    const s = [...appState.customSnippets, ...BUILTIN_SNIPPETS].find(x => x.id === id);
+    if (!s) return;
+    const user = document.getElementById('cli-var-user')?.value || 'root';
+    const ip = document.getElementById('cli-var-ip')?.value || '192.168.1.10';
+    const port = document.getElementById('cli-var-port')?.value || '22';
+    const resolved = s.cmd.replace(/\{\{USER\}\}/g, user).replace(/\{\{IP\}\}/g, ip).replace(/\{\{PORT\}\}/g, port);
+    copyTextToClipboard(resolved, 'Comando copiado');
+}
+
 function renderSnippets() {
     const container = document.getElementById('snippet-list-container');
     if (!container) return;
@@ -3185,8 +3562,8 @@ function renderSnippets() {
                     <div class="snippet-cmd-text">${escapeHtml(resolved)}</div>
                 </div>
                 <div class="filter-pills-row">
-                    <button type="button" class="btn-cyan btn-sm" onclick="copyTextToClipboard('${escapeHtml(resolved)}', 'Comando copiado')">Copiar</button>
-                    ${s.id ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${s.id}')" title="Eliminar snippet">🗑️</button>` : ''}
+                    <button type="button" class="btn-cyan btn-sm" onclick="copySnippetCmd('${s.id}')">Copiar</button>
+                    ${s.id && !s.id.startsWith('builtin-') ? `<button type="button" class="btn-icon" onclick="deleteCustomSnippet('${s.id}')" title="Eliminar snippet" aria-label="Eliminar snippet" aria-label="Eliminar snippet">🗑️</button>` : ''}
                 </div>
             </div>
         `;
@@ -3243,6 +3620,7 @@ function closeGlobalSearch() {
     document.getElementById('global-search-modal').style.display = 'none';
 }
 
+let globalSearchSelected = 0;
 function filterGlobalSearch() {
     const q = (document.getElementById('global-search-input')?.value || '').toLowerCase();
     const resultsEl = document.getElementById('global-search-results');
@@ -3251,12 +3629,30 @@ function filterGlobalSearch() {
     const items = [];
     appState.tasks.forEach(t => items.push({ type: 'Tarea', title: t.text, ws: 'cockpit' }));
     appState.deliveries.forEach(d => items.push({ type: 'Entrega', title: `${d.title} (${d.subject})`, ws: 'cockpit' }));
+    appState.schedule.forEach(c => items.push({ type: 'Clase', title: `${c.subject} ${c.start}-${c.end}`, ws: 'cockpit' }));
+    [['general', 'General'], ['comandos', 'Comandos'], ['clases', 'Clases']].forEach(([key, label]) => {
+        const content = appState.notes[key] || '';
+        items.push({ type: 'Nota', title: `${label}: ${content.split('\n').find(l => l.trim()) || ''}`, ws: 'cockpit', search: content });
+    });
     appState.kanban.forEach(k => items.push({ type: 'Kanban', title: `${k.title} (${k.subject})`, ws: 'academy' }));
     appState.flashcards.forEach(f => items.push({ type: 'Flashcard', title: f.question, ws: 'academy' }));
+    appState.grades.forEach(g => items.push({ type: 'Asignatura', title: g.name, ws: 'academy' }));
+    appState.doubts.forEach(d => items.push({ type: 'Duda', title: d.text, ws: 'academy' }));
+    appState.bugLogs.forEach(b => items.push({ type: 'Bug', title: b.error, ws: 'academy' }));
+    appState.teamProjects.forEach(p => items.push({ type: 'Proyecto', title: p.name, ws: 'academy' }));
     appState.studioProjects.forEach(p => items.push({ type: 'Studio', title: p.title, ws: 'studio' }));
     appState.servers.forEach(s => items.push({ type: 'Servidor', title: `${s.name} (${s.ip})`, ws: 'devlab' }));
+    appState.customSnippets.forEach(s => items.push({ type: 'Snippet', title: s.title, ws: 'devlab' }));
+    appState.bookmarks.forEach(b => items.push({ type: 'Bookmark', title: b.name, ws: 'devlab' }));
 
-    const matches = items.filter(it => it.title.toLowerCase().includes(q) || it.type.toLowerCase().includes(q)).slice(0, 15);
+    const matches = items.filter(it =>
+        it.title.toLowerCase().includes(q) || it.type.toLowerCase().includes(q) ||
+        (it.search || '').toLowerCase().includes(q)).slice(0, 15);
+    globalSearchSelected = 0;
+    if (!matches.length) {
+        resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(q)}".</li>`;
+        return;
+    }
     resultsEl.innerHTML = matches.map((m, idx) => `
         <li class="search-result-item ${idx === 0 ? 'selected' : ''}" onclick="switchWorkspace('${m.ws}'); closeGlobalSearch();">
             <span><strong>[${m.type}]</strong> ${escapeHtml(m.title)}</span>
@@ -3266,9 +3662,17 @@ function filterGlobalSearch() {
 }
 
 function handleGlobalSearchKeydown(event) {
+    const items = [...document.querySelectorAll('#global-search-results .search-result-item')];
     if (event.key === 'Escape') closeGlobalSearch();
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!items.length) return;
+        globalSearchSelected = (globalSearchSelected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle('selected', i === globalSearchSelected));
+        items[globalSearchSelected].scrollIntoView?.({ block: 'nearest' });
+    }
     if (event.key === 'Enter') {
-        document.querySelector('#global-search-results .search-result-item')?.click();
+        items[globalSearchSelected]?.click();
     }
 }
 
@@ -3324,33 +3728,56 @@ function closeSnapshotsModal() {
     document.getElementById('snapshots-modal').style.display = 'none';
 }
 
+function readSnapshots() {
+    try {
+        const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+        return Array.isArray(snaps) ? snaps.filter(s => s && typeof s === 'object' && typeof s.data === 'string') : [];
+    } catch (_) {
+        return [];
+    }
+}
+
 function createManualSnapshot(labelPrefix = 'Snapshot') {
-    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
-    snaps.unshift({
-        id: generateId('snap'),
-        date: `${labelPrefix} · ${new Date().toLocaleString('es-ES')}`,
-        data: JSON.stringify(appState)
-    });
-    localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps.slice(0, 12)));
+    try {
+        const snaps = readSnapshots();
+        snaps.unshift({
+            id: generateId('snap'),
+            date: `${labelPrefix} · ${new Date().toLocaleString('es-ES')}`,
+            data: JSON.stringify(appState)
+        });
+        localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps.slice(0, 12)));
+    } catch (_) {
+        showToast('No se pudo crear el snapshot (cuota llena)', 'error');
+        return;
+    }
     renderSnapshotsList();
     showToast('Snapshot local creado', 'success');
 }
 
 function restoreSnapshot(id) {
-    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
-    const found = snaps.find(s => s.id === id);
+    const found = readSnapshots().find(s => s.id === id);
     if (!found) return;
     createManualSnapshot('Auto antes de restaurar');
-    appState = mergeState(cloneState(defaultState), JSON.parse(found.data));
+    const previous = appState;
+    try {
+        appState = normalizeLoadedState(mergeState(cloneState(defaultState), JSON.parse(found.data)));
+        studioAutoRunSuppressed = true;
+        renderAll();
+    } catch (_) {
+        appState = previous;
+        renderAll();
+        showToast('Snapshot inválido, no se ha restaurado', 'error');
+        return;
+    }
     saveState();
-    renderAll();
     closeSnapshotsModal();
     showToast('Snapshot restaurado', 'success');
 }
 
 function renderSnapshotsList() {
     const container = document.getElementById('snapshots-list-container');
-    const snaps = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+    if (!container) return;
+    const snaps = readSnapshots();
     if (!snaps.length) {
         container.innerHTML = `<div class="mono-muted">No hay snapshots guardados aún.</div>`;
         return;
@@ -3374,7 +3801,7 @@ function generateDailySummaryModal() {
     const summary = [
         `# Resumen de Jornada — ${todayKey}`,
         `- **Tiempo de foco hoy:** ${focusMins} min`,
-        `- **Tareas completadas:** ${doneTasks.length}`,
+        `- **Tareas completadas (total histórico):** ${doneTasks.length}`,
         `- **Tareas pendientes:** ${pendingTasks.length}`,
         `\n## Completadas`,
         ...(doneTasks.length ? doneTasks : ['- Ninguna todavía']),
@@ -3432,10 +3859,26 @@ function importData(event) {
     reader.onload = e => {
         try {
             const parsed = JSON.parse(String(e.target?.result || '{}'));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Formato inválido');
+            const knownKeys = ['schedule', 'deliveries', 'tasks', 'kanban', 'grades', 'flashcards',
+                'notes', 'bookmarks', 'servers', 'customSnippets', 'studioCurrent', 'studioProjects', 'meta'];
+            if (knownKeys.filter(k => k in parsed).length < 2) {
+                throw new Error('No parece un backup de DevWorkspace');
+            }
+            if (!confirm('Importar sustituirá tu workspace actual. Se guardará un snapshot automático antes. ¿Continuar?')) return;
             createManualSnapshot('Auto antes de importar');
+            const previous = appState;
             appState = normalizeLoadedState(mergeState(cloneState(defaultState), parsed));
+            studioAutoRunSuppressed = true;
+            try {
+                renderAll();
+            } catch (renderErr) {
+                appState = previous;
+                renderAll();
+                throw renderErr;
+            }
             saveState();
-            renderAll();
+            registerUndo('Backup importado', () => { appState = previous; });
             showToast('Backup importado correctamente', 'success');
         } catch (_) {
             showToast('Archivo JSON inválido', 'error');
@@ -3518,6 +3961,12 @@ function forceCloudSyncNow() {
 
 async function pushCloudState(uid) {
     if (!firebaseDb) return;
+    const owner = localStorage.getItem(CLOUD_OWNER_KEY);
+    if (owner && owner !== uid) {
+        // Estado local de otra cuenta: nunca subirlo a esta sin confirmación.
+        updateSyncStatus('error');
+        return;
+    }
     updateSyncStatus('saving');
     try {
         const { doc, setDoc } = await getFirebaseModules();
@@ -3527,6 +3976,7 @@ async function pushCloudState(uid) {
             state: appState,
             updatedAt: appState.meta.updatedAt
         });
+        localStorage.setItem(CLOUD_OWNER_KEY, uid);
         pendingCloudUpload = false;
         lastCloudSyncTimestamp = Date.now();
         updateSyncStatus('ok');
@@ -3541,17 +3991,34 @@ async function pullCloudState(uid) {
     try {
         const { doc, getDoc } = await getFirebaseModules();
         const snap = await getDoc(doc(firebaseDb, 'workspaces', uid));
+        const owner = localStorage.getItem(CLOUD_OWNER_KEY);
+        if (owner && owner !== uid) {
+            const adopt = confirm('Hay datos locales guardados con otra cuenta.\n\nAceptar: subir los datos locales a esta cuenta.\nCancelar: descargar los datos de esta cuenta (o no subir nada si aún no tiene). Tus datos locales no se borran sin más.');
+            if (adopt) {
+                localStorage.setItem(CLOUD_OWNER_KEY, uid);
+                await pushCloudState(uid);
+                return;
+            }
+            if (!(snap.exists() && snap.data().state)) {
+                showToast('Datos locales de otra cuenta: no se subirán a esta cuenta', 'error');
+                updateSyncStatus('error');
+                return;
+            }
+            // Cancelar con datos remotos: se aplica el estado de esta cuenta abajo.
+        }
         if (snap.exists() && snap.data().state) {
             const remoteData = snap.data();
             const remoteUpdatedAt = Number(remoteData.updatedAt || remoteData.state?.meta?.updatedAt || 0);
             const localUpdatedAt = Number(appState.meta?.updatedAt || 0);
 
-            if (remoteUpdatedAt >= localUpdatedAt) {
+            if ((owner && owner !== uid) || remoteUpdatedAt >= localUpdatedAt) {
                 isApplyingRemoteState = true;
                 try {
                     appState = normalizeLoadedState(mergeState(cloneState(defaultState), remoteData.state));
+                    studioAutoRunSuppressed = true;
                     saveState({ skipTimestamp: true, skipCloud: true });
                     renderAll();
+                    localStorage.setItem(CLOUD_OWNER_KEY, uid);
                 } finally {
                     isApplyingRemoteState = false;
                 }
@@ -3618,6 +4085,27 @@ function continueAsGuest() {
 function toggleAuthMode() {
     isRegisterMode = !isRegisterMode;
     document.getElementById('auth-main-btn').textContent = isRegisterMode ? '📝 Crear Cuenta' : '🔑 Iniciar Sesión';
+    document.getElementById('auth-subtitle').textContent = isRegisterMode
+        ? 'Crea tu cuenta para sincronizar tus proyectos, notas y tareas en Firebase.'
+        : 'Inicia sesión para sincronizar tus proyectos, notas y tareas en Firebase.';
+    document.getElementById('auth-toggle-btn').textContent = isRegisterMode
+        ? '¿Ya tienes cuenta? Inicia sesión'
+        : '¿No tienes cuenta? Regístrate aquí';
+    document.getElementById('auth-password').autocomplete = isRegisterMode ? 'new-password' : 'current-password';
+}
+
+function authErrorEs(err) {
+    const map = {
+        'auth/invalid-credential': 'Correo o contraseña incorrectos',
+        'auth/wrong-password': 'Contraseña incorrecta',
+        'auth/user-not-found': 'No existe una cuenta con ese correo',
+        'auth/email-already-in-use': 'Ya existe una cuenta con ese correo',
+        'auth/weak-password': 'Contraseña demasiado débil (mínimo 6 caracteres)',
+        'auth/invalid-email': 'Correo electrónico no válido',
+        'auth/too-many-requests': 'Demasiados intentos: espera un poco y reinténtalo',
+        'auth/network-request-failed': 'Sin conexión: revisa tu red'
+    };
+    return map[err?.code] || 'No se pudo completar la operación. Inténtalo de nuevo';
 }
 
 async function handleEmailAuth() {
@@ -3625,6 +4113,9 @@ async function handleEmailAuth() {
     const email = document.getElementById('auth-email')?.value.trim();
     const pass = document.getElementById('auth-password')?.value;
     if (!email || !pass) return showToast('Introduce correo y contraseña', 'error');
+    const btn = document.getElementById('auth-main-btn');
+    if (btn?.disabled) return;
+    if (btn) btn.disabled = true;
     try {
         const { createUserWithEmailAndPassword, signInWithEmailAndPassword } = await getFirebaseModules();
         if (isRegisterMode) {
@@ -3636,7 +4127,9 @@ async function handleEmailAuth() {
         }
         closeAuthModal();
     } catch (err) {
-        showToast(`Error Auth: ${err.message}`, 'error');
+        showToast(`Error: ${authErrorEs(err)}`, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -3649,7 +4142,7 @@ async function sendPasswordReset() {
         await sendPasswordResetEmail(firebaseAuth, email);
         showToast('Enlace de restablecimiento enviado a tu correo', 'success');
     } catch (err) {
-        showToast(`Error: ${err.message}`, 'error');
+        showToast(`Error: ${authErrorEs(err)}`, 'error');
     }
 }
 
@@ -3747,6 +4240,9 @@ function updateConnectionStatus() {
 document.addEventListener('DOMContentLoaded', () => {
     loadLocalState();
     renderAll();
+    markStudioClean();
+    updateNotificationButton();
+    initModalFocus();
     initKanbanDragAndDrop();
 
     if ('serviceWorker' in navigator) {
@@ -3781,10 +4277,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     syncRealTimeNetwork();
+    let lastScheduleMinute = -1;
     setInterval(() => {
         updateClockDisplay();
-        renderScheduleWidget();
-        checkDueDeliveryNotifications();
+        const minute = Math.floor((Date.now() + clockOffsetMs) / 60000);
+        if (minute !== lastScheduleMinute) {
+            lastScheduleMinute = minute;
+            renderScheduleWidget();
+            checkDueDeliveryNotifications();
+        }
     }, 1000);
 
     /* Listeners en vivo de Scratchpad & Sticky */
@@ -3839,7 +4340,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.data && event.data.source === 'devworkspace-studio') {
             const level = ['log', 'warn', 'error'].includes(event.data.level) ? event.data.level : 'log';
             const time = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            studioConsoleLogs.push({ level, msg: event.data.msg, time });
+            const msg = String(event.data.msg ?? '').slice(0, 2000);
+            studioConsoleLogs.push({ level, msg, time });
+            if (studioConsoleLogs.length > 200) studioConsoleLogs.splice(0, studioConsoleLogs.length - 200);
             renderStudioConsole();
         }
     });
@@ -3850,19 +4353,28 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Atajos de teclado globales */
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+            if (document.getElementById('studio-workbench')?.classList.contains('studio-fullscreen')) {
+                toggleStudioFullscreen();
+                return;
+            }
             closeAllOpenModals();
             return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
             e.preventDefault();
             openGlobalSearch();
-        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+            return;
+        }
+        const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) ||
+            document.activeElement?.isContentEditable;
+        if (typing) return;
+        if (e.altKey && e.key.toLowerCase() === 'n') {
             e.preventDefault();
             switchWorkspace('cockpit');
             document.getElementById('task-text')?.focus();
-        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        } else if (e.altKey && e.key.toLowerCase() === 'p') {
             e.preventDefault();
-            if (pomoInterval) stopPomodoro();
+            if (pomoInterval) togglePomodoroPause();
             else startCustomPomodoro('focus');
         } else if (e.altKey && e.key.toLowerCase() === 'z') {
             e.preventDefault();
@@ -3933,6 +4445,7 @@ Object.assign(window, {
     setPomodoroLinkedTask,
     startCustomPomodoro,
     stopPomodoro,
+    togglePomodoroPause,
     toggleNoiseGenerator,
     handleAudioTypeChange,
     updateAudioVolume,
@@ -4016,12 +4529,15 @@ Object.assign(window, {
     generateSecurePassword,
     loadBoilerplate,
     renderServers,
+    copyServerSsh,
+    copyServerLogs,
     addServer,
     deleteServer,
     exportServersJson,
     copyTextToClipboard,
     addInfraChangelog,
     renderSnippets,
+    copySnippetCmd,
     addCustomSnippet,
     deleteCustomSnippet,
     addBookmark,

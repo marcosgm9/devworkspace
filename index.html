@@ -284,7 +284,8 @@
                             <div class="pomo-buttons">
                                 <button type="button" class="btn-cyan" onclick="startCustomPomodoro('focus')">▶ Foco</button>
                                 <button type="button" class="btn-green" onclick="startCustomPomodoro('break')">☕ Descanso</button>
-                                <button type="button" class="btn-violet" onclick="startCustomPomodoro('exam')">📝 Simulacro</button>
+                                <button type="button" class="btn-violet" onclick="startCustomPomodoro('exam')">📝 Simulacro 60 min</button>
+                                <button type="button" id="btn-pomo-pause" class="btn-ghost" onclick="togglePomodoroPause()" aria-pressed="false">⏸ Pausa</button>
                                 <button type="button" class="btn-danger" onclick="stopPomodoro()">⏹ Reset</button>
                             </div>
                         </div>
@@ -373,8 +374,8 @@
                             <div class="form-inline-row">
                                 <input type="text" id="sp-find-text" placeholder="Buscar..." aria-label="Texto a buscar">
                                 <input type="text" id="sp-replace-text" placeholder="Reemplazar por..." aria-label="Texto de reemplazo">
-                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(false)">1</button>
-                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(true)">Todo</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(false)" title="Reemplazar la primera coincidencia" aria-label="Reemplazar la primera coincidencia">Primera</button>
+                                <button type="button" class="btn-cyan btn-sm" onclick="replaceInScratchpad(true)" title="Reemplazar todas las coincidencias" aria-label="Reemplazar todas las coincidencias">Todas</button>
                             </div>
                         </div>
 
@@ -492,11 +493,12 @@
                             <option value="error">Error</option>
                         </select>
                         <button type="button" class="btn-ghost btn-sm" onclick="clearStudioConsole()">🧹 Consola</button>
+                        <button type="button" id="btn-exit-studio-fullscreen" class="btn-danger btn-sm" onclick="toggleStudioFullscreen()">✖ Salir de pantalla completa</button>
                     </div>
                 </div>
 
                 <div class="preview-iframe-stage">
-                    <iframe id="studio-preview-iframe" title="Vista previa HTML/CSS/JS" sandbox="allow-scripts allow-modals"></iframe>
+                    <iframe id="studio-preview-iframe" title="Vista previa HTML/CSS/JS" sandbox="allow-scripts"></iframe>
                 </div>
 
                 <div class="studio-console-box">
@@ -1069,11 +1071,11 @@
             </div>
             <p id="auth-subtitle" class="mono-muted">Inicia sesión para sincronizar tus proyectos, notas y tareas en Firebase.</p>
             <div class="auth-input-group">
-                <input type="email" id="auth-email" placeholder="Correo electrónico">
-                <input type="password" id="auth-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') handleEmailAuth()">
+                <input type="email" id="auth-email" placeholder="Correo electrónico" autocomplete="email" aria-label="Correo electrónico">
+                <input type="password" id="auth-password" placeholder="Contraseña" autocomplete="current-password" aria-label="Contraseña" onkeydown="if(event.key==='Enter') handleEmailAuth()">
             </div>
             <button type="button" id="auth-main-btn" class="btn-cyan btn-full" onclick="handleEmailAuth()">🔑 Iniciar Sesión</button>
-            <button type="button" class="btn-link-action" onclick="toggleAuthMode()">¿No tienes cuenta? Regístrate aquí</button>
+            <button type="button" id="auth-toggle-btn" class="btn-link-action" onclick="toggleAuthMode()">¿No tienes cuenta? Regístrate aquí</button>
             <button type="button" class="btn-link-action" onclick="sendPasswordReset()">¿Olvidaste tu contraseña? Enviar enlace</button>
             <div class="auth-divider"><span>O</span></div>
             <button type="button" class="btn-ghost btn-full" onclick="continueAsGuest()">⚡ Seguir en Modo Local</button>
@@ -1149,11 +1151,11 @@
             </div>
             <div class="shortcuts-list-grid">
                 <div><kbd>Ctrl + K</kbd> Buscador Global</div>
-                <div><kbd>Ctrl + N</kbd> Nueva Tarea</div>
-                <div><kbd>Ctrl + P</kbd> Iniciar/Parar Pomodoro</div>
+                <div><kbd>Alt + N</kbd> Nueva Tarea</div>
+                <div><kbd>Alt + P</kbd> Iniciar/Pausar Pomodoro</div>
                 <div><kbd>Alt + 1..5</kbd> Cambiar Workspace</div>
                 <div><kbd>Alt + Z</kbd> Modo Zen</div>
-                <div><kbd>Esc</kbd> Cerrar Modal Activo</div>
+                <div><kbd>Esc</kbd> Cerrar Modal / Pantalla Completa</div>
                 <div><kbd>?</kbd> Ver Atajos</div>
             </div>
         </div>
