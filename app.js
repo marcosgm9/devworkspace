@@ -143,6 +143,9 @@ let linkedPomodoroTaskId = '';
 
 /* Reloj real y Pomodoro */
 let clockOffsetMs = 0;
+let clockSyncedOnce = false;
+let clockSyncInFlight = null;
+const CLOCK_MAX_OFFSET_MS = 24 * 60 * 60 * 1000;
 // Epoch actual corregido por la hora de red si se pudo sincronizar. Todo lo
 // que se muestra o se compara como hora de pared se convierte a
 // Europe/Madrid: nunca se usa la zona horaria del dispositivo.
@@ -322,7 +325,7 @@ function saveState(options = {}) {
     try {
         if (!skipTimestamp && !isApplyingRemoteState) {
             appState.meta = appState.meta || {};
-            appState.meta.updatedAt = Date.now();
+            appState.meta.updatedAt = nowMs();
         }
         const serialized = JSON.stringify(appState);
         localStorage.setItem(STORAGE_KEY, serialized);
@@ -944,45 +947,99 @@ function resetAppearanceDefaults() {
 /* --------------------------------------------------------------------------
    RELOJ EN TIEMPO REAL (MADRID) Y CLIMA OPCIONAL
    -------------------------------------------------------------------------- */
-async function syncRealTimeNetwork() {
+// Hora real sin depender del reloj del dispositivo. Fuente principal: la
+// cabecera Date de una petición HEAD same-origin (la hora GMT del servidor
+// que sirve la web, Vercel en producción): sin clave, sin CORS y sin
+// terceros. Respaldo: timeapi.io (pública, sin clave, con CORS). La antigua
+// gateway.timeapi.world ahora exige clave (401), por eso nunca sincronizaba
+// y la web acababa mostrando la hora del equipo.
+async function fetchServerEpochMs() {
+    const attempts = [
+        async signal => {
+            const t0 = Date.now();
+            const res = await fetch(`./?_dw_time=${t0}`, {
+                method: 'HEAD',
+                cache: 'no-store',
+                signal
+            });
+            const t1 = Date.now();
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const headerMs = Date.parse(res.headers.get('date') || '');
+            if (!Number.isFinite(headerMs)) throw new Error('Sin cabecera Date');
+            // La cabecera tiene precisión de 1 s: el instante real del
+            // servidor está en [headerMs, headerMs+1000). Se estima en el
+            // punto medio y se suma medio tiempo de ida/vuelta.
+            return headerMs + 500 + (t1 - t0) / 2;
+        },
+        async signal => {
+            const t0 = Date.now();
+            const res = await fetch('https://timeapi.io/api/time/current/zone?timeZone=Europe%2FMadrid', {
+                cache: 'no-store',
+                signal
+            });
+            const t1 = Date.now();
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            // dateTime viene como hora de pared de Madrid sin offset.
+            const wallMs = madridWallTimeToEpoch(String(data.dateTime || '').slice(0, 19));
+            if (!Number.isFinite(wallMs)) throw new Error('Fecha inválida');
+            return wallMs + (t1 - t0) / 2;
+        }
+    ];
+
+    let lastError = null;
+    for (const attempt of attempts) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        try {
+            const serverMs = await attempt(controller.signal);
+            const offsetMs = serverMs - Date.now();
+            // Desviaciones de minutos u horas se aceptan (para eso se
+            // sincroniza); una diferencia absurda se descarta.
+            if (!Number.isFinite(offsetMs) || Math.abs(offsetMs) > CLOCK_MAX_OFFSET_MS) {
+                throw new Error('Hora del servidor absurda');
+            }
+            return offsetMs;
+        } catch (err) {
+            lastError = err;
+        } finally {
+            clearTimeout(timeoutId);
+        }
+    }
+    throw lastError || new Error('Sin hora de red');
+}
+
+function syncRealTimeNetwork() {
+    if (clockSyncInFlight) return clockSyncInFlight;
     const statusEl = document.getElementById('net-status');
-    if (statusEl) {
-        statusEl.textContent = '🔄 Sincronizando...';
+    if (statusEl && !clockSyncedOnce) {
+        statusEl.textContent = '🔄 Sincronizando hora de España...';
         statusEl.style.color = '';
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-    try {
-        const res = await fetch('https://gateway.timeapi.world/timezone/Europe/Madrid', {
-            cache: 'no-store',
-            signal: controller.signal
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const serverMs = typeof data.unixtime === 'number'
-            ? data.unixtime * 1000
-            : new Date(data.datetime).getTime();
-
-        if (!Number.isFinite(serverMs)) throw new Error('Fecha inválida');
-
-        clockOffsetMs = serverMs - Date.now();
-        if (statusEl) {
-            statusEl.textContent = '🟢 Hora de Madrid sincronizada';
-            statusEl.style.color = 'var(--accent-green)';
+    clockSyncInFlight = (async () => {
+        try {
+            clockOffsetMs = await fetchServerEpochMs();
+            clockSyncedOnce = true;
+            if (statusEl) {
+                statusEl.textContent = '🟢 Hora de España sincronizada';
+                statusEl.style.color = 'var(--accent-green)';
+            }
+        } catch (_) {
+            // Sin hora de red se conserva la última sincronización si la
+            // hubo; si nunca sincronizó, se usa el epoch del dispositivo
+            // convertido a Europe/Madrid. El estado dice la verdad.
+            if (statusEl) {
+                statusEl.textContent = clockSyncedOnce
+                    ? '🟡 Hora de España (última sincronización)'
+                    : '🟡 Sin sincronizar · hora del equipo';
+                statusEl.style.color = 'var(--accent-yellow)';
+            }
         }
-    } catch (_) {
-        // Sin hora de red se usa el epoch del dispositivo, pero siempre
-        // convertido a Europe/Madrid al mostrar/comparar (nunca su zona local).
-        clockOffsetMs = 0;
-        if (statusEl) {
-            statusEl.textContent = '🟡 Hora España (sin sincronizar)';
-            statusEl.style.color = 'var(--accent-yellow)';
-        }
-    } finally {
-        clearTimeout(timeoutId);
-    }
-    updateClockDisplay();
+        updateClockDisplay();
+        renderScheduleWidget();
+    })().finally(() => { clockSyncInFlight = null; });
+    return clockSyncInFlight;
 }
 
 function updateClockDisplay() {
@@ -4274,14 +4331,14 @@ async function pushCloudState(uid) {
     try {
         const { doc, setDoc } = await getFirebaseModules();
         appState.meta = appState.meta || {};
-        if (!appState.meta.updatedAt) appState.meta.updatedAt = Date.now();
+        if (!appState.meta.updatedAt) appState.meta.updatedAt = nowMs();
         await setDoc(doc(firebaseDb, 'workspaces', uid), {
             state: appState,
             updatedAt: appState.meta.updatedAt
         });
         localStorage.setItem(CLOUD_OWNER_KEY, uid);
         pendingCloudUpload = false;
-        lastCloudSyncTimestamp = Date.now();
+        lastCloudSyncTimestamp = nowMs();
         updateSyncStatus('ok');
     } catch (_) {
         updateSyncStatus('error');
@@ -4336,7 +4393,7 @@ async function pullCloudState(uid) {
             return;
         }
         pendingCloudUpload = false;
-        lastCloudSyncTimestamp = Date.now();
+        lastCloudSyncTimestamp = nowMs();
         updateSyncStatus('ok');
     } catch (_) {
         updateSyncStatus('error');
@@ -4579,6 +4636,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     syncRealTimeNetwork();
+    setInterval(syncRealTimeNetwork, 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') syncRealTimeNetwork();
+    });
+    window.addEventListener('online', syncRealTimeNetwork);
     let lastScheduleMinute = -1;
     setInterval(() => {
         updateClockDisplay();
