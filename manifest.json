@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "DevWorkspace Studio",
-  "short_name": "DevWorkspace",
-  "description": "Workspace personal para estudiar, organizar tareas y desarrollar proyectos.",
+  "name": "DevWorkspace · Informatic Edition",
+  "short_name": "Informatic Edition",
+  "description": "DevWorkspace Informatic Edition v8.2: estudios de informática, tareas, código y utilidades locales.",
   "lang": "es",
   "start_url": "./",
   "scope": "./",

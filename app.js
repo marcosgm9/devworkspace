@@ -9,11 +9,21 @@ import {
     parseBaseValue,
     madridWallTimeToEpoch,
     formatMadridDateTime,
-    formatMadridTime
+    formatMadridTime,
+    parseIpv6,
+    bitwiseOperation,
+    passwordEntropy,
+    parseColor,
+    describeColor,
+    contrastRatio as computeContrastRatio,
+    convertDataUnits,
+    convertTimeUnits,
+    textStats,
+    md5Hex
 } from './core.js';
 
 /* ==========================================================================
-   DEVWORKSPACE v7.1 - STUDIO EDITION ENGINE
+   DEVWORKSPACE v8.2 · INFORMATIC EDITION ENGINE
    Arquitectura modular, limpia y compatible con LocalStorage + Firebase
    ========================================================================== */
 
@@ -114,7 +124,7 @@ const defaultState = {
     doubts: [],
     teamProjects: [],
     notes: {
-        general: '# Bienvenido a DevWorkspace v7.1 Studio\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
+        general: '# Bienvenido a DevWorkspace v8.2 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
         comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
         clases: '# Apuntes de clase\n\n> Usa el botón **Vista previa** para visualizar tus notas formateadas.'
     },
@@ -134,7 +144,7 @@ const defaultState = {
     ],
     studioCurrent: {
         title: 'Mi Proyecto Web',
-        html: '<div class="hero-card">\n  <span class="tag">LIVE STUDIO v7.1</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
+        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.2</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
         css: '* { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  background: #060813;\n  color: #f1f5f9;\n  font-family: system-ui, sans-serif;\n  padding: 20px;\n}\n.hero-card {\n  background: #0d131f;\n  border: 1px solid #38bdf8;\n  border-radius: 14px;\n  padding: 28px;\n  max-width: 440px;\n  text-align: center;\n  box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);\n}\n.tag {\n  display: inline-block;\n  font-size: 11px;\n  letter-spacing: 1px;\n  color: #38bdf8;\n  border: 1px solid rgba(56, 189, 248, 0.4);\n  padding: 3px 8px;\n  border-radius: 6px;\n  margin-bottom: 12px;\n}\nh1 { margin-bottom: 10px; font-size: 1.6rem; }\np { color: #94a3b8; line-height: 1.5; margin-bottom: 18px; }\nbutton {\n  background: #38bdf8;\n  color: #040711;\n  border: none;\n  padding: 10px 18px;\n  border-radius: 8px;\n  font-weight: 700;\n  cursor: pointer;\n}\nbutton:hover { opacity: 0.9; }',
         js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} veces`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
     },
@@ -3701,7 +3711,8 @@ function renderTeamProjects() {
    WORKSPACE 4: DEV & SYSADMIN TOOLBOX + SERVIDORES + SNIPPETS
    -------------------------------------------------------------------------- */
 function setToolboxTab(tab) {
-    ['format', 'encode', 'regex', 'net', 'sys', 'gen'].forEach(t => {
+    renderUtilityCatalog();
+    ['format', 'encode', 'regex', 'net', 'sys', 'gen', 'conv'].forEach(t => {
         document.getElementById(`tb-tab-${t}`)?.classList.toggle('active', t === tab);
         document.getElementById(`tb-view-${t}`)?.classList.toggle('is-hidden', t !== tab);
     });
@@ -3715,7 +3726,7 @@ function tbFormatJson(minify) {
         input.value = JSON.stringify(parsed, null, minify ? 0 : 2);
         status.textContent = minify ? '✅ JSON minificado correctamente' : '✅ JSON válido formateado';
     } catch (err) {
-        status.textContent = `❌ Error JSON: ${err.message}`;
+        status.textContent = `❌ JSON no válido: ${describeJsonError(input.value, err)}`;
     }
 }
 
@@ -3800,8 +3811,14 @@ function tbEncodeAction(action) {
         if (action === 'b64d') out.textContent = base64ToUtf8(val);
         if (action === 'urle') out.textContent = encodeURIComponent(val);
         if (action === 'urld') out.textContent = decodeURIComponent(val);
+        if (action === 'htmle') out.textContent = val.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        if (action === 'htmld') {
+            const ta = document.createElement('textarea');
+            ta.innerHTML = val;
+            out.textContent = ta.value;
+        }
     } catch (err) {
-        out.textContent = `Error: ${err.message}`;
+        out.textContent = `❌ No se pudo convertir: ${err.message}`;
     }
 }
 
@@ -3810,24 +3827,59 @@ function tbDecodeJwt() {
     const out = document.getElementById('tb-encode-output');
     try {
         const parts = token.split('.');
-        if (parts.length < 2) throw new Error('Token JWT inválido');
+        if (parts.length !== 3) throw new Error('un JWT tiene 3 partes separadas por puntos');
         const decodePart = p => JSON.parse(base64ToUtf8(p.replace(/-/g, '+').replace(/_/g, '/')));
-        out.textContent = JSON.stringify({ header: decodePart(parts[0]), payload: decodePart(parts[1]) }, null, 2);
+        const header = decodePart(parts[0]);
+        const payload = decodePart(parts[1]);
+        const lines = ['⚠️ Solo lectura: la firma NO se ha verificado. No te fíes de este contenido sin verificarla en el servidor.', ''];
+        const fmtClaim = (label, value) => {
+            if (typeof value !== 'number') return;
+            const date = new Date(value * 1000);
+            lines.push(`${label}: ${formatMadridDateTime(date)} (Europe/Madrid)${label === 'Expira (exp)' ? (date.getTime() < nowMs() ? ' · ❌ caducado' : ' · ✅ vigente') : ''}`);
+        };
+        fmtClaim('Emitido (iat)', payload.iat);
+        fmtClaim('Expira (exp)', payload.exp);
+        fmtClaim('Válido desde (nbf)', payload.nbf);
+        if (lines.length > 2) lines.push('');
+        lines.push(JSON.stringify({ header, payload }, null, 2));
+        out.textContent = lines.join('\n');
     } catch (err) {
-        out.textContent = `❌ JWT inválido: ${err.message}`;
+        out.textContent = `❌ JWT no válido: ${err.message}`;
     }
 }
 
 async function tbComputeHashes() {
     const text = document.getElementById('tb-encode-input')?.value || '';
     const out = document.getElementById('tb-encode-output');
-    if (!crypto?.subtle) {
-        out.textContent = '❌ Web Crypto API no disponible';
-        return;
+    const lines = [`MD5 (solo prácticas, inseguro):\n${md5Hex(text)}`];
+    if (crypto?.subtle) {
+        for (const algo of ['SHA-256', 'SHA-512']) {
+            const buf = await crypto.subtle.digest(algo, new TextEncoder().encode(text));
+            const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+            lines.push(`${algo}:\n${hex}`);
+        }
+    } else {
+        lines.push('SHA no disponible: Web Crypto necesita un contexto seguro (https o localhost).');
     }
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-    out.textContent = `SHA-256:\n${hex}`;
+    out.textContent = lines.join('\n\n');
+}
+
+function explainRegexSimple(pattern) {
+    const hints = [];
+    if (pattern.includes('\\d')) hints.push('\\d = un dígito');
+    if (pattern.includes('\\w')) hints.push('\\w = letra, número o _');
+    if (pattern.includes('\\s')) hints.push('\\s = un espacio');
+    if (pattern.includes('\\b')) hints.push('\\b = límite de palabra');
+    if (pattern.includes('^')) hints.push('^ = inicio');
+    if (pattern.includes('$')) hints.push('$ = final');
+    if (/\+/.test(pattern)) hints.push('+ = una o más veces');
+    if (/\*/.test(pattern)) hints.push('* = cero o más veces');
+    if (/\{\d/.test(pattern)) hints.push('{n,m} = repeticiones entre n y m');
+    if (pattern.includes('[')) hints.push('[...] = uno de esos caracteres');
+    if (pattern.includes('(')) hints.push('(...) = grupo de captura');
+    if (pattern.includes('|')) hints.push('| = alternativa (o)');
+    if (pattern.includes('.')) hints.push('. = cualquier carácter');
+    return hints.length ? `Lectura rápida: ${hints.join(' · ')}` : '';
 }
 
 function runRegexTester() {
@@ -3835,13 +3887,34 @@ function runRegexTester() {
     const flags = document.getElementById('tb-regex-flags')?.value || 'g';
     const text = document.getElementById('tb-regex-text')?.value || '';
     const resEl = document.getElementById('tb-regex-result');
+    const hiEl = document.getElementById('tb-regex-highlight');
+    updateTextStats();
     try {
-        if (!pattern) throw new Error('Escribe un patrón');
+        if (!pattern) throw new Error('escribe un patrón');
         const rx = new RegExp(pattern, flags.includes('g') ? flags : flags + 'g');
-        const matches = [...text.matchAll(rx)].map(m => m[0]);
-        resEl.textContent = matches.length ? `✅ ${matches.length} coincidencias: ${matches.join(' | ')}` : '⚠️ 0 coincidencias';
+        const matches = [...text.matchAll(rx)];
+        if (!matches.length) {
+            resEl.textContent = '⚠️ 0 coincidencias';
+            if (hiEl) hiEl.textContent = text || 'Sin texto de prueba.';
+            return;
+        }
+        const groups = matches.flatMap((m, i) => m.slice(1).map((g, j) => g === undefined ? null : `#${i + 1} grupo ${j + 1}: «${g}»`).filter(Boolean));
+        resEl.textContent = `✅ ${matches.length} coincidencia${matches.length === 1 ? '' : 's'}: ${matches.map(m => `«${m[0]}»`).join(' | ')}`
+            + (groups.length ? ` · Grupos: ${groups.join(' · ')}` : '')
+            + (explainRegexSimple(pattern) ? ` · ${explainRegexSimple(pattern)}` : '');
+        if (hiEl) {
+            let html = '', last = 0;
+            for (const m of matches) {
+                if (m[0] === '') continue;
+                html += escapeHtml(text.slice(last, m.index)) + `<mark>${escapeHtml(m[0])}</mark>`;
+                last = m.index + m[0].length;
+            }
+            html += escapeHtml(text.slice(last));
+            hiEl.innerHTML = html || escapeHtml(text);
+        }
     } catch (err) {
-        resEl.textContent = `❌ Regex inválida: ${err.message}`;
+        resEl.textContent = `❌ Regex no válida: ${err.message}`;
+        if (hiEl) hiEl.textContent = 'Corrige el patrón para ver las coincidencias resaltadas.';
     }
 }
 
@@ -3866,26 +3939,33 @@ function calculateSubnet() {
     try {
         const info = computeSubnetInfo(raw);
         out.textContent = [
-            `Red:        ${info.network}/${info.cidr}`,
-            `Máscara:    ${info.mask}`,
-            `Broadcast:  ${info.broadcast}`,
-            `Rango Host: ${info.firstHost} - ${info.lastHost}`,
-            `Hosts Út.:  ${info.hosts}`
+            `IP:           ${info.ip}/${info.cidr} · Clase ${info.ipClass} · ${info.scope}`,
+            `Red:          ${info.network}/${info.cidr}`,
+            `Máscara:      ${info.mask}`,
+            `Wildcard:     ${info.wildcard}`,
+            `Broadcast:    ${info.broadcast}`,
+            `Rango útil:   ${info.firstHost} - ${info.lastHost}`,
+            `Hosts útiles: ${info.hosts} de ${info.totalAddresses} direcciones`,
+            `IP binario:   ${info.binaryIp}`,
+            `Máscara bin.: ${info.binaryMask}`,
+            `Red binario:  ${info.binaryNetwork}`
         ].join('\n');
     } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        out.textContent = error.message;
+        out.textContent = `❌ ${error.message}`;
     }
 }
 
 function convertNumberBase(fromBase, rawVal) {
     const parsed = parseBaseValue(fromBase, rawVal);
     const ids = ['dec', 'bin', 'hex', 'oct'];
+    const info = document.getElementById('base-info');
     if (!parsed.valid || parsed.value === null) {
         ids.filter(b => b !== fromBase).forEach(b => {
             const el = document.getElementById(`base-${b}`);
             if (el) el.value = '';
         });
+        if (info) info.textContent = rawVal.trim() ? '❌ Número no válido para esa base.' : 'Escribe un número en cualquier base: verás bits, bytes y complemento a dos.';
         return;
     }
     const num = parsed.value;
@@ -3893,6 +3973,12 @@ function convertNumberBase(fromBase, rawVal) {
     document.getElementById('base-bin').value = num.toString(2);
     document.getElementById('base-hex').value = num.toString(16).toUpperCase();
     document.getElementById('base-oct').value = num.toString(8);
+    if (info) {
+        const bits = num === 0 ? 1 : Math.floor(Math.log2(Math.abs(num))) + 1;
+        const twos = width => num < 0 && num >= -(2 ** (width - 1))
+            ? (2 ** width + num).toString(2).padStart(width, '0') : 'no cabe';
+        info.textContent = `${bits} bits · ${Math.ceil(bits / 8)} byte(s) mínimo · complemento a dos 8 bits: ${twos(8)} · 16 bits: ${twos(16)}`;
+    }
 }
 
 function updateChmodCalc() {
@@ -3975,11 +4061,37 @@ function generateUuidsAndDni() {
 }
 
 function generateSecurePassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-';
-    const array = new Uint32Array(16);
-    crypto.getRandomValues(array);
-    const pwd = [...array].map(n => chars[n % chars.length]).join('');
+    const length = Math.min(64, Math.max(8, Number(document.getElementById('pwd-length')?.value || 20)));
+    const avoidAmbiguous = document.getElementById('pwd-ambiguous')?.checked;
+    const sets = [];
+    if (document.getElementById('pwd-upper')?.checked !== false) sets.push(avoidAmbiguous ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    if (document.getElementById('pwd-lower')?.checked !== false) sets.push(avoidAmbiguous ? 'abcdefghijkmnpqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyz');
+    if (document.getElementById('pwd-digits')?.checked !== false) sets.push(avoidAmbiguous ? '23456789' : '0123456789');
+    if (document.getElementById('pwd-symbols')?.checked) sets.push('!@#$%&*_-');
+    if (!sets.length) {
+        showToast('Elige al menos un tipo de carácter', 'error');
+        return;
+    }
+    const pick = chars => {
+        const limit = Math.floor(4294967296 / chars.length) * chars.length;
+        const buf = new Uint32Array(1);
+        do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+        return chars[buf[0] % chars.length];
+    };
+    const all = sets.join('');
+    const chars = sets.map(set => pick(set));
+    while (chars.length < length) chars.push(pick(all));
+    // Mezcla Fisher-Yates con aleatoriedad criptográfica
+    for (let i = chars.length - 1; i > 0; i--) {
+        const buf = new Uint32Array(1);
+        crypto.getRandomValues(buf);
+        const j = buf[0] % (i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const pwd = chars.join('');
     document.getElementById('tb-gen-output').value = pwd;
+    const check = document.getElementById('pwd-check-input');
+    if (check) { check.value = pwd; checkPasswordStrength(); }
 }
 
 function loadBoilerplate(type) {
@@ -3988,6 +4100,227 @@ function loadBoilerplate(type) {
         compose: `services:\n  app:\n    build: .\n    ports:\n      - "3000:3000"\n    restart: unless-stopped`
     };
     document.getElementById('tb-gen-output').value = files[type] || '';
+}
+
+/* Catálogo buscable de utilidades Informatic Edition */
+const UTILITY_CATALOG = [
+    { name: 'JSON formatear y validar', tab: 'format', focus: 'tb-json-input', keys: 'json validar formatear minificar datos' },
+    { name: 'CSV ↔ JSON', tab: 'format', focus: 'tb-json-input', keys: 'csv json tabla datos' },
+    { name: 'Formateador SQL', tab: 'format', focus: 'tb-json-input', keys: 'sql bases datos consulta select' },
+    { name: 'Base64 codificar/decodificar', tab: 'encode', focus: 'tb-encode-input', keys: 'base64 b64 codificar decodificar' },
+    { name: 'URL y HTML entities', tab: 'encode', focus: 'tb-encode-input', keys: 'url html entities escape web' },
+    { name: 'Decodificador JWT', tab: 'encode', focus: 'tb-encode-input', keys: 'jwt token seguridad auth' },
+    { name: 'Hash SHA-256, SHA-512 y MD5', tab: 'encode', focus: 'tb-encode-input', keys: 'hash sha256 sha512 md5 seguridad' },
+    { name: 'Probador de expresiones regulares', tab: 'regex', focus: 'tb-regex-pattern', keys: 'regex expresiones regulares patron' },
+    { name: 'Comparador de textos (diff)', tab: 'regex', focus: 'tb-diff-b', keys: 'diff comparar textos diferencias' },
+    { name: 'Contador de palabras y caracteres', tab: 'regex', focus: 'tb-regex-text', keys: 'contador palabras caracteres lineas texto' },
+    { name: 'Calculadora de subredes IPv4', tab: 'net', focus: 'tb-ip-input', keys: 'subred ipv4 cidr mascara broadcast redes' },
+    { name: 'Analizador IPv6', tab: 'net', focus: 'tb-ipv6-input', keys: 'ipv6 redes direccion' },
+    { name: 'Conversor de bases y bits', tab: 'net', focus: 'base-dec', keys: 'binario hexadecimal octal decimal bases bits and or xor' },
+    { name: 'Chmod y permisos Linux', tab: 'sys', focus: 'cron-expr-input', keys: 'chmod permisos linux sistemas' },
+    { name: 'Explicador cron', tab: 'sys', focus: 'cron-expr-input', keys: 'cron tareas programadas linux' },
+    { name: 'Generador y comprobador de contraseñas', tab: 'gen', focus: 'pwd-check-input', keys: 'contrasena password entropia seguridad generador' },
+    { name: 'UUID, DNI y datos de prueba', tab: 'gen', focus: 'tb-gen-output', keys: 'uuid dni generador datos prueba' },
+    { name: 'Conversor de datos y tiempo', tab: 'conv', focus: 'conv-data-value', keys: 'unidades gb gib mb bytes tiempo conversor' },
+    { name: 'Timestamp Unix y fecha Madrid', tab: 'conv', focus: 'conv-timestamp', keys: 'timestamp unix fecha hora epoch' },
+    { name: 'Color HEX/RGB/HSL y contraste WCAG', tab: 'conv', focus: 'color-fg', keys: 'color hex rgb hsl contraste wcag accesibilidad' }
+];
+
+function renderUtilityCatalog() {
+    const box = document.getElementById('tb-utility-catalog');
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = '1';
+    box.innerHTML = UTILITY_CATALOG.map((u, i) =>
+        `<button type="button" class="utility-chip" data-utility-index="${i}" onclick="openUtility(${i})">${escapeHtml(u.name)}</button>`
+    ).join('');
+}
+
+function filterUtilityCatalog(query) {
+    renderUtilityCatalog();
+    const q = normalizeSearchText(query);
+    document.querySelectorAll('#tb-utility-catalog .utility-chip').forEach(chip => {
+        const u = UTILITY_CATALOG[Number(chip.dataset.utilityIndex)];
+        const hay = normalizeSearchText(`${u.name} ${u.keys}`);
+        chip.classList.toggle('is-hidden', Boolean(q) && !q.split(/\s+/).every(t => hay.includes(t)));
+    });
+}
+
+function openUtility(index) {
+    const u = UTILITY_CATALOG[index];
+    if (!u) return;
+    switchWorkspace('devlab');
+    setToolboxTab(u.tab);
+    document.getElementById('card-dev-toolbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => document.getElementById(u.focus)?.focus({ preventScroll: true }), 80);
+}
+
+function tbLoadExample(kind) {
+    if (kind === 'json') {
+        document.getElementById('tb-json-input').value = '{"asignatura":"Redes","tema":"Subredes","nota":8.5,"aprobado":true}';
+        tbFormatJson(false);
+    } else if (kind === 'jwt') {
+        // JWT de ejemplo público (jwt.io), sin datos reales
+        document.getElementById('tb-encode-input').value = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+        tbDecodeJwt();
+    }
+}
+
+function tbValidateJson() {
+    const input = document.getElementById('tb-json-input');
+    const status = document.getElementById('tb-json-status');
+    try {
+        const parsed = JSON.parse(input.value);
+        const kind = Array.isArray(parsed) ? `array con ${parsed.length} elementos`
+            : parsed && typeof parsed === 'object' ? `objeto con ${Object.keys(parsed).length} claves`
+            : typeof parsed;
+        status.textContent = `✅ JSON válido: ${kind}.`;
+    } catch (err) {
+        status.textContent = `❌ JSON no válido: ${describeJsonError(input.value, err)}`;
+    }
+}
+
+function describeJsonError(text, err) {
+    const posMatch = /position (\d+)/i.exec(err.message || '');
+    if (!posMatch) return err.message;
+    const pos = Number(posMatch[1]);
+    const before = String(text).slice(0, pos);
+    const line = before.split('\n').length;
+    const col = pos - before.lastIndexOf('\n');
+    return `línea ${line}, columna ${col}. Revisa comas, comillas y llaves cerca de ahí. (${err.message})`;
+}
+
+function calculateIpv6() {
+    const raw = document.getElementById('tb-ipv6-input')?.value || '';
+    const out = document.getElementById('tb-ipv6-output');
+    if (!out) return;
+    try {
+        const info = parseIpv6(raw);
+        out.textContent = [
+            `Comprimida: ${info.compressed}`,
+            `Expandida:  ${info.expanded}`,
+            `Tipo:       ${info.type}`,
+            info.prefix !== null ? `Red:        ${info.network}` : 'Sin prefijo: añade /64 para ver la red.'
+        ].join('\n');
+    } catch (err) {
+        out.textContent = `❌ ${err.message}`;
+    }
+}
+
+function runBitwise(op) {
+    const out = document.getElementById('bit-output');
+    try {
+        const a = Number(document.getElementById('bit-a')?.value);
+        const b = Number(document.getElementById('bit-b')?.value);
+        const width = Number(document.getElementById('bit-width')?.value || 32);
+        const r = bitwiseOperation(a, b, op, width);
+        const expr = op === 'NOT' ? `NOT ${r.a}` : `${r.a} ${op} ${r.b}`;
+        out.textContent = `${expr} = ${r.result} (con signo: ${r.signed})\nBinario (${width} bits): ${r.binary}\nHex: ${r.hex}`;
+    } catch (err) {
+        out.textContent = `❌ ${err.message}`;
+    }
+}
+
+function updateTextStats() {
+    const el = document.getElementById('tb-text-stats');
+    if (!el) return;
+    const st = textStats(document.getElementById('tb-regex-text')?.value || '');
+    el.textContent = `Contador: ${st.words} palabras · ${st.chars} caracteres (${st.charsNoSpaces} sin espacios) · ${st.lines} líneas · ${st.bytes} bytes UTF-8 · lectura ≈ ${st.readingMinutes} min`;
+}
+
+function checkPasswordStrength() {
+    const pwd = document.getElementById('pwd-check-input')?.value || '';
+    const el = document.getElementById('pwd-strength');
+    if (!el) return;
+    if (!pwd) { el.textContent = 'Entropía y fortaleza aparecerán aquí. No se guarda ni se envía.'; return; }
+    const info = passwordEntropy(pwd);
+    el.textContent = `🔐 ${info.label}: ≈${info.bits} bits de entropía · ${info.length} caracteres · ${info.classes.join(', ')} · fuerza bruta orientativa: ${info.crack}. Calculado en tu dispositivo.`;
+}
+
+function togglePasswordCheckVisibility() {
+    const input = document.getElementById('pwd-check-input');
+    if (input) input.type = input.type === 'password' ? 'text' : 'password';
+}
+
+function formatUnitValue(n) {
+    if (!Number.isFinite(n)) return '—';
+    if (n !== 0 && (Math.abs(n) < 0.001 || Math.abs(n) >= 1e15)) return n.toExponential(4);
+    return String(Math.round(n * 10000) / 10000);
+}
+
+function convertDataTool() {
+    const out = document.getElementById('conv-output');
+    try {
+        const value = document.getElementById('conv-data-value')?.value;
+        const unit = document.getElementById('conv-data-unit')?.value;
+        const all = convertDataUnits(value, unit);
+        out.textContent = Object.entries(all).map(([u, v]) => `${u.padEnd(4)} ${formatUnitValue(v)}`).join('\n')
+            + '\n\nKB/MB/GB = base 1000 · KiB/MiB/GiB = base 1024.';
+    } catch (err) { out.textContent = `❌ ${err.message}`; }
+}
+
+function convertTimeTool() {
+    const out = document.getElementById('conv-output');
+    try {
+        const value = document.getElementById('conv-time-value')?.value;
+        const unit = document.getElementById('conv-time-unit')?.value;
+        const labels = { ms: 'milisegundos', s: 'segundos', min: 'minutos', h: 'horas', dia: 'días', semana: 'semanas' };
+        const all = convertTimeUnits(value, unit);
+        out.textContent = Object.entries(all).map(([u, v]) => `${labels[u]}: ${formatUnitValue(v)}`).join('\n');
+    } catch (err) { out.textContent = `❌ ${err.message}`; }
+}
+
+function convertTimestampTool() {
+    const out = document.getElementById('conv-output');
+    const raw = (document.getElementById('conv-timestamp')?.value || '').trim();
+    const num = Number(raw);
+    if (!raw || !Number.isFinite(num)) { out.textContent = '❌ Escribe un timestamp Unix en segundos o milisegundos.'; return; }
+    const ms = Math.abs(num) >= 1e12 ? num : num * 1000;
+    const date = new Date(ms);
+    if (!Number.isFinite(date.getTime())) { out.textContent = '❌ Timestamp fuera de rango.'; return; }
+    out.textContent = [
+        `Europe/Madrid: ${formatMadridDateTime(date)}`,
+        `UTC:           ${date.toISOString()}`,
+        `Segundos:      ${Math.floor(ms / 1000)}`,
+        `Milisegundos:  ${ms}`
+    ].join('\n');
+}
+
+function fillNowTimestamp() {
+    const input = document.getElementById('conv-timestamp');
+    if (input) input.value = String(Math.floor(nowMs() / 1000));
+    convertTimestampTool();
+}
+
+function convertDatetimeTool() {
+    const out = document.getElementById('conv-output');
+    const raw = document.getElementById('conv-datetime')?.value || '';
+    const epoch = madridWallTimeToEpoch(raw.length === 16 ? raw : raw.slice(0, 16));
+    if (!Number.isFinite(epoch)) { out.textContent = '❌ Elige una fecha y hora válidas (hora de Madrid).'; return; }
+    out.textContent = `Timestamp (segundos):     ${Math.floor(epoch / 1000)}\nTimestamp (milisegundos): ${epoch}\nEurope/Madrid:            ${formatMadridDateTime(new Date(epoch))}`;
+}
+
+function syncColorInputs(which, value) {
+    const text = document.getElementById(`color-${which}`);
+    if (text) text.value = value;
+}
+
+function analyzeColors() {
+    const out = document.getElementById('conv-output');
+    try {
+        const fg = describeColor(parseColor(document.getElementById('color-fg')?.value));
+        const bg = describeColor(parseColor(document.getElementById('color-bg')?.value));
+        const c = computeContrastRatio(fg.hex, bg.hex);
+        const preview = document.getElementById('color-preview');
+        if (preview) { preview.style.color = fg.hex; preview.style.background = bg.hex; }
+        out.textContent = [
+            `Texto: ${fg.hex} · ${fg.rgb} · ${fg.hsl}`,
+            `Fondo: ${bg.hex} · ${bg.rgb} · ${bg.hsl}`,
+            `Contraste: ${c.ratio}:1`,
+            `WCAG AA texto normal (≥4,5): ${c.aaNormal ? '✅ pasa' : '❌ no pasa'}`,
+            `WCAG AA texto grande (≥3):  ${c.aaLarge ? '✅ pasa' : '❌ no pasa'}`,
+            `WCAG AAA texto normal (≥7):  ${c.aaaNormal ? '✅ pasa' : '❌ no pasa'}`
+        ].join('\n');
+    } catch (err) { out.textContent = `❌ ${err.message}`; }
 }
 
 /* Servidores & Homelab */
@@ -4333,6 +4666,10 @@ function buildSearchItems() {
     appState.infraChangelog.forEach(entry => push({
         type: 'Registro', title: entry.text, ws: 'devlab', card: 'card-servers', context: entry.date || ''
     }));
+    UTILITY_CATALOG.forEach((u, i) => push({
+        type: 'Utilidad', title: u.name, ws: 'devlab', card: 'card-dev-toolbox',
+        context: 'Utilidades · Informatic Edition', search: u.keys, utilityIndex: i
+    }));
     return items;
 }
 
@@ -4400,6 +4737,7 @@ function goToSearchResult(idx) {
         document.getElementById('btn-exam-cram-mode')?.setAttribute('aria-pressed', 'false');
         renderKanban();
     }
+    if (m.utilityIndex !== undefined) { openUtility(m.utilityIndex); return; }
     if (m.noteTab) setNotesTab(m.noteTab);
     if (m.hubTab) setStudyHubTab(m.hubTab);
     if (m.type === 'Tarjeta') {
@@ -5040,7 +5378,7 @@ window.addEventListener('beforeinstallprompt', e => {
 window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
     document.getElementById('app-install-button')?.classList.add('is-hidden');
-    showToast('DevWorkspace instalada. Ya la tienes como app.', 'success');
+    showToast('DevWorkspace Informatic Edition instalada. Ya la tienes como app.', 'success');
 });
 
 async function installApp() {
@@ -5094,6 +5432,7 @@ function renderWorkspace(wsName) {
         renderDoubts();
         renderTeamProjects();
     } else if (wsName === 'devlab') {
+        renderUtilityCatalog();
         renderServers();
         renderInfraChangelog();
         renderSnippets();
@@ -5311,6 +5650,10 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             if (pomoInterval) togglePomodoroPause();
             else startCustomPomodoro('focus');
+        } else if (altKey && (e.code === 'KeyU' || e.key.toLowerCase() === 'u')) {
+            e.preventDefault();
+            switchWorkspace('devlab');
+            document.getElementById('tb-utility-search')?.focus();
         } else if (altKey && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
             e.preventDefault();
             toggleZenMode();
@@ -5474,6 +5817,23 @@ Object.assign(window, {
     generateUuidsAndDni,
     generateSecurePassword,
     loadBoilerplate,
+    renderUtilityCatalog,
+    filterUtilityCatalog,
+    openUtility,
+    tbLoadExample,
+    tbValidateJson,
+    calculateIpv6,
+    runBitwise,
+    updateTextStats,
+    checkPasswordStrength,
+    togglePasswordCheckVisibility,
+    convertDataTool,
+    convertTimeTool,
+    convertTimestampTool,
+    fillNowTimestamp,
+    convertDatetimeTool,
+    syncColorInputs,
+    analyzeColors,
     renderServers,
     copyServerSsh,
     copyServerLogs,

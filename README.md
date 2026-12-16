@@ -1,2 +1,3 @@
-# organizador-dev-dam
-un organizador todo en uno para los ciclos superiores de dam daw y asir
+# DevWorkspace · Informatic Edition v8.2
+
+Organizador todo en uno para estudiantes de informática (DAM, DAW, ASIR y cualquier área): horario, tareas, entregas, estudio, Live Code Studio y utilidades locales de redes, programación, bases de datos, web y seguridad.

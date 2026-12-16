@@ -1941,7 +1941,7 @@ button:hover {
     color: var(--accent-cyan);
     white-space: pre-wrap;
     word-break: break-all;
-    max-height: 140px;
+    max-height: 220px;
     overflow-y: auto;
 }
 
@@ -2360,3 +2360,86 @@ button:hover {
 .today-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .capture-kind-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .capture-hint { color: var(--text-dim); font-size: 0.82rem; margin-top: 8px; }
+
+/* Utilidades Informatic Edition v8.2 */
+.brand-edition {
+    font-size: 0.72em;
+    color: var(--accent-cyan);
+    white-space: nowrap;
+}
+.tb-privacy-note {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin: 0;
+}
+.utility-catalog {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 118px;
+    overflow-y: auto;
+    padding: 2px;
+}
+.utility-chip {
+    background: var(--surface-subtle);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    border-radius: 999px;
+    padding: 6px 10px;
+    font-size: 0.72rem;
+    cursor: pointer;
+    min-height: 32px;
+}
+.utility-chip:hover, .utility-chip:focus-visible {
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+}
+.tb-subtitle {
+    font-size: 0.82rem;
+    margin: 6px 0 0;
+    color: var(--text-main);
+}
+.tb-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+}
+.tb-highlight {
+    background: var(--surface-input);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 120px;
+    overflow-y: auto;
+}
+.tb-highlight mark {
+    background: var(--accent-cyan);
+    color: var(--bg-color);
+    border-radius: 3px;
+    padding: 0 2px;
+}
+.color-preview {
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+#tb-view-conv input[type="color"] {
+    width: 44px;
+    height: 36px;
+    padding: 2px;
+    cursor: pointer;
+}
+@media (max-width: 640px) {
+    .brand-edition { display: none; }
+    .utility-catalog { max-height: 92px; }
+    .utility-chip { min-height: 40px; }
+}
