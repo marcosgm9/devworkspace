@@ -2668,3 +2668,91 @@ body.presentation-mode-active .main-header .header-right > *:not(#btn-present-mo
     pointer-events: none;
     user-select: none;
 }
+
+
+/* ==========================================================
+   v8.6 HIPERFLUIDA: scroll sin tirones.
+   Sin fondo fijo/punteado, sin blur, sin sombras ni glow,
+   sin transiciones al pasar el ratón y sin smooth global.
+   ========================================================== */
+html { scroll-behavior: auto !important; scrollbar-gutter: stable; }
+body {
+    background-color: var(--bg-color);
+    background-image: none !important;
+    overscroll-behavior-y: auto;
+}
+:root { --shadow-card: none; --shadow-glow: none; --glass-blur: none; }
+*, *::before, *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+.card, .main-header, .sub-toolbar, .main-footer, .modal-content,
+.toast, .ws-tab.active, .user-status-dot, .zen-exit-btn,
+button, input, select, textarea, .utility-chip, .quick-access-btn {
+    box-shadow: none !important;
+}
+/* Sin transiciones/animaciones decorativas: el hover solo cambia color */
+*, *::before, *::after { transition: none !important; }
+.card:hover, button:hover, .ws-tab:hover, .utility-chip:hover,
+.quick-access-btn:hover, a:hover { transform: none !important; box-shadow: none !important; }
+body.is-scrolling *, body.is-scrolling *::before, body.is-scrolling *::after {
+    animation-play-state: paused !important;
+    pointer-events: none !important;
+}
+body.is-scrolling .main-header, body.is-scrolling .main-header * { pointer-events: auto !important; }
+/* Cabecera única fija y compacta; la sub-barra y el pie no ocupan pantalla */
+.main-header {
+    position: sticky; top: 0; z-index: 900;
+    background: var(--bg-color);
+    background-image: none;
+    padding: 6px 10px; gap: 6px;
+}
+.sub-toolbar, .main-footer { position: static; background: var(--card-bg); }
+/* Tarjetas y listas largas: el navegador salta lo que no se ve */
+.card { content-visibility: auto; contain-intrinsic-size: auto 280px; }
+#ws-studio .card, .card:has(#studio-preview-iframe) { content-visibility: visible; }
+.ports-table, .ascii-table, .utility-catalog, .scroll-list-lg,
+.scroll-list-md, .scroll-list-sm, .kanban-column-body, .console-output {
+    content-visibility: auto; contain-intrinsic-size: auto 240px;
+    overscroll-behavior: contain;
+}
+.ascii-cell, .palette-swatch { content-visibility: auto; contain-intrinsic-size: 52px 44px; }
+/* Catálogo compacto: 31 utilidades sin ocupar media pantalla */
+.utility-catalog { display: flex; flex-wrap: wrap; gap: 5px; max-height: none; overflow: visible; }
+.utility-chip { min-height: 32px; padding: 5px 9px; font-size: .74rem; }
+.utility-fav { min-width: 32px; min-height: 32px; filter: none; }
+/* Alturas vacías menores */
+.notes-area { min-height: 72px; }
+.min-h-180 { min-height: 110px; }
+.tb-output-pre, .console-output { min-height: 56px; }
+.flashcard-stage { min-height: 110px; }
+/* Modal sin blur, fondo sólido semitransparente barato */
+.modal-overlay { background: rgba(3,5,12,.72); }
+/* Barra de scroll visible y agarrable */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: var(--surface-subtle); }
+::-webkit-scrollbar-thumb {
+    background: rgba(var(--accent-cyan-rgb), .55);
+    border: 3px solid var(--bg-color); border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent-cyan); }
+html { scrollbar-width: auto; scrollbar-color: rgba(var(--accent-cyan-rgb), .55) var(--surface-subtle); }
+.workspace-nav, .header-right, .sub-toolbar { scrollbar-width: thin; }
+.workspace-nav::-webkit-scrollbar, .header-right::-webkit-scrollbar,
+.sub-toolbar::-webkit-scrollbar { display: block; height: 6px; }
+/* Progreso de clase por transform, sin layout cada segundo */
+.sch-progress-fill, [data-class-progress] {
+    transform-origin: left center; will-change: auto;
+}
+#time, .sch-countdown-value { font-variant-numeric: tabular-nums; }
+/* Etiquetas del gráfico de 14 días legibles */
+.stats-bars { height: 96px; }
+.stats-bar-col span { font-size: .6rem; white-space: nowrap; line-height: 1.1; }
+.stats-bar-fill { background: var(--accent-cyan); min-height: 0; }
+.stats-progress > div { background: var(--accent-cyan); }
+/* Resaltado de búsqueda: no sigue al scroll, solo marca el destino */
+.search-highlight { outline: 2px solid var(--accent-cyan) !important; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}

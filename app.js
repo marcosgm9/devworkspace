@@ -26,7 +26,7 @@ import {
 } from './core.js';
 
 /* ==========================================================================
-   DEVWORKSPACE v8.5 · INFORMATIC EDITION ENGINE
+   DEVWORKSPACE v8.6 · INFORMATIC EDITION ENGINE
    Arquitectura modular, limpia y compatible con LocalStorage + Firebase
    ========================================================================== */
 
@@ -127,7 +127,7 @@ const defaultState = {
     doubts: [],
     teamProjects: [],
     notes: {
-        general: '# Bienvenido a DevWorkspace v8.5 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fuentes y temas**.',
+        general: '# Bienvenido a DevWorkspace v8.6 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fuentes y temas**.',
         comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
         clases: '# Apuntes de clase\n\n> Usa el botón **Vista previa** para visualizar tus notas formateadas.'
     },
@@ -147,7 +147,7 @@ const defaultState = {
     ],
     studioCurrent: {
         title: 'Mi Proyecto Web',
-        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.5</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
+        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.6</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
         css: '* { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  background: #060813;\n  color: #f1f5f9;\n  font-family: system-ui, sans-serif;\n  padding: 20px;\n}\n.hero-card {\n  background: #0d131f;\n  border: 1px solid #38bdf8;\n  border-radius: 14px;\n  padding: 28px;\n  max-width: 440px;\n  text-align: center;\n  box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);\n}\n.tag {\n  display: inline-block;\n  font-size: 11px;\n  letter-spacing: 1px;\n  color: #38bdf8;\n  border: 1px solid rgba(56, 189, 248, 0.4);\n  padding: 3px 8px;\n  border-radius: 6px;\n  margin-bottom: 12px;\n}\nh1 { margin-bottom: 10px; font-size: 1.6rem; }\np { color: #94a3b8; line-height: 1.5; margin-bottom: 18px; }\nbutton {\n  background: #38bdf8;\n  color: #040711;\n  border: none;\n  padding: 10px 18px;\n  border-radius: 8px;\n  font-weight: 700;\n  cursor: pointer;\n}\nbutton:hover { opacity: 0.9; }',
         js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} ${clicks === 1 ? "vez" : "veces"}`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
     },
@@ -609,9 +609,9 @@ function normalizeLoadedState(state) {
     // Textos por defecto de versiones anteriores guardados en el estado:
     // se actualizan sin tocar notas/código que el usuario haya escrito.
     const upgradeDefaultText = (value) => typeof value === 'string'
-        ? value.replace(/DevWorkspace v8\.[0-4]/g, 'DevWorkspace v8.5')
-            .replace(/INFORMATIC EDITION v8\.[0-4]/g, 'INFORMATIC EDITION v8.5')
-            .replace(/¡Hola DevWorkspace v8\.[0-4]!/g, '¡Hola, DevWorkspace v8.5!')
+        ? value.replace(/DevWorkspace v8\.[0-5]/g, 'DevWorkspace v8.6')
+            .replace(/INFORMATIC EDITION v8\.[0-5]/g, 'INFORMATIC EDITION v8.6')
+            .replace(/¡Hola DevWorkspace v8\.[0-5]!/g, '¡Hola, DevWorkspace v8.6!')
             .replace(/\*\*Fonts & Temas\*\*/g, '**Fuentes y temas**')
             .replace(/Botón pulsado \$\{clicks\} veces/g, "Botón pulsado ${clicks} ${clicks === 1 ? 'vez' : 'veces'}")
         : value;
@@ -829,13 +829,16 @@ function syncCustomThemeInputs() {
         const cs = getComputedStyle(document.documentElement);
         const hex = (name, fallback) => {
             const v = cs.getPropertyValue(name).trim();
-            return /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
+            if (/^#[0-9a-fA-F]{6}$/.test(v)) return v;
+            const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(v);
+            if (m) return '#' + [m[1], m[2], m[3]].map(n => Number(n).toString(16).padStart(2, '0')).join('');
+            return fallback;
         };
         c = {
             name: preset.name,
             bg: hex('--bg-color', preset.colors[0]),
             card: hex('--card-bg', preset.colors[1]),
-            border: hex('--card-border', preset.colors[1]),
+            border: hex('--card-border', preset.colors[2]),
             text: hex('--text-main', '#f1f5f9'),
             cyan: hex('--accent-cyan', preset.colors[2]),
             violet: hex('--accent-violet', preset.colors[3])
@@ -1060,7 +1063,7 @@ function renderTodayPanel() {
         <button type="button" class="btn-violet btn-sm" onclick="openQuickCapture('doubt')">✚ Duda</button>
         <button type="button" class="btn-ghost btn-sm" onclick="reviewDueFlashcards()">🃏 Repasar hoy (${dueCards})</button>
         <button type="button" class="btn-ghost btn-sm" onclick="startExamSimFromToday()">📝 Simulacro</button>
-        <button type="button" class="btn-ghost btn-sm" onclick="switchWorkspace('academy');document.getElementById('card-study-planner')?.scrollIntoView({behavior:'smooth'})">🗓️ Plan de estudio</button>
+        <button type="button" class="btn-ghost btn-sm" onclick="switchWorkspace('academy');document.getElementById('card-study-planner')?.scrollIntoView({behavior:'auto'})">🗓️ Plan de estudio</button>
     </div>`;
 }
 
@@ -1432,13 +1435,14 @@ const dateEsFormatter = new Intl.DateTimeFormat('es-ES', {
     timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'
 });
 
+let clockEls = null;
 function updateClockDisplay() {
     const now = nowDate();
-    const timeEl = document.getElementById('time');
-    const dateEl = document.getElementById('date');
-
-    if (timeEl) timeEl.textContent = formatMadridTime(now);
-    if (dateEl) dateEl.textContent = madridHeaderDateFormatter.format(now);
+    if (!clockEls) clockEls = { time: document.getElementById('time'), date: document.getElementById('date') };
+    const t = formatMadridTime(now);
+    if (clockEls.time && clockEls.time.textContent !== t) clockEls.time.textContent = t;
+    const d = madridHeaderDateFormatter.format(now);
+    if (clockEls.date && clockEls.date.textContent !== d) clockEls.date.textContent = d;
 }
 
 // Fechas legibles en español para la UI. Las fechas guardadas son hora
@@ -1588,7 +1592,7 @@ function renderScheduleWidget() {
             <div class="sch-status">🟢 En clase: <strong>${escapeHtml(activeClass.subject)}</strong> <span class="badge-version">${escapeHtml(activeClass.room || 'Aula')}</span></div>
             <div class="sch-countdown"><span class="sch-countdown-label">Tiempo de clase restante</span><span class="sch-countdown-value" data-class-remaining role="timer" aria-label="Tiempo de clase restante">${escapeHtml(formatCountdown(status.remainingSec))}</span></div>
             <div class="sch-detail">${escapeHtml(activeClass.start)} - ${escapeHtml(activeClass.end)} · <span data-class-pct>${Math.round(status.pct)}%</span> de la clase ${nextClass ? `· Siguiente: ${escapeHtml(nextClass.subject)} (${escapeHtml(nextClass.start)})` : '· Última de hoy'}</div>
-            <div class="sch-progress-track"><div class="sch-progress-fill" data-class-progress style="width:${status.pct.toFixed(1)}%"></div></div>
+            <div class="sch-progress-track"><div class="sch-progress-fill" data-class-progress style="width:100%;transform:scaleX(${(status.pct/100).toFixed(3)})"></div></div>
             ${daySummary}
         `;
     } else if (nextClass) {
@@ -2942,10 +2946,16 @@ function runStudioPreview() {
     studioHasRun = true;
     renderStudioConsole();
     const doc = buildStudioSrcdoc(false);
-    // Asignar srcdoc directamente: vaciarlo antes en el mismo frame
-    // cancelaba la navegación y la vista previa quedaba en blanco
-    // al entrar en Studio con Auto-Run.
+    // Asignar srcdoc directamente y reintentar una vez si el iframe
+    // no dispara load (quedaba en blanco al entrar con Auto-Run).
+    let loaded = false;
+    iframe.onload = () => { loaded = true; };
     iframe.srcdoc = doc;
+    setTimeout(() => {
+        if (!loaded && document.getElementById('ws-studio')?.classList.contains('active')) {
+            iframe.srcdoc = doc + '\n<!-- reintento -->'; 
+        }
+    }, 900);
 }
 
 function syncStudioStateFromInputs() {
@@ -3535,7 +3545,7 @@ function renderGrades() {
     let totalCredits = 0;
 
     if (!appState.grades.length) {
-        container.innerHTML = `<div class="mono-muted">Sin módulos todavía. Añade el primero con el formulario de arriba.</div>`;
+        container.innerHTML = `<div class="mono-muted">Sin módulos todavía. Pulsa «✚ Módulo» para añadir el primero.</div>`;
         const badge = document.getElementById('global-course-avg-badge');
         if (badge) badge.textContent = 'Media: --';
         return;
@@ -3775,7 +3785,7 @@ function reviewDueFlashcards() {
     if (due) due.checked = true;
     currentFlashcardIndex = 0; currentFlashcardFlipped = false;
     renderFlashcards();
-    document.getElementById('card-study-hub')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('card-study-hub')?.scrollIntoView({ behavior: 'auto', block: 'center' });
 }
 function startExamSimFromToday() {
     switchWorkspace('academy');
@@ -4642,10 +4652,13 @@ function filterUtilityCatalog(query) {
 function openUtility(index) {
     const u = UTILITY_CATALOG[index];
     if (!u) return;
-    switchWorkspace('devlab');
+    switchWorkspace('devlab', { scrollTop: false });
     setToolboxTab(u.tab);
-    document.getElementById('card-dev-toolbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(() => document.getElementById(u.focus)?.focus({ preventScroll: true }), 80);
+    const target = document.getElementById(u.focus) || document.getElementById('card-dev-toolbox');
+    requestAnimationFrame(() => {
+        target?.scrollIntoView({ behavior: 'auto', block: 'center' });
+        target?.focus?.({ preventScroll: true });
+    });
 }
 
 function tbLoadExample(kind) {
@@ -5230,8 +5243,8 @@ function runSearchCommand(m) {
     else if (m.command === 'review-due') reviewDueFlashcards();
     else if (m.command === 'exam-sim') startExamSimFromToday();
     else if (m.command === 'utilities') { switchWorkspace('devlab'); setToolboxTab('format'); }
-    else if (m.command === 'study-planner') { switchWorkspace('academy'); document.getElementById('card-study-planner')?.scrollIntoView({ behavior: 'smooth' }); }
-    else if (m.command === 'stats') { switchWorkspace('cockpit'); document.getElementById('card-stats')?.scrollIntoView({ behavior: 'smooth' }); }
+    else if (m.command === 'study-planner') { switchWorkspace('academy'); document.getElementById('card-study-planner')?.scrollIntoView({ behavior: 'auto' }); }
+    else if (m.command === 'stats') { switchWorkspace('cockpit'); document.getElementById('card-stats')?.scrollIntoView({ behavior: 'auto' }); }
     else if (m.command === 'ports') { switchWorkspace('devlab'); setToolboxTab('more'); }
     else if (m.command === 'cheatsheets') { switchWorkspace('devlab'); setToolboxTab('more'); }
     else if (m.command === 'zen') { if (!document.body.classList.contains('zen-mode-active')) toggleZenMode(); }
@@ -5328,7 +5341,7 @@ function goToSearchResult(idx) {
     const target = (m.id && document.querySelector(`#ws-${m.ws} [data-item-id="${m.id}"]`))
         || (m.card && document.getElementById(m.card));
     if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.scrollIntoView({ behavior: 'auto', block: 'center' });
     target.classList.add('search-highlight');
     setTimeout(() => target.classList.remove('search-highlight'), 2200);
     if (target.hasAttribute('tabindex')) target.focus({ preventScroll: true });
@@ -6228,7 +6241,8 @@ function renderStatsPanel() {
     const max = Math.max(30, ...st.last14.map(d => d.mins));
     const bars = st.last14.map(d => {
         const h = d.mins > 0 ? Math.max(6, Math.round(d.mins / max * 100)) : 0;
-        return `<div class="stats-bar-col" title="${escapeHtml(formatDateEs(d.key))}: ${d.mins} min"><div class="stats-bar-fill" style="height:${h}%"></div><span>${d.key.slice(8)}</span></div>`;
+        const lbl = `${Number(d.key.slice(8))} ${['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(d.key.slice(5,7))-1]}`;
+        return `<div class="stats-bar-col" title="${escapeHtml(formatDateEs(d.key))}: ${d.mins} min"><div class="stats-bar-fill" style="height:${h}%"></div><span>${lbl}</span></div>`;
     }).join('');
     const subjects = Object.entries(st.bySubject).sort((a, b) => b[1].total - a[1].total).slice(0, 6)
         .map(([name, v]) => {
@@ -6805,30 +6819,50 @@ document.addEventListener('DOMContentLoaded', () => {
 
     syncRealTimeNetwork();
     setInterval(syncRealTimeNetwork, 10 * 60 * 1000);
+    // Durante el scroll se pausan animaciones y hover (ver CSS .is-scrolling)
+    let scrollIdleTimer = null;
+    window.addEventListener('scroll', () => {
+        if (!document.body.classList.contains('is-scrolling')) document.body.classList.add('is-scrolling');
+        clearTimeout(scrollIdleTimer);
+        scrollIdleTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 140);
+    }, { passive: true });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') syncRealTimeNetwork();
     });
     window.addEventListener('online', syncRealTimeNetwork);
     let lastScheduleMinute = -1;
     let lastClassKey = '';
+    let tickNodes = null;
+    const setText = (els, txt) => els.forEach(el => { if (el.textContent !== txt) el.textContent = txt; });
     setInterval(() => {
         if (document.hidden) return; // sin trabajo en pestaña oculta
         updateClockDisplay();
-        // Cuenta atrás en vivo: solo se toca el texto de los nodos, sin
-        // re-renderizar tarjetas cada segundo (rendimiento).
+        // Cuenta atrás: nodos cacheados, solo texto si cambia.
+        if (!tickNodes || !tickNodes.remaining[0]?.isConnected) {
+            tickNodes = {
+                remaining: [...document.querySelectorAll('[data-class-remaining]')],
+                until: [...document.querySelectorAll('[data-class-until-next]')],
+                progress: [...document.querySelectorAll('[data-class-progress]')],
+                pct: [...document.querySelectorAll('[data-class-pct]')]
+            };
+        }
         const clock = getMadridClock(nowDate());
         const status = getClassStatus(appState.schedule, clock);
         const classKey = `${status.active?.id || ''}|${status.next?.id || ''}|${clock.day}`;
-        document.querySelectorAll('[data-class-remaining]').forEach(el => { el.textContent = formatCountdown(status.remainingSec); });
-        document.querySelectorAll('[data-class-until-next]').forEach(el => { el.textContent = formatCountdown(status.untilNextSec); });
-        document.querySelectorAll('[data-class-progress]').forEach(el => { el.style.width = `${status.pct.toFixed(1)}%`; });
-        document.querySelectorAll('[data-class-pct]').forEach(el => { el.textContent = `${Math.round(status.pct)}%`; });
+        setText(tickNodes.remaining, formatCountdown(status.remainingSec));
+        setText(tickNodes.until, formatCountdown(status.untilNextSec));
+        tickNodes.progress.forEach(el => {
+            el.style.width = '100%';
+            el.style.transform = `scaleX(${Math.max(0, Math.min(1, status.pct / 100))})`;
+        });
+        setText(tickNodes.pct, `${Math.round(status.pct)}%`);
         const minute = Math.floor((nowMs()) / 60000);
         if (minute !== lastScheduleMinute || classKey !== lastClassKey) {
             lastScheduleMinute = minute;
             lastClassKey = classKey;
             renderScheduleWidget();
             if (classKey) renderTodayPanel();
+            tickNodes = null;
             checkDueDeliveryNotifications();
         }
     }, 1000);
