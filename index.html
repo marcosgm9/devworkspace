@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DevWorkspace v8.4 · Informatic Edition</title>
-    <meta name="description" content="DevWorkspace Informatic Edition v8.4: organiza tus estudios de informática y usa utilidades locales de redes, programación, bases de datos, web y seguridad.">
+    <title>DevWorkspace v8.5 · Informatic Edition</title>
+    <meta name="description" content="DevWorkspace Informatic Edition v8.5: organiza tus estudios de informática y usa utilidades locales de redes, programación, bases de datos, web y seguridad.">
     <meta name="theme-color" content="#060813">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,7 +23,7 @@
             <div class="brand-box">
                 <span class="brand-logo">&gt;_</span>
                 <h1>DevWorkspace <span class="brand-edition">Informatic Edition</span></h1>
-                <span class="badge-version">v8.4</span>
+                <span class="badge-version">v8.5</span>
             </div>
 
             <div id="user-profile-widget" class="user-profile-widget is-hidden">
@@ -90,6 +90,8 @@
     <!-- ==========================================================
          BARRA DE PERFILES Y ACCIONES RÁPIDAS
          ========================================================== -->
+    <button type="button" id="btn-exit-zen" class="btn-cyan zen-exit-btn is-hidden" onclick="toggleZenMode()">✖ Salir de Zen (Esc)</button>
+
     <div class="sub-toolbar">
         <div class="sub-toolbar-left">
             <span id="connection-status" class="badge-version" role="status" aria-live="polite">Comprobando conexión…</span>
@@ -286,6 +288,14 @@
                         </div>
                     </div>
                 </section>
+
+                <section class="card" id="card-stats">
+                    <div class="card-header">
+                        <span class="card-title-text">📈 Estadísticas de estudio</span>
+                        <button type="button" class="btn-ghost btn-sm" onclick="renderStatsPanel()">Actualizar</button>
+                    </div>
+                    <div class="card-body"><div id="stats-panel-body"></div></div>
+                </section>
             </div>
 
             <!-- COLUMNA DERECHA -->
@@ -364,13 +374,6 @@
                     </div>
                 </section>
 
-                <section class="card" id="card-stats">
-                    <div class="card-header">
-                        <span class="card-title-text">📈 Estadísticas de estudio</span>
-                        <button type="button" class="btn-ghost btn-sm" onclick="renderStatsPanel()">Actualizar</button>
-                    </div>
-                    <div class="card-body"><div id="stats-panel-body"></div></div>
-                </section>
 
                 <!-- SCRATCHPAD MARKDOWN + BUFFER TEMPORAL -->
                 <section class="card sensitive-blur" id="card-notes">
@@ -708,11 +711,11 @@
 
                             <div id="fc-subject-stats" class="mono-muted fc-subject-stats"></div>
                             <div class="form-inline-between mt-8">
-                                <button type="button" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Otra vez hoy</button>
-                                <button type="button" class="btn-cyan btn-sm" onclick="markFlashcardStatus('good')">👍 Bien</button>
-                                <button type="button" class="btn-ghost btn-sm" onclick="nextFlashcard()">Siguiente ⏭️</button>
-                                <button type="button" class="btn-green btn-sm" onclick="markFlashcardStatus(true)">✅ Fácil</button>
-                                <button type="button" class="btn-icon" onclick="deleteCurrentFlashcard()" title="Eliminar" aria-label="Eliminar tarjeta">🗑️</button>
+                                <button type="button" id="fc-btn-again" class="btn-danger btn-sm" onclick="markFlashcardStatus(false)">🔄 Otra vez hoy</button>
+                                <button type="button" id="fc-btn-good" class="btn-cyan btn-sm" onclick="markFlashcardStatus('good')">👍 Bien</button>
+                                <button type="button" id="fc-btn-next" class="btn-ghost btn-sm" onclick="nextFlashcard()">Siguiente ⏭️</button>
+                                <button type="button" id="fc-btn-easy" class="btn-green btn-sm" onclick="markFlashcardStatus(true)">✅ Fácil</button>
+                                <button type="button" id="fc-btn-delete" class="btn-icon" onclick="deleteCurrentFlashcard()" title="Eliminar" aria-label="Eliminar tarjeta">🗑️</button>
                             </div>
                             <div class="exam-sim-controls">
                                 <label>📝 Simulacro de examen
@@ -722,7 +725,7 @@
                                         <option value="20">20 min</option>
                                     </select>
                                 </label>
-                                <button type="button" class="btn-violet btn-sm" onclick="startExamSim()">Empezar simulacro</button>
+                                <button type="button" id="fc-btn-sim" class="btn-violet btn-sm" onclick="startExamSim()">Empezar simulacro</button>
                                 <span class="mono-muted">Hasta 10 preguntas de tus flashcards; los fallos se guardan en Notas · Clases.</span>
                             </div>
                             <div id="exam-sim-box" class="exam-sim-box is-hidden" aria-live="polite"></div>
@@ -813,6 +816,7 @@
                         <input type="search" id="tb-utility-search" placeholder="Buscar utilidad: subred, base64, contraseña, color, timestamp…" aria-label="Buscar utilidad" oninput="filterUtilityCatalog(this.value)">
                         <p class="mono-muted">Acceso directo a una utilidad:</p>
                         <div id="tb-utility-catalog" class="utility-catalog" aria-label="Catálogo de utilidades"></div>
+                        <p id="tb-utility-no-results" class="mono-muted is-hidden" role="status"></p>
                         <div class="filter-pills-row">
                             <button type="button" id="tb-tab-format" class="pill-btn active" onclick="setToolboxTab('format')">JSON / CSV / SQL</button>
                             <button type="button" id="tb-tab-encode" class="pill-btn" onclick="setToolboxTab('encode')">Base64 / JWT / Hash</button>
@@ -1103,9 +1107,9 @@
                             <div class="form-grid-2">
                                 <input type="text" id="srv-name" placeholder="Nombre (ej. Homelab Debian)">
                                 <input type="text" id="srv-ip" placeholder="IP / Dominio">
-                                <input type="text" id="srv-port" placeholder="Puerto SSH/Web (ej. 22)">
-                                <input type="text" id="srv-creds" placeholder="Usuario (ej. root)">
-                                <input type="text" id="srv-logs" placeholder="Ruta de registros/config (ej. /var/log/nginx)" class="full-span">
+                                <input type="text" id="srv-port" placeholder="Puerto SSH (obligatorio)">
+                                <input type="text" id="srv-creds" placeholder="Usuario SSH (obligatorio)">
+                                <input type="text" id="srv-logs" placeholder="Ruta de registros/config (opcional)" class="full-span">
                             </div>
                             <div class="form-inline-end">
                                 <button type="button" class="btn-green" onclick="addServer()">Guardar Host</button>
@@ -1212,7 +1216,7 @@
                                 </label>
                             </div>
                         </div>
-                        <textarea id="gf-preview-sample" class="notes-area min-h-85">DevWorkspace v8.4 Informatic Edition — 0123456789 {} [] () =&gt; const x = "Hola Mundo";</textarea>
+                        <textarea id="gf-preview-sample" class="notes-area min-h-85">DevWorkspace v8.5 Informatic Edition — 0123456789 {} [] () =&gt; const x = "Hola Mundo";</textarea>
                         <div class="filter-pills-row">
                             <button type="button" class="btn-cyan btn-sm" onclick="applyLoadedFontToUi('sans')">Aplicar a Interfaz (UI)</button>
                             <button type="button" class="btn-violet btn-sm" onclick="applyLoadedFontToUi('mono')">Aplicar a Código / Terminal</button>
@@ -1486,7 +1490,7 @@
         </div>
         <div class="footer-right">
             <span id="storage-quota-badge" class="badge-version">Almacenamiento: 0 kB</span>
-            <span>DevWorkspace v8.4 · Informatic Edition</span>
+            <span>DevWorkspace v8.5 · Informatic Edition</span>
         </div>
     </footer>
 

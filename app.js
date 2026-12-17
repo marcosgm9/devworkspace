@@ -26,7 +26,7 @@ import {
 } from './core.js';
 
 /* ==========================================================================
-   DEVWORKSPACE v8.4 · INFORMATIC EDITION ENGINE
+   DEVWORKSPACE v8.5 · INFORMATIC EDITION ENGINE
    Arquitectura modular, limpia y compatible con LocalStorage + Firebase
    ========================================================================== */
 
@@ -57,14 +57,14 @@ const THEME_PRESETS = [
     { id: 'oceano', name: 'Océano', kind: 'Oscuro', colors: ['#04141f', '#082635', '#2dd4bf', '#38bdf8'] },
     { id: 'bosque', name: 'Bosque', kind: 'Oscuro', colors: ['#0a1710', '#12261a', '#a3e635', '#fbbf24'] },
     { id: 'atardecer', name: 'Atardecer', kind: 'Oscuro', colors: ['#1d0f1e', '#2b1626', '#fb923c', '#f472b6'] },
-    { id: 'rosa', name: 'Rosa Pastel', kind: 'Oscuro', colors: ['#1c1018', '#2a1824', '#f9a8d4', '#c4b5fd'] },
+    { id: 'rosa', name: 'Rosa Pastel', kind: 'Claro', colors: ['#fdf2f8', '#fff7fb', '#be185d', '#7c3aed'] },
     { id: 'terminal', name: 'Terminal Verde', kind: 'Oscuro', colors: ['#000000', '#061206', '#4ade80', '#a3e635'] },
     { id: 'contraste', name: 'Alto Contraste', kind: 'Oscuro', colors: ['#000000', '#0a0a0a', '#facc15', '#67e8f9'] }
 ];
 const THEME_IDS = [...THEME_PRESETS.map(t => t.id), 'custom'];
 const CUSTOM_THEME_VARS = ['--bg-color', '--card-bg', '--card-border', '--text-main', '--accent-cyan', '--accent-violet', '--accent-cyan-rgb', '--accent-violet-rgb', '--text-muted', '--text-dim', '--card-header-bg', '--surface-input', '--surface-subtle'];
 const STUDIO_IFRAME_ORIGIN = 'null';
-const SYNC_DEBOUNCE_MS = 1200;
+const SYNC_DEBOUNCE_MS = 350;
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2';
 
 /* --------------------------------------------------------------------------
@@ -127,7 +127,7 @@ const defaultState = {
     doubts: [],
     teamProjects: [],
     notes: {
-        general: '# Bienvenido a DevWorkspace v8.4 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fonts & Temas**.',
+        general: '# Bienvenido a DevWorkspace v8.5 Informatic Edition\n\n- Usa **Live Code Studio** para probar HTML, CSS y JS en vivo.\n- Personaliza fuentes desde **Fuentes y temas**.',
         comandos: '# Comandos frecuentes\n\n```bash\ndocker ps -a\nsystemctl status nginx\n```',
         clases: '# Apuntes de clase\n\n> Usa el botón **Vista previa** para visualizar tus notas formateadas.'
     },
@@ -147,9 +147,9 @@ const defaultState = {
     ],
     studioCurrent: {
         title: 'Mi Proyecto Web',
-        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.4</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
+        html: '<div class="hero-card">\n  <span class="tag">INFORMATIC EDITION v8.5</span>\n  <h1>Hola, DevWorkspace</h1>\n  <p>Edita el código HTML, CSS o JS a la izquierda y mira el resultado al instante.</p>\n  <button id="demo-btn">Probar Interacción</button>\n</div>',
         css: '* { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  background: #060813;\n  color: #f1f5f9;\n  font-family: system-ui, sans-serif;\n  padding: 20px;\n}\n.hero-card {\n  background: #0d131f;\n  border: 1px solid #38bdf8;\n  border-radius: 14px;\n  padding: 28px;\n  max-width: 440px;\n  text-align: center;\n  box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);\n}\n.tag {\n  display: inline-block;\n  font-size: 11px;\n  letter-spacing: 1px;\n  color: #38bdf8;\n  border: 1px solid rgba(56, 189, 248, 0.4);\n  padding: 3px 8px;\n  border-radius: 6px;\n  margin-bottom: 12px;\n}\nh1 { margin-bottom: 10px; font-size: 1.6rem; }\np { color: #94a3b8; line-height: 1.5; margin-bottom: 18px; }\nbutton {\n  background: #38bdf8;\n  color: #040711;\n  border: none;\n  padding: 10px 18px;\n  border-radius: 8px;\n  font-weight: 700;\n  cursor: pointer;\n}\nbutton:hover { opacity: 0.9; }',
-        js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} veces`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
+        js: 'const btn = document.getElementById("demo-btn");\nlet clicks = 0;\nbtn?.addEventListener("click", () => {\n  clicks++;\n  console.log(`Botón pulsado ${clicks} ${clicks === 1 ? "vez" : "veces"}`);\n  btn.textContent = `Pulsado (${clicks})`;\n});'
     },
     studioProjects: [],
     studyStats: {
@@ -400,7 +400,7 @@ function saveStateSoon(options = {}) {
     pendingSaveTimer = setTimeout(() => {
         pendingSaveTimer = null;
         saveState(pendingSaveOptions);
-    }, 400);
+    }, 200);
 }
 
 function flushPendingSave() {
@@ -597,7 +597,7 @@ function normalizeLoadedState(state) {
     });
     cleanList('servers', 'srv', s => {
         s.name = str(s.name); s.ip = str(s.ip); s.port = str(s.port, '22');
-        s.creds = str(s.creds, 'root'); s.logs = str(s.logs, '/var/log');
+        s.creds = str(s.creds, ''); s.logs = str(s.logs, ''); s.port = str(s.port, '');
     });
     cleanList('infraChangelog', 'chg', i => { i.date = str(i.date); i.text = str(i.text); });
     cleanList('customSnippets', 'snip', s => { s.title = str(s.title); s.cat = str(s.cat, 'Custom'); s.cmd = str(s.cmd); });
@@ -605,6 +605,24 @@ function normalizeLoadedState(state) {
     cleanList('studioProjects', 'stp', p => {
         p.title = str(p.title, 'Proyecto'); p.html = str(p.html); p.css = str(p.css);
         p.js = str(p.js); p.updatedAt = str(p.updatedAt);
+    });
+    // Textos por defecto de versiones anteriores guardados en el estado:
+    // se actualizan sin tocar notas/código que el usuario haya escrito.
+    const upgradeDefaultText = (value) => typeof value === 'string'
+        ? value.replace(/DevWorkspace v8\.[0-4]/g, 'DevWorkspace v8.5')
+            .replace(/INFORMATIC EDITION v8\.[0-4]/g, 'INFORMATIC EDITION v8.5')
+            .replace(/¡Hola DevWorkspace v8\.[0-4]!/g, '¡Hola, DevWorkspace v8.5!')
+            .replace(/\*\*Fonts & Temas\*\*/g, '**Fuentes y temas**')
+            .replace(/Botón pulsado \$\{clicks\} veces/g, "Botón pulsado ${clicks} ${clicks === 1 ? 'vez' : 'veces'}")
+        : value;
+    if (state.notes && typeof state.notes === 'object') {
+        Object.keys(state.notes).forEach(k => { state.notes[k] = upgradeDefaultText(state.notes[k]); });
+    }
+    if (state.studioCurrent && typeof state.studioCurrent === 'object') {
+        ['html', 'css', 'js'].forEach(k => { state.studioCurrent[k] = upgradeDefaultText(state.studioCurrent[k]); });
+    }
+    (state.studioProjects || []).forEach(p => {
+        ['html', 'css', 'js'].forEach(k => { p[k] = upgradeDefaultText(p[k]); });
     });
     return state;
 }
@@ -676,7 +694,7 @@ function updateStorageQuotaBadge(bytesLen) {
 /* --------------------------------------------------------------------------
    NAVEGACIÓN DE WORKSPACES Y PERFILES
    -------------------------------------------------------------------------- */
-function switchWorkspace(wsName) {
+function switchWorkspace(wsName, options = {}) {
     appState.activeWorkspace = wsName;
     document.querySelectorAll('.workspace-view').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.ws-tab').forEach(btn => {
@@ -690,12 +708,13 @@ function switchWorkspace(wsName) {
     // como pendiente y se pinta al entrar (con muchos datos, renderAll
     // pintaba las 5 vistas aunque 4 estuvieran ocultas).
     if (dirtyWorkspaces.has(wsName)) renderWorkspace(wsName);
+    if (options.scrollTop !== false) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
     if (wsName === 'studio') {
         // Tras importar/restaurar datos no se ejecuta el código importado
         // sin que el usuario pulse Ejecutar.
         if (studioAutoRunSuppressed) studioAutoRunSuppressed = false;
-        else runStudioPreview();
+        else if (document.getElementById('studio-autorun')?.checked !== false) runStudioPreview();
         updateStudioEditorMetrics();
     }
     saveState({ skipTimestamp: true, skipCloud: true });
@@ -737,6 +756,7 @@ function toggleZenMode() {
     const active = document.body.classList.contains('zen-mode-active');
     document.getElementById('btn-zen-mode')?.classList.toggle('active', active);
     document.getElementById('btn-zen-mode')?.setAttribute('aria-pressed', String(active));
+    document.getElementById('btn-exit-zen')?.classList.toggle('is-hidden', !active);
     if (active) {
         workspaceBeforeZen = appState.activeWorkspace;
         switchWorkspace('cockpit');
@@ -784,6 +804,7 @@ function applyTheme(themeName, options = {}) {
     document.querySelectorAll('.theme-swatch').forEach(btn => {
         btn.setAttribute('aria-pressed', String(btn.dataset.theme === themeName));
     });
+    syncCustomThemeInputs();
     if (options.save !== false) saveState();
 }
 
@@ -800,7 +821,26 @@ function renderThemeGallery() {
 }
 
 function syncCustomThemeInputs() {
-    const c = appState.customTheme || defaultState.customTheme;
+    let c = appState.customTheme || defaultState.customTheme;
+    // Con un preset activo, los selectores muestran los colores de ese
+    // preset (antes seguían en los oscuros por defecto con Papel/Rosa).
+    const preset = THEME_PRESETS.find(t => t.id === appState.theme);
+    if (preset) {
+        const cs = getComputedStyle(document.documentElement);
+        const hex = (name, fallback) => {
+            const v = cs.getPropertyValue(name).trim();
+            return /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
+        };
+        c = {
+            name: preset.name,
+            bg: hex('--bg-color', preset.colors[0]),
+            card: hex('--card-bg', preset.colors[1]),
+            border: hex('--card-border', preset.colors[1]),
+            text: hex('--text-main', '#f1f5f9'),
+            cyan: hex('--accent-cyan', preset.colors[2]),
+            violet: hex('--accent-violet', preset.colors[3])
+        };
+    }
     const setVal = (id, val) => {
         const el = document.getElementById(id);
         if (el) el.value = val;
@@ -1777,6 +1817,8 @@ function deleteDelivery(id) {
     const [removed] = appState.deliveries.splice(index, 1);
     saveState();
     renderDeliveries();
+    renderTodayPanel();
+    renderStatsPanel();
     registerUndo(`Entrega "${removed.title}" eliminada`, () => {
         appState.deliveries.splice(index, 0, removed);
     });
@@ -2900,12 +2942,10 @@ function runStudioPreview() {
     studioHasRun = true;
     renderStudioConsole();
     const doc = buildStudioSrcdoc(false);
-    // Forzar recarga aunque el srcdoc coincida y esperar a que el panel
-    // sea visible (entrar en Studio con Auto-Run dejaba blanco).
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-        iframe.srcdoc = '';
-        iframe.srcdoc = doc;
-    }));
+    // Asignar srcdoc directamente: vaciarlo antes en el mismo frame
+    // cancelaba la navegación y la vista previa quedaba en blanco
+    // al entrar en Studio con Auto-Run.
+    iframe.srcdoc = doc;
 }
 
 function syncStudioStateFromInputs() {
@@ -3127,6 +3167,7 @@ function deleteSavedStudioProject(id) {
 
 function renderStudioSavedProjects() {
     const container = document.getElementById('studio-saved-projects-list');
+    updateStudioEditorMetrics();
     if (!container) return;
     if (!appState.studioProjects.length) {
         container.innerHTML = `<div class="mono-muted">No tienes proyectos guardados todavía. Pulsa "Guardar" en la barra superior.</div>`;
@@ -3590,6 +3631,8 @@ function addFlashcard() {
     document.getElementById('fc-new-a').value = '';
     saveState();
     renderFlashcards();
+    renderStatsPanel();
+    renderTodayPanel();
 }
 
 function getFilteredFlashcards() {
@@ -3616,11 +3659,31 @@ function renderFlashcards() {
     const deck = getFilteredFlashcards();
     const statsEl = document.getElementById('fc-deck-stats');
     const stage = document.getElementById('flashcard-stage');
+    // Dominio por asignatura se refresca siempre, también con 0 tarjetas
+    // (antes el retorno temprano dejaba los datos de la tarjeta borrada).
+    const subjStatsEl = document.getElementById('fc-subject-stats');
+    if (subjStatsEl) {
+        const bySubj = {};
+        appState.flashcards.forEach(c => {
+            bySubj[c.subject] = bySubj[c.subject] || { total: 0, mastered: 0, due: 0 };
+            bySubj[c.subject].total++;
+            if (c.mastered) bySubj[c.subject].mastered++;
+            if (flashcardDueToday(c)) bySubj[c.subject].due++;
+        });
+        subjStatsEl.textContent = Object.entries(bySubj)
+            .map(([s, v]) => `${s}: ${v.mastered}/${v.total} dominadas · ${v.due} hoy`).join('  ·  ');
+    }
+    ['fc-btn-again', 'fc-btn-good', 'fc-btn-next', 'fc-btn-easy', 'fc-btn-delete']
+        .forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !deck.length; });
+    const simBtn = document.getElementById('fc-btn-sim');
+    if (simBtn) simBtn.disabled = !appState.flashcards.length;
     if (!stage) return;
 
     if (!deck.length) {
         if (statsEl) statsEl.textContent = '0/0';
-        stage.innerHTML = `<div class="mono-muted">No hay tarjetas en este filtro.</div>`;
+        stage.innerHTML = appState.flashcards.length
+            ? `<div class="mono-muted">No hay tarjetas en este filtro. Cambia el filtro o pulsa «✚ Tarjeta» para crear otra.</div>`
+            : `<div class="mono-muted">Aún no hay tarjetas. Pulsa «✚ Tarjeta» para crear la primera.</div>`;
         return;
     }
 
@@ -3633,18 +3696,6 @@ function renderFlashcards() {
     stage.innerHTML = currentFlashcardFlipped
         ? `<div class="fc-hint">[${escapeHtml(card.subject)}] Respuesta:</div><div class="fc-answer-text">${escapeHtml(card.answer)}</div>`
         : `<div class="fc-hint">[${escapeHtml(card.subject)}] ${card.mastered ? '✅ Dominada' : '🔄 Pendiente'} · ${dueLabel} · Clic para voltear</div><div class="fc-question-text">${escapeHtml(card.question)}</div>`;
-    const subjStats = document.getElementById('fc-subject-stats');
-    if (subjStats) {
-        const bySubj = {};
-        appState.flashcards.forEach(c => {
-            bySubj[c.subject] = bySubj[c.subject] || { total: 0, mastered: 0, due: 0 };
-            bySubj[c.subject].total++;
-            if (c.mastered) bySubj[c.subject].mastered++;
-            if (flashcardDueToday(c)) bySubj[c.subject].due++;
-        });
-        subjStats.textContent = Object.entries(bySubj)
-            .map(([s, v]) => `${s}: ${v.mastered}/${v.total} dominadas · ${v.due} hoy`).join('  ·  ');
-    }
 }
 
 function flipCurrentFlashcard() {
@@ -3690,6 +3741,8 @@ function deleteCurrentFlashcard() {
     currentFlashcardFlipped = false;
     saveState();
     renderFlashcards();
+    renderStatsPanel();
+    renderTodayPanel();
     registerUndo('Flashcard eliminada', () => {
         appState.flashcards.splice(index, 0, removed);
     });
@@ -4571,11 +4624,19 @@ function renderUtilityCatalog(force = false) {
 function filterUtilityCatalog(query) {
     renderUtilityCatalog();
     const q = normalizeSearchText(query);
+    let visible = 0;
     document.querySelectorAll('#tb-utility-catalog .utility-chip-wrap').forEach(chip => {
         const u = UTILITY_CATALOG[Number(chip.dataset.utilityIndex)];
         const hay = normalizeSearchText(`${u.name} ${u.keys}`);
-        chip.classList.toggle('is-hidden', Boolean(q) && !q.split(/\s+/).every(t => hay.includes(t)));
+        const show = !q || q.split(/\s+/).every(t => hay.includes(t));
+        chip.classList.toggle('is-hidden', !show);
+        if (show) visible++;
     });
+    const empty = document.getElementById('tb-utility-no-results');
+    if (empty) {
+        empty.classList.toggle('is-hidden', visible > 0);
+        if (!visible) empty.textContent = `Sin utilidades para «${String(query || '').trim()}». Prueba con «subred», «json» o «color».`;
+    }
 }
 
 function openUtility(index) {
@@ -4614,12 +4675,12 @@ function tbValidateJson() {
 
 function describeJsonError(text, err) {
     const posMatch = /position (\d+)/i.exec(err.message || '');
-    if (!posMatch) return err.message;
+    if (!posMatch) return 'revisa comas, comillas y llaves; el texto no es JSON válido.';
     const pos = Number(posMatch[1]);
     const before = String(text).slice(0, pos);
     const line = before.split('\n').length;
     const col = pos - before.lastIndexOf('\n');
-    return `línea ${line}, columna ${col}. Revisa comas, comillas y llaves cerca de ahí. (${err.message})`;
+    return `línea ${line}, columna ${col}. Revisa comas, comillas y llaves cerca de ahí.`;
 }
 
 function calculateIpv6() {
@@ -4775,24 +4836,31 @@ function copyServerSsh(id) {
 
 function copyServerLogs(id) {
     const s = appState.servers.find(x => x.id === id);
-    if (s) copyTextToClipboard(s.logs, 'Ruta de registros copiada');
+    if (!s?.logs) return showToast('Este host no tiene ruta de registros indicada', 'error');
+    copyTextToClipboard(s.logs, 'Ruta de registros copiada');
 }
 
 function addServer() {
     const name = document.getElementById('srv-name')?.value.trim();
     const ip = document.getElementById('srv-ip')?.value.trim();
-    const port = document.getElementById('srv-port')?.value.trim() || '22';
-    const creds = document.getElementById('srv-creds')?.value.trim() || 'root';
-    const logs = document.getElementById('srv-logs')?.value.trim() || '/var/log';
+    const port = document.getElementById('srv-port')?.value.trim() || '';
+    const creds = document.getElementById('srv-creds')?.value.trim() || '';
+    const logs = document.getElementById('srv-logs')?.value.trim() || '';
 
     if (!name || !ip) return showToast('Nombre e IP son obligatorios', 'error');
+    if (!creds || !port) {
+        showToast('Escribe usuario y puerto SSH: no se inventan valores por defecto', 'error');
+        document.getElementById(!creds ? 'srv-creds' : 'srv-port')?.focus();
+        return;
+    }
     if (!validSshParts(creds, ip, port)) {
         return showToast('Usuario/host sin espacios ni símbolos y puerto 1-65535', 'error');
     }
 
     appState.servers.push({ id: generateId('srv'), name, ip, port, creds, logs });
-    document.getElementById('srv-name').value = '';
-    document.getElementById('srv-ip').value = '';
+    ['srv-name', 'srv-ip', 'srv-port', 'srv-creds', 'srv-logs'].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = '';
+    });
     saveState();
     renderServers();
 }
@@ -4828,7 +4896,7 @@ function renderServers() {
             <li data-item-id="${s.id}" tabindex="-1">
                 <div>
                     <strong>${escapeHtml(s.name)}</strong> · <span class="snippet-cmd-text">${escapeHtml(s.creds)}@${escapeHtml(s.ip)}:${escapeHtml(s.port)}</span>
-                    <div class="mono-muted">Registros: ${escapeHtml(s.logs)}</div>
+                    <div class="mono-muted">Registros: ${escapeHtml(s.logs || 'sin ruta indicada')}</div>
                 </div>
                 <div class="filter-pills-row">
                     <button type="button" class="btn-cyan btn-sm" onclick="copyServerSsh('${s.id}')" title="Copiar comando SSH" aria-label="Copiar comando SSH">SSH</button>
@@ -5191,8 +5259,17 @@ function filterGlobalSearch() {
     }
     scored.sort((a, b) => b.score - a.score);
     const commands = buildSearchCommands(rawQuery);
-    const total = scored.length + commands.length;
-    lastSearchMatches = [...commands, ...scored.slice(0, 20).map(entry => entry.item)].slice(0, 20);
+    // Sin duplicados: si un comando y una sección llevan al mismo sitio
+    // (p. ej. Estadísticas), se queda solo el comando.
+    const commandCards = new Set(commands.map(c => ({ stats: 'card-stats', utilities: 'card-dev-toolbox', 'study-planner': 'card-study-planner' }[c.command])).filter(Boolean));
+    const commandTitles = new Set(commands.map(c => normalizeSearchText(c.title.replace(/^[^\p{L}\p{N}]+/u, ''))));
+    const deduped = scored.filter(({ item }) => {
+        if (item.card && commandCards.has(item.card) && item.type === 'Sección') return false;
+        const t = normalizeSearchText(item.title);
+        return ![...commandTitles].some(ct => ct && (ct.includes(t) || t.includes(ct)));
+    });
+    const total = deduped.length + commands.length;
+    lastSearchMatches = [...commands, ...deduped.slice(0, 20).map(entry => entry.item)].slice(0, 20);
     globalSearchSelected = 0;
     if (!lastSearchMatches.length) {
         resultsEl.innerHTML = `<li class="mono-muted">Sin resultados para "${escapeHtml(rawQuery)}". Prueba con otra palabra, por ejemplo «horario» o «tarea».</li>`;
@@ -5950,14 +6027,35 @@ function buildStudyPlan(options = {}) {
 
     const ranked = [...scores.values()].sort((a, b) => b.points - a.points);
     const totalPoints = ranked.reduce((sum, x) => sum + x.points, 0) || 1;
-    const totalSessions = sessionsPerDay * horizonDays;
-    // Reparto proporcional con resto mayor, mínimo 1 sesión por asignatura si cabe.
-    const quotas = ranked.map(x => ({ ...x, exact: totalSessions * x.points / totalPoints }));
-    quotas.forEach(q => { q.sessions = Math.floor(q.exact); });
-    let left = totalSessions - quotas.reduce((s, q) => s + q.sessions, 0);
-    [...quotas].sort((a, b) => (b.exact % 1) - (a.exact % 1)).forEach(q => {
-        if (left > 0) { q.sessions++; left--; }
+    // Estimación del Kanban: cada tema pendiente pide sus pomodoros.
+    // El plan no inventa sesiones por encima de lo estimado para esa
+    // asignatura (1 tema de 2 pomodoros = 2 sesiones, no 35).
+    const neededBySubject = {};
+    appState.kanban.filter(k => k.status !== 'done').forEach(k => {
+        const key = (k.subject || 'General').trim() || 'General';
+        neededBySubject[key] = (neededBySubject[key] || 0) + Math.max(1, Number(k.pomos) || 1);
     });
+    const capacitySessions = sessionsPerDay * horizonDays;
+    const totalNeeded = Object.values(neededBySubject).reduce((a, b) => a + b, 0);
+    const totalSessions = totalNeeded > 0
+        ? Math.min(capacitySessions, totalNeeded + ranked.filter(x => !(x.subject in neededBySubject)).length)
+        : capacitySessions;
+    // Reparto proporcional con resto mayor, mínimo 1 sesión por asignatura si cabe.
+    const quotas = ranked.map(x => ({
+        ...x,
+        cap: x.subject in neededBySubject ? neededBySubject[x.subject] : totalSessions,
+        exact: totalSessions * x.points / totalPoints
+    }));
+    quotas.forEach(q => { q.sessions = Math.min(q.cap, Math.floor(q.exact)); });
+    let left = totalSessions - quotas.reduce((s, q) => s + q.sessions, 0);
+    // Repartir el resto sin pasar el tope estimado de cada asignatura.
+    while (left > 0) {
+        const candidates = quotas.filter(q => q.sessions < q.cap)
+            .sort((a, b) => (b.exact % 1) - (a.exact % 1) || b.points - a.points);
+        if (!candidates.length) break;
+        candidates[0].sessions++;
+        left--;
+    }
     if (quotas.length <= totalSessions) {
         quotas.filter(q => q.sessions === 0).forEach(q => {
             const donor = [...quotas].sort((a, b) => b.sessions - a.sessions)[0];
@@ -5967,7 +6065,8 @@ function buildStudyPlan(options = {}) {
     // Cola ponderada: intercala asignaturas para no hacer todo seguido.
     const queue = [];
     const remaining = quotas.map(q => ({ ...q, left: q.sessions }));
-    while (queue.length < totalSessions) {
+    const allocatedSessions = quotas.reduce((s, q) => s + q.sessions, 0);
+    while (queue.length < allocatedSessions) {
         const next = remaining.filter(q => q.left > 0)
             .sort((a, b) => (b.left / Math.max(1, b.sessions)) - (a.left / Math.max(1, a.sessions)) || b.points - a.points)[0];
         if (!next) break;
@@ -5985,7 +6084,7 @@ function buildStudyPlan(options = {}) {
         done: false,
         reason: q.reasons[0] || 'Repaso planificado'
     }));
-    return { plan, ranked: quotas, sessionsPerDay, totalSessions };
+    return { plan, ranked: quotas, sessionsPerDay, totalSessions: plan.length };
 }
 
 function generateStudyPlanner() {
@@ -6194,9 +6293,9 @@ function renderQuickAccess() {
     const dueCards = appState.flashcards.filter(c => flashcardDueToday(c, todayKey)).length;
     const planToday = (appState.studyPlanner.plan || []).filter(s => s.date === todayKey && !s.done).length;
     box.innerHTML = `<div class="quick-access-row">
-        <button type="button" class="quick-access-btn" onclick="switchWorkspace('devlab');setToolboxTab('more')">🔌 Puertos y cheatsheets</button>
+        <button type="button" class="quick-access-btn" onclick="switchWorkspace('devlab');setToolboxTab('more')">🔌 Puertos y cheatsheets (acceso fijo)</button>
         ${favs.map(i => `<button type="button" class="quick-access-btn quick-access-fav" onclick="openUtility(${i})">⭐ ${escapeHtml(UTILITY_CATALOG[i].name)}</button>`).join('')}
-    </div>${favs.length ? '' : '<p class="mono-muted">Aún sin utilidades favoritas: en Dev &amp; Lab pulsa ⭐ junto a una utilidad para fijarla aquí.</p>'}`;
+    </div>${favs.length ? '' : '<p class="mono-muted">Sin favoritas todavía: en Dev &amp; Lab pulsa ⭐ junto a una utilidad para fijarla aquí, además del acceso fijo.</p>'}`;
 }
 
 /* Importar horario desde texto/CSV */
@@ -6799,6 +6898,10 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Atajos de teclado globales */
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+            if (document.body.classList.contains('zen-mode-active')) {
+                toggleZenMode();
+                return;
+            }
             if (document.getElementById('studio-workbench')?.classList.contains('studio-fullscreen')) {
                 toggleStudioFullscreen();
                 return;
